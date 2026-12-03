@@ -12,6 +12,40 @@ Release notes for the next release, written as features land.
   auto-generated notes and the workflow prints a warning.
 -->
 
+### WebAssembly build
+
+- **`perfscale-wasm-nodejs` / `perfscale-wasm-web`** ship with each release
+  (`.tar.gz` assets; `docker/release.Dockerfile --target wasm`) and run the
+  native step engine — same YAML, checks, thresholds, `stages:`/`arrival:`,
+  shared variables, reporters and summary as `perfscale run -f … -c …` — in
+  hosts without a native binary: WebContainers, Node, browsers. HTTP,
+  GraphQL and LLM steps go through the host's `fetch`, WebSockets through its
+  `WebSocket`, files through a host fs bridge.
+- **nodejs target**: the `perfscale-wasm` CLI (`cli.cjs`) installs a Node
+  bridge — files on `node:fs`, `insecure: true` HTTPS, and with the optional
+  `ws` package `std/ws-ping`, WebSocket handshake headers and
+  `skipTLSVerify`.
+- **web target**: browser limits apply (CORS, always-verified TLS, no
+  ping/pong or handshake headers); the page may install its own fs bridge.
+- tcp/udp, gRPC, db, pub/sub and child_process steps fail with "not
+  available in the wasm build". Targets and limits: `docs/wasm.md`.
+
+### Benchmarks
+
+- **`perfscale (wasm)` rows** (throughput, scaling, saturation, ws, overhead,
+  startup) price the wasm engine under node against the native one.
+- **JMeter in more tables**: throughput (native + wrapped), scaling,
+  saturation and tls. Its rows read the plan's `.jtl`, so they carry real
+  percentiles instead of the console summary's averages.
+
+### Fixes
+
+- Ramping `stages:` runs on a single-threaded runtime reported `vus: 0` as
+  the final concurrency (the gauge was sampled after the deadline, once the
+  VUs had exited); the summary now reports the concurrency the run ended with.
+- Error chains no longer repeat a cause its wrapper already printed
+  (`IO error: X: X` → `IO error: X`).
+
 ### LLM load testing DX
 
 - **Readable LLM output.** The run summary ends with one `llm....` digest line (requests, TTFT p50/p95, tok/s, tokens in/out), `llm_tokens_per_sec` is printed in `tok/s` instead of `ms`, and the live `[stats]` line adds `llm_ttft_p95`. `--summary-export` `.md`/`.json` now include an LLM block instead of `Requests: 0 (no HTTP metrics)`.
