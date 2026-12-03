@@ -4,11 +4,12 @@ members = [
     "crates/perfscale-connection",
     "crates/perfscale-core",
     "crates/perfscale-library-sdk",
+    "crates/perfscale-wasm",
 ]
 resolver = "2"
 
 [workspace.package]
-version = "0.32.0"
+version = "0.33.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/Perfscale/perfscale"

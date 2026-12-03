@@ -1,0 +1,5 @@
+# perfscale-wasm (wasm32-unknown-unknown): getrandom 0.3 needs its JS backend
+# selected explicitly — uuid v4 and the generators draw randomness through
+# `crypto.getRandomValues` of the host.
+[target.wasm32-unknown-unknown]
+rustflags = ['--cfg', 'getrandom_backend="wasm_js"']

@@ -38,9 +38,9 @@ use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
-use futures_util::future::BoxFuture;
+use crate::rt::time::Instant;
+use crate::rt::BoxFuture;
 use tokio::sync::Notify;
-use tokio::time::Instant;
 
 use super::stream::MetricSnapshot;
 
@@ -427,8 +427,8 @@ pub fn spawn<S: Sink>(
     sink: S,
     cfg: DeliveryConfig,
     queue: std::sync::Arc<SnapshotQueue>,
-) -> tokio::task::JoinHandle<()> {
-    tokio::spawn(DeliveryWorker { sink, cfg, queue }.run())
+) -> crate::rt::JoinHandle<()> {
+    crate::rt::spawn(DeliveryWorker { sink, cfg, queue }.run())
 }
 
 /// Fan-out pump: forward every snapshot from the engine's channel to all
@@ -445,8 +445,8 @@ pub fn spawn_fanout(
     mut rx: tokio::sync::mpsc::Receiver<MetricSnapshot>,
     queues: Vec<std::sync::Arc<SnapshotQueue>>,
     counters: Option<std::sync::Arc<ReporterCounters>>,
-) -> tokio::task::JoinHandle<()> {
-    tokio::spawn(async move {
+) -> crate::rt::JoinHandle<()> {
+    crate::rt::spawn(async move {
         while let Some(mut snap) = rx.recv().await {
             if let Some(c) = &counters {
                 snap.series.extend(counter_series(c));
@@ -470,7 +470,7 @@ struct DeliveryWorker<S: Sink> {
 impl<S: Sink> DeliveryWorker<S> {
     async fn run(mut self) {
         let reporter = self.sink.reporter().to_string();
-        let mut ticker = tokio::time::interval(self.cfg.interval);
+        let mut ticker = crate::rt::time::interval(self.cfg.interval);
         ticker.tick().await; // consume the immediate first tick
         let mut open: Vec<S::Item> = Vec::new();
         // (snapshot id, items) pairs for the open batch, for idempotent drop
@@ -525,7 +525,7 @@ impl<S: Sink> DeliveryWorker<S> {
                 }
                 _ = async {
                     match due {
-                        Some(t) => tokio::time::sleep_until(t).await,
+                        Some(t) => crate::rt::time::sleep_until(t).await,
                         None => std::future::pending().await,
                     }
                 } => {}
@@ -686,7 +686,7 @@ impl<S: Sink> DeliveryWorker<S> {
                                 );
                                 return;
                             }
-                            tokio::time::sleep(after.unwrap_or(backoff)).await;
+                            crate::rt::time::sleep(after.unwrap_or(backoff)).await;
                             backoff = (backoff * 2).min(retry.backoff_max);
                         }
                     }
@@ -694,7 +694,10 @@ impl<S: Sink> DeliveryWorker<S> {
             }
         };
         let final_timeout = self.cfg.final_timeout;
-        if tokio::time::timeout(final_timeout, flush).await.is_err() {
+        if crate::rt::time::timeout(final_timeout, flush)
+            .await
+            .is_err()
+        {
             tracing::warn!(
                 reporter = reporter,
                 timeout_ms = self.cfg.final_timeout.as_millis(),
@@ -815,7 +818,7 @@ mod tests {
         server: &MockServer,
         cfg: DeliveryConfig,
         id: &str,
-    ) -> (Arc<SnapshotQueue>, tokio::task::JoinHandle<()>) {
+    ) -> (Arc<SnapshotQueue>, crate::rt::JoinHandle<()>) {
         let queue = Arc::new(SnapshotQueue::new(id.to_string(), cfg.max_pending));
         let sink =
             ServeSink::new(server.uri(), Map::new(), None, None, usize::MAX).with_reporter_id(id);
@@ -825,13 +828,13 @@ mod tests {
 
     /// Poll the server's recorded requests until `n` arrive or time out.
     async fn wait_requests(server: &MockServer, n: usize, timeout: Duration) -> Vec<Request> {
-        let deadline = std::time::Instant::now() + timeout;
+        let deadline = crate::rt::Instant::now() + timeout;
         loop {
             let reqs = server.received_requests().await.unwrap_or_default();
-            if reqs.len() >= n || std::time::Instant::now() >= deadline {
+            if reqs.len() >= n || crate::rt::Instant::now() >= deadline {
                 return reqs;
             }
-            tokio::time::sleep(Duration::from_millis(25)).await;
+            crate::rt::time::sleep(Duration::from_millis(25)).await;
         }
     }
 
@@ -957,7 +960,7 @@ mod tests {
         // flush attempt follows. Both are poisoned, neither retried.
         wait_requests(&server, 1, Duration::from_secs(3)).await;
         queue.close();
-        tokio::time::timeout(Duration::from_secs(5), worker)
+        crate::rt::time::timeout(Duration::from_secs(5), worker)
             .await
             .expect("worker exits after the final flush")
             .unwrap();
@@ -1001,7 +1004,7 @@ mod tests {
         // The final flush re-encodes the terminal snapshot and retries it —
         // another max_attempts attempts, then the run still exits.
         queue.close();
-        tokio::time::timeout(Duration::from_secs(5), worker)
+        crate::rt::time::timeout(Duration::from_secs(5), worker)
             .await
             .expect("worker exits after the final flush")
             .unwrap();
@@ -1030,7 +1033,7 @@ mod tests {
         queue.push(terminal);
         queue.close();
 
-        tokio::time::timeout(Duration::from_secs(5), worker)
+        crate::rt::time::timeout(Duration::from_secs(5), worker)
             .await
             .expect("worker exits after the final flush")
             .unwrap();
@@ -1082,8 +1085,8 @@ mod tests {
         let worker = spawn(sink, cfg, Arc::clone(&queue));
         queue.push(sample_snapshot(1000, 4.0));
         queue.close();
-        let start = std::time::Instant::now();
-        tokio::time::timeout(Duration::from_secs(5), worker)
+        let start = crate::rt::Instant::now();
+        crate::rt::time::timeout(Duration::from_secs(5), worker)
             .await
             .expect("worker exits — the final timeout bounds the drain")
             .unwrap();
@@ -1146,11 +1149,11 @@ mod tests {
         let reqs = wait_requests(&live, 1, Duration::from_secs(5)).await;
         assert!(!reqs.is_empty(), "a dead reporter never blocks a live one");
         fanout.await.unwrap();
-        tokio::time::timeout(Duration::from_secs(5), live_worker)
+        crate::rt::time::timeout(Duration::from_secs(5), live_worker)
             .await
             .expect("live worker exits")
             .unwrap();
-        let _ = tokio::time::timeout(Duration::from_secs(5), dead_worker).await;
+        let _ = crate::rt::time::timeout(Duration::from_secs(5), dead_worker).await;
         // The terminal cumulative snapshot (count=3) is the last thing the
         // live backend receives.
         let reqs = live.received_requests().await.unwrap_or_default();
@@ -1187,7 +1190,7 @@ mod tests {
 
         // Gated: the snapshot queues, nothing is POSTed.
         queue.push(sample_snapshot(1000, 4.0));
-        tokio::time::sleep(Duration::from_millis(400)).await;
+        crate::rt::time::sleep(Duration::from_millis(400)).await;
         assert!(
             server
                 .received_requests()
@@ -1207,7 +1210,7 @@ mod tests {
         cpu.store(95, Ordering::Relaxed);
         queue.push(sample_snapshot(3000, 12.0));
         queue.close();
-        tokio::time::timeout(Duration::from_secs(5), worker)
+        crate::rt::time::timeout(Duration::from_secs(5), worker)
             .await
             .expect("worker exits after the final flush")
             .unwrap();
@@ -1316,18 +1319,18 @@ mod tests {
         queue.push(sample_snapshot(1000, 1.0));
         queue.push(sample_snapshot(2000, 2.0));
         // Wait for batch 1's failed attempt (connection refused is fast).
-        tokio::time::sleep(Duration::from_millis(400)).await;
+        crate::rt::time::sleep(Duration::from_millis(400)).await;
         // Two more → batch 2; sealing it drops batch 1 (2 snapshots).
         queue.push(sample_snapshot(3000, 3.0));
         queue.push(sample_snapshot(4000, 4.0));
-        tokio::time::sleep(Duration::from_millis(400)).await;
+        crate::rt::time::sleep(Duration::from_millis(400)).await;
         assert_eq!(
             counters.get(DROPPED_SNAPSHOTS_METRIC, reporter),
             2,
             "the dropped batch held 2 snapshots"
         );
         queue.close();
-        let _ = tokio::time::timeout(Duration::from_secs(3), worker).await;
+        let _ = crate::rt::time::timeout(Duration::from_secs(3), worker).await;
     }
 
     #[tokio::test]
@@ -1364,7 +1367,7 @@ mod tests {
         terminal.terminal = true;
         queue.push(terminal);
         queue.close();
-        tokio::time::timeout(Duration::from_secs(5), worker)
+        crate::rt::time::timeout(Duration::from_secs(5), worker)
             .await
             .expect("worker exits")
             .unwrap();
@@ -1489,14 +1492,14 @@ mod tests {
         queue.push(snap);
         // Wait until the head batch's attempt has failed (conn refused) and
         // the overflow drops have happened.
-        tokio::time::sleep(Duration::from_millis(500)).await;
+        crate::rt::time::sleep(Duration::from_millis(500)).await;
         assert_eq!(
             counters.get(DROPPED_SNAPSHOTS_METRIC, reporter),
             1,
             "one snapshot dropped once, though two of its batches were dropped"
         );
         queue.close();
-        let _ = tokio::time::timeout(Duration::from_secs(3), worker).await;
+        let _ = crate::rt::time::timeout(Duration::from_secs(3), worker).await;
         // The final flush discards the parked third batch — still the same
         // snapshot, still counted once.
         assert_eq!(counters.get(DROPPED_SNAPSHOTS_METRIC, reporter), 1);

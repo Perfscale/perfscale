@@ -78,18 +78,18 @@
 //! `value` (unresolvable paths map to `null`). A `wait_for` wait adds
 //! `waited_ms` and a `shared_variable_wait_ms` metric sample.
 
+use crate::rt::Instant;
 use std::collections::{HashMap, VecDeque};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, LazyLock, Mutex, Once, OnceLock, RwLock};
-use std::time::Instant;
 
+use crate::rt::time::Duration;
 use serde_json::{json, Map, Value};
-use tokio::time::Duration;
 
 use super::actions::{err, ActionOutput, LogTag};
 use super::llm::{parse_dotted_path, resolve_path, PathSegment};
-use super::ws::u64_param;
+use super::params::u64_param;
 use super::Step;
 
 // ---------------------------------------------------------------------------
@@ -863,7 +863,7 @@ pub(crate) async fn get_shared_variable_action(params: &Value, step_name: &str) 
                 ));
                 break;
             }
-            tokio::time::sleep(Duration::from_millis(WAIT_POLL_MS)).await;
+            crate::rt::time::sleep(Duration::from_millis(WAIT_POLL_MS)).await;
         }
         waited_ms = Some(t0.elapsed().as_secs_f64() * 1000.0);
     }
@@ -1339,7 +1339,7 @@ mod tests {
         let mut handles = Vec::new();
         for _ in 0..8 {
             let name = name.clone();
-            handles.push(tokio::spawn(async move {
+            handles.push(crate::rt::spawn(async move {
                 for _ in 0..50 {
                     let out = execute_action(
                         "std/set_shared_variable@v1",
@@ -1374,7 +1374,7 @@ mod tests {
         let mut handles = Vec::new();
         for _ in 0..4 {
             let name = name.clone();
-            handles.push(tokio::spawn(async move {
+            handles.push(crate::rt::spawn(async move {
                 let mut lengths = Vec::new();
                 for _ in 0..25 {
                     let out = execute_action(
@@ -1400,7 +1400,7 @@ mod tests {
         let mut handles = Vec::new();
         for _ in 0..4 {
             let name = name.clone();
-            handles.push(tokio::spawn(async move {
+            handles.push(crate::rt::spawn(async move {
                 let mut popped = 0;
                 for _ in 0..25 {
                     let out = execute_action(
@@ -1433,8 +1433,8 @@ mod tests {
         let name = unique_name("wait-equals");
         seed(&[(&name, json!(0))]).await;
         let setter_name = name.clone();
-        tokio::spawn(async move {
-            tokio::time::sleep(Duration::from_millis(50)).await;
+        crate::rt::spawn(async move {
+            crate::rt::time::sleep(Duration::from_millis(50)).await;
             execute_action(
                 "std/set_shared_variable@v1",
                 &json!({ "name": setter_name, "op": "increment", "value": 10 }),
@@ -1461,7 +1461,7 @@ mod tests {
         let name = unique_name("wait-len");
         seed(&[(&name, json!([]))]).await;
         let producer_name = name.clone();
-        tokio::spawn(async move {
+        crate::rt::spawn(async move {
             for _ in 0..3 {
                 execute_action(
                     "std/set_shared_variable@v1",
@@ -1470,7 +1470,7 @@ mod tests {
                     "producer",
                 )
                 .await;
-                tokio::time::sleep(Duration::from_millis(20)).await;
+                crate::rt::time::sleep(Duration::from_millis(20)).await;
             }
         });
         let out = execute_action(

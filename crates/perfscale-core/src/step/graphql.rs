@@ -75,6 +75,7 @@ use std::collections::HashMap;
 use std::future::{ready, Future};
 use std::sync::{Arc, Mutex, OnceLock};
 
+use crate::rt::time::Duration;
 use futures_util::future::Either;
 use graphql_parser::query::{
     Definition as QueryDefinition, Document as QueryDocument, OperationDefinition, Selection,
@@ -82,14 +83,13 @@ use graphql_parser::query::{
 };
 use graphql_parser::schema::{Definition as SchemaDefinition, Type as SchemaType, TypeDefinition};
 use serde_json::{json, Value};
-use tokio::time::Duration;
 
 use super::actions::{confine_fs_path, err, ActionOutput, HttpSample, LogTag};
 use super::context::Context;
 use super::http::{
     client as http_client, error_chain, request_line, timed_exchange, BodyKind, ClientPool,
 };
-use super::ws::{bool_param, u64_param};
+use super::params::{bool_param, u64_param};
 use crate::generate::expand_tokens_in_place;
 use crate::lint::closest_name;
 
@@ -138,7 +138,7 @@ async fn parse_params(
                 Ok(p) => p,
                 Err(msg) => return Err(err(step_name, &format!("'query_file': {msg}"))),
             };
-            match tokio::fs::read_to_string(&path).await {
+            match crate::rt::fs::read_to_string(&path).await {
                 Ok(q) => q,
                 Err(e) => {
                     return Err(err(
@@ -720,7 +720,7 @@ async fn resolve_schema(
             return entry;
         }
         let parsed = match confine_fs_path(ctx, path, false) {
-            Ok(p) => match tokio::fs::read_to_string(&p).await {
+            Ok(p) => match crate::rt::fs::read_to_string(&p).await {
                 Ok(sdl) => schema_from_sdl(&sdl).ok(),
                 Err(_) => None,
             },
@@ -781,7 +781,7 @@ fn graphql_action_with_params<'a>(
     params: &'a mut Params,
     ctx: &'a Context,
     step_name: &'a str,
-) -> impl Future<Output = ActionOutput> + Send + 'a {
+) -> impl Future<Output = ActionOutput> + crate::rt::MaybeSend + 'a {
     // Syntax gate: a malformed document fails without a network call.
     let doc = match parse_query(&params.query) {
         Ok(doc) => doc,
@@ -1605,7 +1605,7 @@ mod tests {
         );
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
-        tokio::spawn(async move {
+        crate::rt::spawn(async move {
             axum::serve(listener, app).await.unwrap();
         });
         format!("http://{addr}/graphql")

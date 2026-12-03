@@ -111,9 +111,50 @@ jobs:
           retention-days: 7
 
   # ── Publish to GitHub Releases ──────────────────────────────────────────────
+  # ── WebAssembly packages (perfscale-wasm-<target>.tar.gz) ─────────────────
+  # The native engine for hosts without a binary (WebContainers /
+  # advent-of-load, browsers). Released next to perfscale-linux-* etc.
+  build-wasm:
+    name: Build (perfscale-wasm-${{ matrix.wasm_target }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        wasm_target: [nodejs, web]
+    env:
+      WASM_PACK_VERSION: "0.14.0"
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.99.0
+          targets: wasm32-unknown-unknown
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: wasm32-unknown-unknown
+
+      - name: Install wasm-pack
+        run: cargo install wasm-pack --version "${WASM_PACK_VERSION}" --locked
+
+      - name: Build
+        run: |
+          ./scripts/build-wasm.sh ${{ matrix.wasm_target }}
+          mkdir -p dist
+          cp "target/perfscale-wasm-${{ matrix.wasm_target }}.tar.gz" dist/
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: perfscale-wasm-${{ matrix.wasm_target }}
+          path: dist/perfscale-wasm-${{ matrix.wasm_target }}.tar.gz
+          if-no-files-found: error
+
   release:
     name: Publish GitHub Release
-    needs: build
+    needs: [build, build-wasm]
     runs-on: ubuntu-latest
     permissions:
       contents: write

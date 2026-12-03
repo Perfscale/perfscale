@@ -1726,9 +1726,11 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "300e883d756b2e4ec94e02791f39b04b522276138852cfc41d9fb7e904106099"
 dependencies = [
  "cfg-if",
+ "js-sys",
  "libc",
  "r-efi 6.0.0",
  "rand_core 0.10.1",
+ "wasm-bindgen",
 ]
 
 [[package]]
@@ -2864,7 +2866,7 @@ checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
 
 [[package]]
 name = "perfscale-cli"
-version = "0.32.0"
+version = "0.33.0"
 dependencies = [
  "assert_cmd",
  "axum 0.7.9",
@@ -2904,11 +2906,11 @@ dependencies = [
 
 [[package]]
 name = "perfscale-connection"
-version = "0.32.0"
+version = "0.33.0"
 
 [[package]]
 name = "perfscale-core"
-version = "0.32.0"
+version = "0.33.0"
 dependencies = [
  "async-graphql",
  "async-graphql-axum",
@@ -2920,12 +2922,16 @@ dependencies = [
  "csv",
  "flate2",
  "futures-util",
+ "getrandom 0.2.17",
+ "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "graphql-parser",
  "hdrhistogram",
  "http",
  "http-body",
  "http-body-util",
  "httparse",
+ "js-sys",
  "jsonschema",
  "libc",
  "memchr",
@@ -2960,20 +2966,36 @@ dependencies = [
  "tonic-reflection",
  "tower",
  "tracing",
+ "tungstenite 0.30.0",
  "uuid",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
  "wasmtime",
  "wasmtime-wasi",
  "wasmtime-wasi-http",
+ "web-time",
  "webpki-roots 0.26.11",
  "wiremock",
 ]
 
 [[package]]
 name = "perfscale-library-sdk"
-version = "0.32.0"
+version = "0.33.0"
 dependencies = [
  "serde_json",
  "wit-bindgen",
+]
+
+[[package]]
+name = "perfscale-wasm"
+version = "0.33.0"
+dependencies = [
+ "js-sys",
+ "perfscale-core",
+ "reqwest",
+ "serde_json",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
 ]
 
 [[package]]
@@ -6478,3 +6500,7 @@ dependencies = [
  "cc",
  "pkg-config",
 ]
+
+[[patch.unused]]
+name = "perfscale-core"
+version = "0.27.0"

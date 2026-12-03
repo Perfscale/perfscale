@@ -16,6 +16,7 @@ perfscale — это единый CLI для запуска нагрузочны
 - [Команды](cli/commands.md) — справочник по `run`, `serve`, `lint` и `schema`
 - [Рецепты](cli/examples.md) — готовые примеры для типовых задач
 - [Бенчмарки](benchmarks.md) — методология сравнения движков и запуски в CI
+- [Сборки WebAssembly](wasm.md) — движок в WebContainers, Node и браузерах: таргеты `wasm-nodejs` и `wasm-web` и их ограничения
 - [MCP-сервер](mcp.md) — управление perfscale из AI-агентов по протоколу Model Context Protocol
 - [Агенты кодирования](agents.md) — `init-skills` / `init-agents`: скиллы, определения агентов и промпты для Claude Code, Codex, Copilot, opencode, VS Code
 

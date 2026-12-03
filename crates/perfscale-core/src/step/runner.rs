@@ -45,9 +45,10 @@
 //! steps) and the run still proceeds through `after:` and the summary; a
 //! second signal exits the process immediately.
 
+use crate::rt::Instant;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde_json::{Map, Value};
 use tokio::sync::mpsc;
@@ -288,8 +289,8 @@ pub async fn run_native(
         .run_id_override
         .clone()
         .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
-    let started_ms = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    let started_ms = crate::rt::SystemTime::now()
+        .duration_since(crate::rt::UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
         .unwrap_or(0);
     let started_at = crate::summary::iso8601_utc(started_ms.div_euclid(1000) as u64);
@@ -732,15 +733,15 @@ pub async fn run_native(
         let gauge = shared.active_vus.clone();
         let tx = tx.clone();
         let secrets = secrets.clone();
-        tokio::spawn(async move {
+        crate::rt::spawn(async move {
             const INTERVAL_SECS: u64 = 5;
-            let mut interval = tokio::time::interval(Duration::from_secs(INTERVAL_SECS));
+            let mut interval = crate::rt::time::interval(Duration::from_secs(INTERVAL_SECS));
             interval.tick().await; // consume the immediate first tick
             let mut prev_total: u64 = 0;
             loop {
                 interval.tick().await;
-                let ts_ms = std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
+                let ts_ms = crate::rt::SystemTime::now()
+                    .duration_since(crate::rt::UNIX_EPOCH)
                     .map(|d| d.as_millis() as u64)
                     .unwrap_or(0);
                 let iters = iter_count.load(Ordering::Relaxed);
@@ -923,7 +924,7 @@ pub async fn run_native(
             snap.terminal = true;
             // Bounded: a jammed channel must not hold run teardown hostage —
             // the reporters' final flush delivers what arrived in time.
-            let _ = tokio::time::timeout(Duration::from_secs(2), snap_tx.send(snap)).await;
+            let _ = crate::rt::time::timeout(Duration::from_secs(2), snap_tx.send(snap)).await;
         }
     }
     let gpu_summary = gpu_session.and_then(|s| s.stop());
@@ -1131,9 +1132,9 @@ fn spawn_metrics_stream(
     gpu: Option<Arc<Mutex<Vec<crate::gpu::GpuSample>>>>,
     progress: StreamProgress,
     identity: StreamIdentity,
-) -> tokio::task::JoinHandle<()> {
-    tokio::spawn(async move {
-        let mut ticker = tokio::time::interval(interval);
+) -> crate::rt::JoinHandle<()> {
+    crate::rt::spawn(async move {
+        let mut ticker = crate::rt::time::interval(interval);
         ticker.tick().await; // consume the immediate first tick
         let mut dropped: u64 = 0;
         let mut gpu_cursor: usize = 0;
@@ -1189,8 +1190,8 @@ fn build_snapshot(
     progress: (u64, u64),
     gpu: Vec<crate::gpu::GpuSample>,
 ) -> MetricSnapshot {
-    let ts_ms = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    let ts_ms = crate::rt::SystemTime::now()
+        .duration_since(crate::rt::UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
         .unwrap_or(0);
     let series = m
@@ -1436,7 +1437,7 @@ fn spawn_vu(
     shared: &VuShared,
     deadline: Instant,
     vu_stop: Option<Arc<AtomicBool>>,
-) -> tokio::task::JoinHandle<()> {
+) -> crate::rt::JoinHandle<()> {
     let mut ctx = shared.base_context(vu_id);
     let steps = Arc::clone(&shared.steps);
     let metrics = Arc::clone(&shared.metrics);
@@ -1501,7 +1502,7 @@ fn spawn_arrival_worker(
     permits: Arc<tokio::sync::Mutex<mpsc::UnboundedReceiver<Instant>>>,
     in_flight: Arc<AtomicU32>,
     deadline: Instant,
-) -> tokio::task::JoinHandle<()> {
+) -> crate::rt::JoinHandle<()> {
     let mut ctx = shared.base_context(vu_id);
     let steps = Arc::clone(&shared.steps);
     let metrics = Arc::clone(&shared.metrics);
@@ -1591,7 +1592,7 @@ async fn supervise_ramping(
     struct Slot {
         stop: Arc<AtomicBool>,
         stopping: bool,
-        handle: tokio::task::JoinHandle<()>,
+        handle: crate::rt::JoinHandle<()>,
     }
 
     let total_secs = segments.last().map(|s| s.end_secs).unwrap_or(0.0);
@@ -1617,13 +1618,17 @@ async fn supervise_ramping(
 
     let mut slots: Vec<Slot> = Vec::new();
     let mut next_vu_id = 1u32;
-    let mut ticker = tokio::time::interval(Duration::from_millis(100));
+    let mut ticker = crate::rt::time::interval(Duration::from_millis(100));
     loop {
         ticker.tick().await;
-        sampler.sample();
+        // Check before sampling: a tick that fires at/after the deadline
+        // would otherwise record the gauge while VUs are already exiting —
+        // on a single-threaded host (wasm) they have all exited by then and
+        // `last` read 0. `last` is the concurrency the run ended with.
         if Instant::now() >= deadline || shared.stop.load(Ordering::Relaxed) {
             break;
         }
+        sampler.sample();
         slots.retain(|s| !s.handle.is_finished());
         let target = lerp_segments(segments, started.elapsed().as_secs_f64())
             .round()
@@ -1656,7 +1661,6 @@ async fn supervise_ramping(
             }
         }
     }
-    sampler.sample();
     for slot in slots {
         let _ = slot.handle.await;
     }
@@ -1824,7 +1828,7 @@ async fn supervise_arrival(
                     break 'dispatch;
                 }
                 let remaining = at - Instant::now();
-                tokio::time::sleep(remaining.min(Duration::from_millis(50))).await;
+                crate::rt::time::sleep(remaining.min(Duration::from_millis(50))).await;
             }
             at
         };
@@ -1876,7 +1880,8 @@ async fn supervise_arrival(
             }
         }
     }
-    sampler.sample();
+    // No post-loop sample: by now the pool may be draining (see the ramp
+    // loop) — `last` stays the final in-schedule observation.
     // Closing the channel lets workers drain the queued permit and exit.
     drop(permit_tx);
     for w in workers {
@@ -1923,9 +1928,9 @@ fn spawn_abort_monitor(
     stop: Arc<AtomicBool>,
     tx: mpsc::Sender<LogLine>,
     secrets: SecretRegistry,
-) -> tokio::task::JoinHandle<()> {
-    tokio::spawn(async move {
-        let mut ticker = tokio::time::interval(ABORT_MONITOR_INTERVAL);
+) -> crate::rt::JoinHandle<()> {
+    crate::rt::spawn(async move {
+        let mut ticker = crate::rt::time::interval(ABORT_MONITOR_INTERVAL);
         ticker.tick().await; // consume the immediate first tick
         loop {
             ticker.tick().await;
@@ -1963,6 +1968,17 @@ fn spawn_abort_monitor(
 // Interrupt handling (SIGINT/SIGTERM)
 // ---------------------------------------------------------------------------
 
+/// wasm32: a wasm host delivers no signals — the run ends by duration (or
+/// the host dropping the instance).
+#[cfg(target_arch = "wasm32")]
+fn spawn_interrupt_handler(
+    _stop: Arc<AtomicBool>,
+    _tx: mpsc::Sender<LogLine>,
+    _secrets: SecretRegistry,
+) -> crate::rt::JoinHandle<()> {
+    crate::rt::spawn(async {})
+}
+
 /// Install the two-stage interrupt handler for a native run.
 ///
 /// The first SIGINT/SIGTERM flips `stop`: the VU loop notices between steps
@@ -1973,12 +1989,13 @@ fn spawn_abort_monitor(
 /// Returns the handler task; the caller aborts it when the run ends so a
 /// long-lived embedding process (agent mode) stops intercepting signals once
 /// perfscale is done.
+#[cfg(not(target_arch = "wasm32"))]
 fn spawn_interrupt_handler(
     stop: Arc<AtomicBool>,
     tx: mpsc::Sender<LogLine>,
     secrets: SecretRegistry,
-) -> tokio::task::JoinHandle<()> {
-    tokio::spawn(async move {
+) -> crate::rt::JoinHandle<()> {
+    crate::rt::spawn(async move {
         // SIGTERM only exists on unix; elsewhere Ctrl-C (SIGINT) is all we get.
         #[cfg(unix)]
         let mut sigterm =
@@ -2005,7 +2022,7 @@ fn spawn_interrupt_handler(
                     }
                 }
             }
-            #[cfg(not(unix))]
+            #[cfg(all(not(unix), not(target_arch = "wasm32")))]
             {
                 if tokio::signal::ctrl_c().await.is_err() {
                     return;
@@ -2579,7 +2596,7 @@ mod tests {
     /// way: spawn the producer, consume from the caller.
     async fn run_and_collect(steps: Vec<Step>, config: RunConfig, quiet: bool) -> Vec<LogLine> {
         let (tx, mut rx) = mpsc::channel(512);
-        let handle = tokio::spawn(run_steps(steps, config, quiet, tx));
+        let handle = crate::rt::spawn(run_steps(steps, config, quiet, tx));
 
         let mut lines = Vec::new();
         while let Some(line) = rx.recv().await {
@@ -2602,7 +2619,7 @@ mod tests {
         assert_eq!(dropped, 1, "full channel drops without blocking");
 
         // Guaranteed delivery: emit waits for the drain to make room.
-        let drain = tokio::spawn(async move { rx.recv().await });
+        let drain = crate::rt::spawn(async move { rx.recv().await });
         emit(&tx, LogSource::Stdout, "second", &secrets).await;
         assert_eq!(drain.await.unwrap().unwrap().text, "first");
     }
@@ -2634,7 +2651,7 @@ mod tests {
             duration: "300ms".into(),
             ..Default::default()
         };
-        let handle = tokio::spawn(run_native(
+        let handle = crate::rt::spawn(run_native(
             steps,
             Vec::new(),
             Vec::new(),
@@ -2648,11 +2665,11 @@ mod tests {
         ));
         // Slow consumer: 2ms per line — the 512-deep channel stays full
         // through the VU phase, exactly the CI-pipe shape from the audit.
-        let drain = tokio::spawn(async move {
+        let drain = crate::rt::spawn(async move {
             let mut lines = Vec::new();
             while let Some(line) = rx.recv().await {
                 lines.push(line);
-                tokio::time::sleep(Duration::from_millis(2)).await;
+                crate::rt::time::sleep(Duration::from_millis(2)).await;
             }
             lines
         });
@@ -3497,6 +3514,25 @@ mod tests {
         );
     }
 
+    /// A run that ends on a hold reports the held concurrency as `last` —
+    /// not 0. Single-threaded runtime on purpose: it is the wasm host's
+    /// scheduling, where every VU had exited before the post-deadline tick
+    /// sampled the gauge.
+    #[tokio::test(flavor = "current_thread")]
+    async fn ramping_stages_report_held_vus_as_last() {
+        let config = staged(&[("200ms", 3), ("400ms", 3)]);
+        let lines = run_and_collect(vec![sleep_step(5)], config, false).await;
+        let vus_line = lines
+            .iter()
+            .find(|l| l.text.starts_with("vus"))
+            .expect("vus summary line");
+        assert!(
+            vus_line.text.contains(": 3 ") && vus_line.text.contains("max=3"),
+            "last observed must be the held 3 VUs, got: {}",
+            vus_line.text
+        );
+    }
+
     /// Open model: the dispatcher holds the arrival rate — 25 it/s ramping up
     /// over 200ms (∫ = 2.5 → 2 iterations) then holding for 400ms (10
     /// iterations). Same integral as 5 it/s over 1s+2s, five times faster.
@@ -3788,9 +3824,9 @@ mod tests {
         // Minimal echo server (accept loop → per-connection echo).
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("ws://{}", listener.local_addr().unwrap());
-        tokio::spawn(async move {
+        crate::rt::spawn(async move {
             while let Ok((tcp, _)) = listener.accept().await {
-                tokio::spawn(async move {
+                crate::rt::spawn(async move {
                     let mut ws = tokio_tungstenite::accept_async(tcp).await.unwrap();
                     while let Some(Ok(msg)) = ws.next().await {
                         match msg {
@@ -4108,7 +4144,7 @@ mod tests {
         config: RunConfig,
     ) -> (Vec<LogLine>, NativeRunOutcome) {
         let (tx, mut rx) = mpsc::channel(512);
-        let handle = tokio::spawn(run_native(
+        let handle = crate::rt::spawn(run_native(
             steps,
             before,
             after,
@@ -4135,7 +4171,7 @@ mod tests {
         config: RunConfig,
     ) -> (Vec<LogLine>, NativeRunOutcome) {
         let (tx, mut rx) = mpsc::channel(512);
-        let handle = tokio::spawn(run_native(
+        let handle = crate::rt::spawn(run_native(
             steps,
             Vec::new(),
             Vec::new(),
@@ -4897,7 +4933,7 @@ mod tests {
             "params": ["${random.int(1,100)}"],
         }));
         let (tx, mut rx) = mpsc::channel(512);
-        let handle = tokio::spawn(run_native(
+        let handle = crate::rt::spawn(run_native(
             steps,
             Vec::new(),
             Vec::new(),
@@ -5509,7 +5545,7 @@ mod tests {
     ) -> (Vec<LogLine>, Vec<crate::report::MetricSnapshot>) {
         let (tx, mut rx) = mpsc::channel(512);
         let (mtx, mut mrx) = mpsc::channel(512);
-        let handle = tokio::spawn(run_native(
+        let handle = crate::rt::spawn(run_native(
             steps,
             Vec::new(),
             Vec::new(),
@@ -6214,7 +6250,7 @@ mod tests {
             }),
             ..Default::default()
         };
-        let handle = tokio::spawn(run_native(
+        let handle = crate::rt::spawn(run_native(
             vec![sleep_step(10)],
             Vec::new(),
             Vec::new(),

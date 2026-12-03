@@ -47,6 +47,7 @@ permissions:
 
 env:
   JMETER_VERSION: "5.6.3"
+  WASM_PACK_VERSION: "0.14.0"
   # PostgreSQL JDBC driver for JMeter's db-suite scenario (pinned + sha256).
   PGJDBC_VERSION: "42.7.4"
   PGJDBC_SHA256: "188976721ead8e8627eb6d8389d500dccc0c9bebd885268a3047180274a6031e"
@@ -139,8 +140,9 @@ jobs:
         with:
           toolchain: 1.99.0
           # library suite fixture: the SDK hello example compiles to a
-          # wasm32-wasip2 component.
-          targets: wasm32-wasip2
+          # wasm32-wasip2 component. wasm32-unknown-unknown: the
+          # perfscale-wasm engine (`perfscale (wasm)` rows).
+          targets: wasm32-wasip2, wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
 
       - name: Install k6
@@ -414,6 +416,14 @@ jobs:
 
       - name: Build perfscale (release)
         run: cargo build --release
+
+      # `perfscale (wasm)` rows: the wasm engine under node, the shape
+      # advent-of-load runs inside WebContainers. node ships on the runner.
+      - name: Install wasm-pack
+        run: cargo install wasm-pack --version "${WASM_PACK_VERSION}" --locked
+
+      - name: Build perfscale-wasm (nodejs)
+        run: ./scripts/build-wasm.sh nodejs
 
       - name: Write environment summary
         run: |

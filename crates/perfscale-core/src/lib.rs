@@ -12,6 +12,8 @@ pub mod generate;
 pub mod gpu;
 pub mod import;
 pub mod inputs;
+// Schema introspection of gRPC/ws/db targets — native only.
+#[cfg(not(target_arch = "wasm32"))]
 pub mod introspect;
 pub mod library;
 pub mod lint;
@@ -20,6 +22,7 @@ pub mod metrics;
 pub mod models;
 pub mod pro;
 pub mod report;
+pub mod rt;
 pub mod runner;
 pub mod schema;
 pub mod step;

@@ -16,6 +16,7 @@ tiny local dev server for collecting results.
 - [Commands](cli/commands.md) — `run`, `serve`, `lint`, and `schema` reference
 - [Recipes](cli/examples.md) — copy-paste examples for common workflows
 - [Benchmarks](benchmarks.md) — engine comparison methodology & CI runs
+- [WebAssembly builds](wasm.md) — the engine in WebContainers, Node and browsers: `wasm-nodejs` vs `wasm-web` targets and their limits
 - [MCP server](mcp.md) — drive perfscale from AI agents over the Model Context Protocol
 - [Coding agents](agents.md) — `init-skills` / `init-agents`: skills, agent definitions, and prompts for Claude Code, Codex, Copilot, opencode, VS Code
 

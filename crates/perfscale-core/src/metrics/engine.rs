@@ -89,19 +89,19 @@ pub(crate) fn start(
     config: Option<&EngineMetricsConfig>,
     metrics: Arc<ShardedMetrics>,
     log_tx: tokio::sync::mpsc::Sender<LogLine>,
-) -> Option<tokio::task::JoinHandle<()>> {
+) -> Option<crate::rt::JoinHandle<()>> {
     let config = config.filter(|c| c.enabled)?;
     let period = Duration::from_millis(config.interval_ms.clamp(10, 60_000));
-    Some(tokio::spawn(async move {
+    Some(crate::rt::spawn(async move {
         // Manual deadline chain (not tokio's `interval`): the lag reading is
         // exactly "how late did this wake-up land", and the next deadline is
         // anchored to the actual wake instant so a late tick measures each
         // slot independently instead of collapsing the backlog into one.
-        let mut next = tokio::time::Instant::now() + period;
+        let mut next = crate::rt::time::Instant::now() + period;
         let mut max_depth: usize = 0;
         loop {
-            tokio::time::sleep_until(next).await;
-            let now = tokio::time::Instant::now();
+            crate::rt::time::sleep_until(next).await;
+            let now = crate::rt::time::Instant::now();
             let lag_ms = now.saturating_duration_since(next).as_secs_f64() * 1000.0;
             next = now + period;
             // Pending lines = hand-out capacity the channel no longer has.
@@ -147,7 +147,7 @@ mod tests {
                 interval_ms: 10,
             };
             let probe = start(Some(&config), Arc::clone(&metrics), tx).expect("spawns");
-            tokio::time::sleep(Duration::from_millis(55)).await;
+            crate::rt::time::sleep(Duration::from_millis(55)).await;
             probe.abort();
             let m = metrics.merged();
             let lag = m.hists.get(SCHEDULER_LAG_METRIC).expect("lag histogram");
@@ -189,7 +189,7 @@ mod tests {
                 interval_ms: 10,
             };
             let probe = start(Some(&config), Arc::clone(&metrics), tx).expect("spawns");
-            tokio::time::sleep(Duration::from_millis(35)).await;
+            crate::rt::time::sleep(Duration::from_millis(35)).await;
             probe.abort();
             let depth = metrics
                 .merged()

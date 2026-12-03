@@ -22,7 +22,7 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use futures_util::future::BoxFuture;
+use crate::rt::BoxFuture;
 use prost::Message;
 use serde_json::{Map, Value};
 

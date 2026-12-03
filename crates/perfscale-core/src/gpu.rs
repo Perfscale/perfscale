@@ -157,6 +157,7 @@ pub struct GpuSample {
 impl GpuSample {
     /// A bare sample carrying only the device index; metric fields are
     /// filled in by parsers (and `ts_ms` by the sampling loop).
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     fn bare(index: u32) -> Self {
         Self {
             ts_ms: 0,
@@ -303,8 +304,12 @@ pub fn summarize(samples: Vec<GpuSample>, source: &str, interval_ms: u64) -> Opt
 
 /// Boxed future returned by [`GpuCollector::sample`] — the trait stays
 /// object-safe the same way [`crate::step::pubsub::PubSubDriver`] does.
+#[cfg(not(target_arch = "wasm32"))]
 pub type GpuSampleFuture<'a> =
     Pin<Box<dyn Future<Output = Result<Vec<GpuSample>, String>> + Send + 'a>>;
+/// wasm32: host futures (fetch, timers) are not `Send`.
+#[cfg(target_arch = "wasm32")]
+pub type GpuSampleFuture<'a> = Pin<Box<dyn Future<Output = Result<Vec<GpuSample>, String>> + 'a>>;
 
 /// A pluggable GPU metrics source supplied by this crate (`nvidia-smi`,
 /// `dcgm`) or a downstream one (proprietary NVML/rocm-smi/powermetrics
@@ -350,6 +355,12 @@ fn resolve_collector(config: &GpuConfig) -> Result<Arc<dyn GpuCollector>, String
     {
         return Ok(c);
     }
+    #[cfg(target_arch = "wasm32")]
+    return Err(format!(
+        "gpu source '{}' is not available in the wasm build (built-in collectors need subprocesses/sockets) — register one via register_gpu_collector",
+        config.source
+    ));
+    #[cfg(not(target_arch = "wasm32"))]
     match config.source.as_str() {
         "nvidia-smi" => Ok(Arc::new(NvidiaSmiCollector)),
         "dcgm" => Ok(Arc::new(DcgmCollector::new(
@@ -365,335 +376,346 @@ fn resolve_collector(config: &GpuConfig) -> Result<Arc<dyn GpuCollector>, String
     }
 }
 
-// ---------------------------------------------------------------------------
-// Built-in: nvidia-smi
-// ---------------------------------------------------------------------------
+// Built-in collectors spawn processes (nvidia-smi, powermetrics) or poll a
+// local HTTP exporter (dcgm) — native only.
+#[cfg(not(target_arch = "wasm32"))]
+pub use builtin::*;
 
-/// The nvidia-smi CSV query, in field order. Kept in one place so the parser
-/// and the spawned command cannot drift apart.
-const NVIDIA_SMI_FIELDS: [&str; 6] = [
-    "index",
-    "utilization.gpu",
-    "memory.used",
-    "memory.total",
-    "temperature.gpu",
-    "power.draw",
-];
+#[cfg(not(target_arch = "wasm32"))]
+mod builtin {
+    use super::*;
 
-/// Samples NVIDIA GPUs by shelling out to `nvidia-smi` once per tick.
-pub struct NvidiaSmiCollector;
+    // ---------------------------------------------------------------------------
+    // Built-in: nvidia-smi
+    // ---------------------------------------------------------------------------
 
-impl GpuCollector for NvidiaSmiCollector {
-    fn name(&self) -> &'static str {
-        "nvidia-smi"
+    /// The nvidia-smi CSV query, in field order. Kept in one place so the parser
+    /// and the spawned command cannot drift apart.
+    const NVIDIA_SMI_FIELDS: [&str; 6] = [
+        "index",
+        "utilization.gpu",
+        "memory.used",
+        "memory.total",
+        "temperature.gpu",
+        "power.draw",
+    ];
+
+    /// Samples NVIDIA GPUs by shelling out to `nvidia-smi` once per tick.
+    pub struct NvidiaSmiCollector;
+
+    impl GpuCollector for NvidiaSmiCollector {
+        fn name(&self) -> &'static str {
+            "nvidia-smi"
+        }
+
+        fn sample<'a>(&'a self) -> GpuSampleFuture<'a> {
+            Box::pin(async {
+                let output = tokio::process::Command::new("nvidia-smi")
+                    .arg(format!("--query-gpu={}", NVIDIA_SMI_FIELDS.join(",")))
+                    .arg("--format=csv,noheader,nounits")
+                    .output()
+                    .await
+                    .map_err(|e| format!("failed to run nvidia-smi: {e}"))?;
+                if !output.status.success() {
+                    return Err(format!(
+                        "nvidia-smi exited with {}: {}",
+                        output.status,
+                        String::from_utf8_lossy(&output.stderr).trim()
+                    ));
+                }
+                parse_nvidia_smi_csv(&String::from_utf8_lossy(&output.stdout))
+            })
+        }
     }
 
-    fn sample<'a>(&'a self) -> GpuSampleFuture<'a> {
-        Box::pin(async {
-            let output = tokio::process::Command::new("nvidia-smi")
-                .arg(format!("--query-gpu={}", NVIDIA_SMI_FIELDS.join(",")))
-                .arg("--format=csv,noheader,nounits")
-                .output()
-                .await
-                .map_err(|e| format!("failed to run nvidia-smi: {e}"))?;
-            if !output.status.success() {
+    /// Parse `nvidia-smi --format=csv,noheader,nounits` output into samples.
+    ///
+    /// One line per GPU: `0, 45, 1234, 24576, 67, 250.41` — fields follow
+    /// [`NVIDIA_SMI_FIELDS`]. Any field may be `N/A` (e.g. power draw on
+    /// virtualized GPUs); it maps to `None` instead of failing the line. A line
+    /// with an unparsable index or the wrong field count fails the whole batch:
+    /// that means the query and parser drifted apart, which is a bug, not data.
+    pub fn parse_nvidia_smi_csv(output: &str) -> Result<Vec<GpuSample>, String> {
+        let mut samples = Vec::new();
+        for line in output.lines() {
+            let line = line.trim();
+            if line.is_empty() {
+                continue;
+            }
+            let fields: Vec<&str> = line.split(',').map(str::trim).collect();
+            if fields.len() != NVIDIA_SMI_FIELDS.len() {
                 return Err(format!(
-                    "nvidia-smi exited with {}: {}",
-                    output.status,
-                    String::from_utf8_lossy(&output.stderr).trim()
+                    "unexpected nvidia-smi output line ({} fields, expected {}): '{line}'",
+                    fields.len(),
+                    NVIDIA_SMI_FIELDS.len()
                 ));
             }
-            parse_nvidia_smi_csv(&String::from_utf8_lossy(&output.stdout))
-        })
-    }
-}
-
-/// Parse `nvidia-smi --format=csv,noheader,nounits` output into samples.
-///
-/// One line per GPU: `0, 45, 1234, 24576, 67, 250.41` — fields follow
-/// [`NVIDIA_SMI_FIELDS`]. Any field may be `N/A` (e.g. power draw on
-/// virtualized GPUs); it maps to `None` instead of failing the line. A line
-/// with an unparsable index or the wrong field count fails the whole batch:
-/// that means the query and parser drifted apart, which is a bug, not data.
-pub fn parse_nvidia_smi_csv(output: &str) -> Result<Vec<GpuSample>, String> {
-    let mut samples = Vec::new();
-    for line in output.lines() {
-        let line = line.trim();
-        if line.is_empty() {
-            continue;
+            let num = |s: &str| -> Option<f64> {
+                if s.eq_ignore_ascii_case("n/a") {
+                    None
+                } else {
+                    s.parse().ok()
+                }
+            };
+            let index: u32 = fields[0]
+                .parse()
+                .map_err(|_| format!("unexpected nvidia-smi gpu index: '{line}'"))?;
+            let mut s = GpuSample::bare(index);
+            s.utilization_pct = num(fields[1]);
+            s.memory_used_mib = num(fields[2]);
+            s.memory_total_mib = num(fields[3]);
+            s.temperature_c = num(fields[4]);
+            s.power_w = num(fields[5]);
+            samples.push(s);
         }
-        let fields: Vec<&str> = line.split(',').map(str::trim).collect();
-        if fields.len() != NVIDIA_SMI_FIELDS.len() {
-            return Err(format!(
-                "unexpected nvidia-smi output line ({} fields, expected {}): '{line}'",
-                fields.len(),
-                NVIDIA_SMI_FIELDS.len()
-            ));
-        }
-        let num = |s: &str| -> Option<f64> {
-            if s.eq_ignore_ascii_case("n/a") {
-                None
-            } else {
-                s.parse().ok()
-            }
-        };
-        let index: u32 = fields[0]
-            .parse()
-            .map_err(|_| format!("unexpected nvidia-smi gpu index: '{line}'"))?;
-        let mut s = GpuSample::bare(index);
-        s.utilization_pct = num(fields[1]);
-        s.memory_used_mib = num(fields[2]);
-        s.memory_total_mib = num(fields[3]);
-        s.temperature_c = num(fields[4]);
-        s.power_w = num(fields[5]);
-        samples.push(s);
-    }
-    Ok(samples)
-}
-
-// ---------------------------------------------------------------------------
-// Built-in: dcgm-exporter
-// ---------------------------------------------------------------------------
-
-/// Samples NVIDIA GPUs over HTTP from a dcgm-exporter Prometheus endpoint.
-pub struct DcgmCollector {
-    url: String,
-    client: reqwest::Client,
-}
-
-impl DcgmCollector {
-    /// A collector polling `url` (dcgm-exporter's `/metrics`).
-    pub fn new(url: String) -> Self {
-        Self {
-            url,
-            client: reqwest::Client::new(),
-        }
-    }
-}
-
-impl GpuCollector for DcgmCollector {
-    fn name(&self) -> &'static str {
-        "dcgm"
+        Ok(samples)
     }
 
-    fn sample<'a>(&'a self) -> GpuSampleFuture<'a> {
-        Box::pin(async {
-            let body = self
-                .client
-                .get(&self.url)
-                .timeout(Duration::from_secs(5))
-                .send()
-                .await
-                .map_err(|e| format!("dcgm-exporter at {} unreachable: {e}", self.url))?
-                .error_for_status()
-                .map_err(|e| format!("dcgm-exporter at {} failed: {e}", self.url))?
-                .text()
-                .await
-                .map_err(|e| format!("failed to read dcgm-exporter response: {e}"))?;
-            Ok(parse_dcgm_metrics(&body))
-        })
-    }
-}
+    // ---------------------------------------------------------------------------
+    // Built-in: dcgm-exporter
+    // ---------------------------------------------------------------------------
 
-/// Parse dcgm-exporter's Prometheus text format into samples.
-///
-/// Only the basic OSS metrics are read: `DCGM_FI_DEV_GPU_UTIL` (utilization
-/// %), `DCGM_FI_DEV_FB_USED`/`DCGM_FI_DEV_FB_FREE` (framebuffer MiB — total is
-/// derived as used+free), `DCGM_FI_DEV_GPU_TEMP` (°C) and
-/// `DCGM_FI_DEV_POWER_USAGE` (W). Samples are keyed by the `gpu` label;
-/// `NaN` values (dcgm's "not available") map to `None`. Unknown series and
-/// `# HELP`/`# TYPE` comments are ignored, so newer exporters with extra
-/// metrics parse unchanged.
-pub fn parse_dcgm_metrics(body: &str) -> Vec<GpuSample> {
-    fn gpu_index(labels: &str) -> Option<u32> {
-        for part in labels.split(',') {
-            let (k, v) = part.split_once('=')?;
-            if k.trim() == "gpu" {
-                return v.trim().trim_matches('"').parse().ok();
-            }
-        }
-        None
+    /// Samples NVIDIA GPUs over HTTP from a dcgm-exporter Prometheus endpoint.
+    pub struct DcgmCollector {
+        url: String,
+        client: reqwest::Client,
     }
 
-    let mut by_gpu: std::collections::BTreeMap<u32, GpuSample> = std::collections::BTreeMap::new();
-    for line in body.lines() {
-        let line = line.trim();
-        if line.is_empty() || line.starts_with('#') {
-            continue;
-        }
-        // `METRIC{labels} value` or bare `METRIC value`.
-        let (name, labels, value) = match line.split_once('{') {
-            Some((name, rest)) => {
-                let Some((labels, value)) = rest.split_once('}') else {
-                    continue;
-                };
-                (name, Some(labels), value.trim())
-            }
-            None => match line.split_once(char::is_whitespace) {
-                Some((name, value)) => (name, None, value.trim()),
-                None => continue,
-            },
-        };
-        let value: f64 = match value.split_whitespace().next().unwrap_or("").parse::<f64>() {
-            Ok(v) if v.is_finite() => v,
-            _ => continue, // NaN / ±Inf / unparsable → treat as "not available"
-        };
-        let index = labels.and_then(gpu_index).unwrap_or(0);
-        let s = by_gpu
-            .entry(index)
-            .or_insert_with(|| GpuSample::bare(index));
-        match name {
-            "DCGM_FI_DEV_GPU_UTIL" => s.utilization_pct = Some(value),
-            "DCGM_FI_DEV_FB_USED" => s.memory_used_mib = Some(value),
-            "DCGM_FI_DEV_GPU_TEMP" => s.temperature_c = Some(value),
-            "DCGM_FI_DEV_POWER_USAGE" => s.power_w = Some(value),
-            _ => {}
-        }
-        // FB_FREE carries no state of its own; it completes memory_total.
-        if name == "DCGM_FI_DEV_FB_FREE" {
-            if let Some(used) = s.memory_used_mib {
-                s.memory_total_mib = Some(used + value);
+    impl DcgmCollector {
+        /// A collector polling `url` (dcgm-exporter's `/metrics`).
+        pub fn new(url: String) -> Self {
+            Self {
+                url,
+                client: reqwest::Client::new(),
             }
         }
     }
-    by_gpu.into_values().collect()
-}
 
-// ---------------------------------------------------------------------------
-// Built-in: Apple Silicon (powermetrics)
-// ---------------------------------------------------------------------------
+    impl GpuCollector for DcgmCollector {
+        fn name(&self) -> &'static str {
+            "dcgm"
+        }
 
-/// Samples Apple Silicon via macOS's built-in `powermetrics` (requires
-/// root: run the CLI under sudo, or grant the user a NOPASSWD sudoers rule
-/// for `/usr/bin/powermetrics` — see the gpu docs page).
-///
-/// One sample for the integrated GPU (index 0): `utilization_pct` is the
-/// GPU's active-residency percent (a true utilization figure, unlike the
-/// power-only proxies other tools normalize), `power_w` the GPU rail in
-/// watts. The Neural Engine exposes **no utilization signal** on macOS —
-/// only its power draw — so `ane_power_w`, `cpu_power_w` and
-/// `package_power_w` ride [`GpuSample::extra`] (and stream during-run under
-/// their own names). `memory_*`/`temperature_c` stay `None`: unified memory
-/// has no VRAM figure and `powermetrics` reports thermal *pressure*, not °C.
-///
-/// Each invocation covers a window of `window_ms` (the `gpu.interval_ms`
-/// clamped to 1s–60s): `powermetrics -n 1` blocks for roughly the window
-/// plus ~1s of startup overhead, so the effective cadence is
-/// `interval_ms + window + overhead` — keep `interval_ms` at 5s+ for
-/// near-continuous coverage.
-pub struct PowermetricsCollector {
-    /// The `-i` window per one-shot invocation, milliseconds.
-    window_ms: u64,
-}
-
-impl PowermetricsCollector {
-    /// A collector taking one `window_ms`-wide sample per tick.
-    pub fn new(window_ms: u64) -> Self {
-        Self {
-            window_ms: window_ms.clamp(1_000, 60_000),
+        fn sample<'a>(&'a self) -> GpuSampleFuture<'a> {
+            Box::pin(async {
+                let body = self
+                    .client
+                    .get(&self.url)
+                    .timeout(Duration::from_secs(5))
+                    .send()
+                    .await
+                    .map_err(|e| format!("dcgm-exporter at {} unreachable: {e}", self.url))?
+                    .error_for_status()
+                    .map_err(|e| format!("dcgm-exporter at {} failed: {e}", self.url))?
+                    .text()
+                    .await
+                    .map_err(|e| format!("failed to read dcgm-exporter response: {e}"))?;
+                Ok(parse_dcgm_metrics(&body))
+            })
         }
     }
-}
 
-impl GpuCollector for PowermetricsCollector {
-    fn name(&self) -> &'static str {
-        "powermetrics"
+    /// Parse dcgm-exporter's Prometheus text format into samples.
+    ///
+    /// Only the basic OSS metrics are read: `DCGM_FI_DEV_GPU_UTIL` (utilization
+    /// %), `DCGM_FI_DEV_FB_USED`/`DCGM_FI_DEV_FB_FREE` (framebuffer MiB — total is
+    /// derived as used+free), `DCGM_FI_DEV_GPU_TEMP` (°C) and
+    /// `DCGM_FI_DEV_POWER_USAGE` (W). Samples are keyed by the `gpu` label;
+    /// `NaN` values (dcgm's "not available") map to `None`. Unknown series and
+    /// `# HELP`/`# TYPE` comments are ignored, so newer exporters with extra
+    /// metrics parse unchanged.
+    pub fn parse_dcgm_metrics(body: &str) -> Vec<GpuSample> {
+        fn gpu_index(labels: &str) -> Option<u32> {
+            for part in labels.split(',') {
+                let (k, v) = part.split_once('=')?;
+                if k.trim() == "gpu" {
+                    return v.trim().trim_matches('"').parse().ok();
+                }
+            }
+            None
+        }
+
+        let mut by_gpu: std::collections::BTreeMap<u32, GpuSample> =
+            std::collections::BTreeMap::new();
+        for line in body.lines() {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            // `METRIC{labels} value` or bare `METRIC value`.
+            let (name, labels, value) = match line.split_once('{') {
+                Some((name, rest)) => {
+                    let Some((labels, value)) = rest.split_once('}') else {
+                        continue;
+                    };
+                    (name, Some(labels), value.trim())
+                }
+                None => match line.split_once(char::is_whitespace) {
+                    Some((name, value)) => (name, None, value.trim()),
+                    None => continue,
+                },
+            };
+            let value: f64 = match value.split_whitespace().next().unwrap_or("").parse::<f64>() {
+                Ok(v) if v.is_finite() => v,
+                _ => continue, // NaN / ±Inf / unparsable → treat as "not available"
+            };
+            let index = labels.and_then(gpu_index).unwrap_or(0);
+            let s = by_gpu
+                .entry(index)
+                .or_insert_with(|| GpuSample::bare(index));
+            match name {
+                "DCGM_FI_DEV_GPU_UTIL" => s.utilization_pct = Some(value),
+                "DCGM_FI_DEV_FB_USED" => s.memory_used_mib = Some(value),
+                "DCGM_FI_DEV_GPU_TEMP" => s.temperature_c = Some(value),
+                "DCGM_FI_DEV_POWER_USAGE" => s.power_w = Some(value),
+                _ => {}
+            }
+            // FB_FREE carries no state of its own; it completes memory_total.
+            if name == "DCGM_FI_DEV_FB_FREE" {
+                if let Some(used) = s.memory_used_mib {
+                    s.memory_total_mib = Some(used + value);
+                }
+            }
+        }
+        by_gpu.into_values().collect()
     }
 
-    fn sample<'a>(&'a self) -> GpuSampleFuture<'a> {
-        Box::pin(async {
-            if !cfg!(target_os = "macos") {
-                return Err(
-                    "the powermetrics source is only available on macOS (Apple Silicon)"
-                        .to_string(),
-                );
+    // ---------------------------------------------------------------------------
+    // Built-in: Apple Silicon (powermetrics)
+    // ---------------------------------------------------------------------------
+
+    /// Samples Apple Silicon via macOS's built-in `powermetrics` (requires
+    /// root: run the CLI under sudo, or grant the user a NOPASSWD sudoers rule
+    /// for `/usr/bin/powermetrics` — see the gpu docs page).
+    ///
+    /// One sample for the integrated GPU (index 0): `utilization_pct` is the
+    /// GPU's active-residency percent (a true utilization figure, unlike the
+    /// power-only proxies other tools normalize), `power_w` the GPU rail in
+    /// watts. The Neural Engine exposes **no utilization signal** on macOS —
+    /// only its power draw — so `ane_power_w`, `cpu_power_w` and
+    /// `package_power_w` ride [`GpuSample::extra`] (and stream during-run under
+    /// their own names). `memory_*`/`temperature_c` stay `None`: unified memory
+    /// has no VRAM figure and `powermetrics` reports thermal *pressure*, not °C.
+    ///
+    /// Each invocation covers a window of `window_ms` (the `gpu.interval_ms`
+    /// clamped to 1s–60s): `powermetrics -n 1` blocks for roughly the window
+    /// plus ~1s of startup overhead, so the effective cadence is
+    /// `interval_ms + window + overhead` — keep `interval_ms` at 5s+ for
+    /// near-continuous coverage.
+    pub struct PowermetricsCollector {
+        /// The `-i` window per one-shot invocation, milliseconds.
+        window_ms: u64,
+    }
+
+    impl PowermetricsCollector {
+        /// A collector taking one `window_ms`-wide sample per tick.
+        pub fn new(window_ms: u64) -> Self {
+            Self {
+                window_ms: window_ms.clamp(1_000, 60_000),
             }
-            // `sudo -n` fails fast without a sudoers rule instead of
-            // blocking on a password prompt; already-root works too.
-            let output = tokio::process::Command::new("sudo")
-                .args([
-                    "-n",
-                    "powermetrics",
-                    "--samplers",
-                    "cpu_power,gpu_power",
-                    "-n",
-                    "1",
-                    "-i",
-                    &self.window_ms.to_string(),
-                    "-f",
-                    "plist",
-                ])
-                .output()
-                .await
-                .map_err(|e| format!("failed to run powermetrics: {e}"))?;
-            if !output.status.success() {
-                return Err(format!(
+        }
+    }
+
+    impl GpuCollector for PowermetricsCollector {
+        fn name(&self) -> &'static str {
+            "powermetrics"
+        }
+
+        fn sample<'a>(&'a self) -> GpuSampleFuture<'a> {
+            Box::pin(async {
+                if !cfg!(target_os = "macos") {
+                    return Err(
+                        "the powermetrics source is only available on macOS (Apple Silicon)"
+                            .to_string(),
+                    );
+                }
+                // `sudo -n` fails fast without a sudoers rule instead of
+                // blocking on a password prompt; already-root works too.
+                let output = tokio::process::Command::new("sudo")
+                    .args([
+                        "-n",
+                        "powermetrics",
+                        "--samplers",
+                        "cpu_power,gpu_power",
+                        "-n",
+                        "1",
+                        "-i",
+                        &self.window_ms.to_string(),
+                        "-f",
+                        "plist",
+                    ])
+                    .output()
+                    .await
+                    .map_err(|e| format!("failed to run powermetrics: {e}"))?;
+                if !output.status.success() {
+                    return Err(format!(
                     "powermetrics exited with {}: {} (needs root — run the CLI under sudo or add a NOPASSWD sudoers rule for /usr/bin/powermetrics)",
                     output.status,
                     String::from_utf8_lossy(&output.stderr).trim()
                 ));
-            }
-            parse_powermetrics_plist(&output.stdout)
-        })
-    }
-}
-
-/// Parse one `powermetrics --samplers cpu_power,gpu_power -n 1 -f plist`
-/// document into a single-GPU sample:
-///
-/// - `gpu.idle_ratio` (0..1) → utilization = (1 − idle) × 100, percent;
-/// - `processor.{gpu,ane,cpu}_power` and `processor.combined_power` are
-///   average power over the sampling window in **milliwatts** → watts.
-///   Their `*_energy` siblings are millijoules accumulated over the window —
-///   reading those as power overreports by exactly the window length
-///   (a 5s window reads 5×), so they are deliberately not a fallback.
-///
-/// Missing individual keys (Intel Macs have no `ane_power`, older macOS
-/// versions differ) drop their series instead of failing the sample; a
-/// document with NONE of the fields is an error — that Mac is not Apple
-/// Silicon (or the samplers drifted), which is data, not silence.
-pub fn parse_powermetrics_plist(plist_bytes: &[u8]) -> Result<Vec<GpuSample>, String> {
-    fn num(v: &plist::Value) -> Option<f64> {
-        v.as_real()
-            .or_else(|| v.as_signed_integer().map(|i| i as f64))
-            .or_else(|| v.as_unsigned_integer().map(|u| u as f64))
-    }
-    let get = |dict: &plist::Dictionary, path: &[&str]| -> Option<f64> {
-        let mut cur = plist::Value::Dictionary(dict.clone());
-        for key in path {
-            cur = cur.as_dictionary()?.get(key)?.clone();
+                }
+                parse_powermetrics_plist(&output.stdout)
+            })
         }
-        num(&cur)
-    };
+    }
 
-    let root = plist::Value::from_reader(std::io::Cursor::new(plist_bytes))
-        .map_err(|e| format!("invalid powermetrics plist: {e}"))?;
-    let dict = root
-        .as_dictionary()
-        .ok_or_else(|| "powermetrics plist root is not a dictionary".to_string())?;
+    /// Parse one `powermetrics --samplers cpu_power,gpu_power -n 1 -f plist`
+    /// document into a single-GPU sample:
+    ///
+    /// - `gpu.idle_ratio` (0..1) → utilization = (1 − idle) × 100, percent;
+    /// - `processor.{gpu,ane,cpu}_power` and `processor.combined_power` are
+    ///   average power over the sampling window in **milliwatts** → watts.
+    ///   Their `*_energy` siblings are millijoules accumulated over the window —
+    ///   reading those as power overreports by exactly the window length
+    ///   (a 5s window reads 5×), so they are deliberately not a fallback.
+    ///
+    /// Missing individual keys (Intel Macs have no `ane_power`, older macOS
+    /// versions differ) drop their series instead of failing the sample; a
+    /// document with NONE of the fields is an error — that Mac is not Apple
+    /// Silicon (or the samplers drifted), which is data, not silence.
+    pub fn parse_powermetrics_plist(plist_bytes: &[u8]) -> Result<Vec<GpuSample>, String> {
+        fn num(v: &plist::Value) -> Option<f64> {
+            v.as_real()
+                .or_else(|| v.as_signed_integer().map(|i| i as f64))
+                .or_else(|| v.as_unsigned_integer().map(|u| u as f64))
+        }
+        let get = |dict: &plist::Dictionary, path: &[&str]| -> Option<f64> {
+            let mut cur = plist::Value::Dictionary(dict.clone());
+            for key in path {
+                cur = cur.as_dictionary()?.get(key)?.clone();
+            }
+            num(&cur)
+        };
 
-    let mut s = GpuSample::bare(0);
-    if let Some(idle) = get(dict, &["gpu", "idle_ratio"]) {
-        s.utilization_pct = Some(((1.0 - idle) * 100.0).clamp(0.0, 100.0));
+        let root = plist::Value::from_reader(std::io::Cursor::new(plist_bytes))
+            .map_err(|e| format!("invalid powermetrics plist: {e}"))?;
+        let dict = root
+            .as_dictionary()
+            .ok_or_else(|| "powermetrics plist root is not a dictionary".to_string())?;
+
+        let mut s = GpuSample::bare(0);
+        if let Some(idle) = get(dict, &["gpu", "idle_ratio"]) {
+            s.utilization_pct = Some(((1.0 - idle) * 100.0).clamp(0.0, 100.0));
+        }
+        if let Some(mw) = get(dict, &["processor", "gpu_power"]) {
+            s.power_w = Some(mw / 1000.0);
+        }
+        if let Some(mw) = get(dict, &["processor", "ane_power"]) {
+            s.extra.insert("ane_power_w".to_string(), mw / 1000.0);
+        }
+        if let Some(mw) = get(dict, &["processor", "cpu_power"]) {
+            s.extra.insert("cpu_power_w".to_string(), mw / 1000.0);
+        }
+        if let Some(mw) = get(dict, &["processor", "combined_power"]) {
+            s.extra.insert("package_power_w".to_string(), mw / 1000.0);
+        }
+        if s.utilization_pct.is_none() && s.power_w.is_none() && s.extra.is_empty() {
+            return Err(
+                "powermetrics reported no GPU/ANE fields — not an Apple Silicon Mac?".to_string(),
+            );
+        }
+        Ok(vec![s])
     }
-    if let Some(mw) = get(dict, &["processor", "gpu_power"]) {
-        s.power_w = Some(mw / 1000.0);
-    }
-    if let Some(mw) = get(dict, &["processor", "ane_power"]) {
-        s.extra.insert("ane_power_w".to_string(), mw / 1000.0);
-    }
-    if let Some(mw) = get(dict, &["processor", "cpu_power"]) {
-        s.extra.insert("cpu_power_w".to_string(), mw / 1000.0);
-    }
-    if let Some(mw) = get(dict, &["processor", "combined_power"]) {
-        s.extra.insert("package_power_w".to_string(), mw / 1000.0);
-    }
-    if s.utilization_pct.is_none() && s.power_w.is_none() && s.extra.is_empty() {
-        return Err(
-            "powermetrics reported no GPU/ANE fields — not an Apple Silicon Mac?".to_string(),
-        );
-    }
-    Ok(vec![s])
 }
 
 // ---------------------------------------------------------------------------
@@ -707,7 +729,7 @@ pub struct GpuSession {
     source: String,
     interval_ms: u64,
     samples: Arc<Mutex<Vec<GpuSample>>>,
-    task: tokio::task::JoinHandle<()>,
+    task: crate::rt::JoinHandle<()>,
 }
 
 impl GpuSession {
@@ -756,14 +778,14 @@ pub async fn start(config: Option<&GpuConfig>, tx: &mpsc::Sender<LogLine>) -> Op
     let task_source = source.clone();
     let task_tx = tx.clone();
 
-    let task = tokio::spawn(async move {
-        let mut interval = tokio::time::interval(Duration::from_millis(interval_ms));
+    let task = crate::rt::spawn(async move {
+        let mut interval = crate::rt::time::interval(Duration::from_millis(interval_ms));
         loop {
             interval.tick().await; // first tick fires immediately
             match collector.sample().await {
                 Ok(batch) => {
-                    let ts_ms = std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
+                    let ts_ms = crate::rt::SystemTime::now()
+                        .duration_since(crate::rt::UNIX_EPOCH)
                         .map(|d| d.as_millis() as u64)
                         .unwrap_or(0);
                     let mut guard = task_samples.lock().unwrap();

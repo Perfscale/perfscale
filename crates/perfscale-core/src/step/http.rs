@@ -20,17 +20,17 @@
 //! `std/http@v1`; the shard constructors stay crate-private — downstream
 //! code selects a client through [`client`] and [`Context::http_client_shard`].
 
+use crate::rt::Instant;
 use std::collections::HashMap;
 use std::net::IpAddr;
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Instant;
 
+use crate::rt::time::Duration;
 use serde_json::{json, Value};
-use tokio::time::Duration;
 
 use super::actions::{confine_fs_path, err, ActionOutput, HttpSample, LogTag};
 use super::context::Context;
-use super::ws::{bool_param, u64_param};
+use super::params::{bool_param, u64_param};
 
 // ---------------------------------------------------------------------------
 // Client pools
@@ -50,6 +50,30 @@ fn build_client(insecure: bool) -> reqwest::Client {
 }
 
 fn build_client_inner(insecure: bool, local_address: Option<IpAddr>) -> reqwest::Client {
+    // fetch owns pooling, TLS and the local address — nothing to tune.
+    // `insecure: true` has no fetch-level switch: a host that advertises
+    // `insecureFetch` (the Node bridge, perfscale-wasm `host.cjs`) routes
+    // requests carrying its marker header through a non-verifying agent and
+    // strips the header. Other hosts (browsers) keep their own verification.
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = local_address;
+        let mut builder = reqwest::Client::builder();
+        if insecure {
+            if let Some(header) = wasm_insecure_header() {
+                let mut h = reqwest::header::HeaderMap::new();
+                if let (Ok(k), Ok(v)) = (
+                    reqwest::header::HeaderName::from_bytes(header.as_bytes()),
+                    reqwest::header::HeaderValue::from_str("1"),
+                ) {
+                    h.insert(k, v);
+                }
+                builder = builder.default_headers(h);
+            }
+        }
+        builder.build().expect("client construction cannot fail")
+    }
+    #[cfg(not(target_arch = "wasm32"))]
     let mut builder = reqwest::Client::builder()
         .pool_max_idle_per_host(64)
         .pool_idle_timeout(Duration::from_secs(60))
@@ -59,10 +83,31 @@ fn build_client_inner(insecure: bool, local_address: Option<IpAddr>) -> reqwest:
         // insecureSkipTLSVerify). Insecure clients live in a separate shard
         // set so verified requests never share a pool with them.
         .danger_accept_invalid_certs(insecure);
-    if let Some(ip) = local_address {
-        builder = builder.local_address(ip);
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        if let Some(ip) = local_address {
+            builder = builder.local_address(ip);
+        }
+        builder.build().expect("client construction cannot fail")
     }
-    builder.build().expect("client construction cannot fail")
+}
+
+/// The marker header the wasm host strips to serve an `insecure: true`
+/// request without certificate verification — `None` when the host has no
+/// such path.
+#[cfg(target_arch = "wasm32")]
+fn wasm_insecure_header() -> Option<String> {
+    use wasm_bindgen::JsValue;
+    let host = crate::rt::host()?;
+    let on = js_sys::Reflect::get(&host, &JsValue::from_str("insecureFetch"))
+        .ok()?
+        .as_bool()?;
+    if !on {
+        return None;
+    }
+    js_sys::Reflect::get(&host, &JsValue::from_str("insecureHeader"))
+        .ok()?
+        .as_string()
 }
 
 /// HTTP client shards: a fixed set of `reqwest::Client`s, one per available
@@ -544,37 +589,58 @@ pub enum ExchangeError {
 /// (`unwrap_or_default`, empty body on error) could let a truncated
 /// payload pass a `check:`.
 async fn read_body_capped(
-    resp: &mut reqwest::Response,
+    resp: reqwest::Response,
     limit: u64,
     status: u16,
 ) -> Result<Vec<u8>, ExchangeError> {
-    if resp.content_length().is_some_and(|len| len > limit) {
-        return Err(ExchangeError::BodyTooLarge { limit, status });
-    }
     let mut buf = Vec::new();
-    while let Some(chunk) = resp.chunk().await.map_err(ExchangeError::Transport)? {
-        if buf.len() + chunk.len() > limit as usize {
-            return Err(ExchangeError::BodyTooLarge { limit, status });
-        }
-        buf.extend_from_slice(&chunk);
-    }
+    stream_body_capped(resp, limit, status, Some(&mut buf)).await?;
     Ok(buf)
 }
 
 /// [`read_body_capped`] without keeping the bytes.
 async fn drain_body_capped(
-    resp: &mut reqwest::Response,
+    resp: reqwest::Response,
     limit: u64,
     status: u16,
+) -> Result<(), ExchangeError> {
+    stream_body_capped(resp, limit, status, None).await
+}
+
+/// Read the body piece by piece, failing as soon as it exceeds `limit`;
+/// pieces are appended to `keep` when given, dropped otherwise.
+async fn stream_body_capped(
+    #[cfg_attr(target_arch = "wasm32", allow(unused_mut))] mut resp: reqwest::Response,
+    limit: u64,
+    status: u16,
+    mut keep: Option<&mut Vec<u8>>,
 ) -> Result<(), ExchangeError> {
     if resp.content_length().is_some_and(|len| len > limit) {
         return Err(ExchangeError::BodyTooLarge { limit, status });
     }
     let mut seen = 0usize;
-    while let Some(chunk) = resp.chunk().await.map_err(ExchangeError::Transport)? {
+    let mut take = |chunk: &[u8]| {
         seen += chunk.len();
         if seen > limit as usize {
             return Err(ExchangeError::BodyTooLarge { limit, status });
+        }
+        if let Some(buf) = keep.as_deref_mut() {
+            buf.extend_from_slice(chunk);
+        }
+        Ok(())
+    };
+    #[cfg(not(target_arch = "wasm32"))]
+    while let Some(chunk) = resp.chunk().await.map_err(ExchangeError::Transport)? {
+        take(&chunk)?;
+    }
+    // reqwest's fetch backend has no `chunk()`; its stream yields the same
+    // body pieces, so the cap still trips mid-body.
+    #[cfg(target_arch = "wasm32")]
+    {
+        use futures_util::StreamExt as _;
+        let mut stream = std::pin::pin!(resp.bytes_stream());
+        while let Some(chunk) = stream.next().await {
+            take(&chunk.map_err(ExchangeError::Transport)?)?;
         }
     }
     Ok(())
@@ -590,7 +656,7 @@ pub async fn timed_exchange(
     max_body_bytes: u64,
 ) -> Result<HttpOutcome, (f64, ExchangeError)> {
     let t0 = Instant::now();
-    let mut resp = match req.send().await {
+    let resp = match req.send().await {
         Ok(r) => r,
         Err(e) => {
             return Err((
@@ -602,7 +668,7 @@ pub async fn timed_exchange(
     let status = resp.status().as_u16();
     let reason = resp.status().canonical_reason().unwrap_or("");
     if body_kind == BodyKind::Discard {
-        if let Err(e) = drain_body_capped(&mut resp, max_body_bytes, status).await {
+        if let Err(e) = drain_body_capped(resp, max_body_bytes, status).await {
             return Err((t0.elapsed().as_secs_f64() * 1000.0, e));
         }
         return Ok(HttpOutcome {
@@ -616,7 +682,13 @@ pub async fn timed_exchange(
     }
     let headers = header_map_to_json(resp.headers());
 
-    let bytes = match read_body_capped(&mut resp, max_body_bytes, status).await {
+    // Snapshot Content-Type before the body read consumes the response.
+    let content_type = resp
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_owned);
+    let bytes = match read_body_capped(resp, max_body_bytes, status).await {
         Ok(b) => b,
         Err(e) => return Err((t0.elapsed().as_secs_f64() * 1000.0, e)),
     };
@@ -625,11 +697,7 @@ pub async fn timed_exchange(
     // byte-identical decode.
     // The capped buffer is moved into the String when it is valid UTF-8 (one
     // validation, no copy); only an invalid buffer pays the lossy re-encode.
-    let content_type = resp
-        .headers()
-        .get(reqwest::header::CONTENT_TYPE)
-        .and_then(|v| v.to_str().ok());
-    let (body, body_base64) = decode_body(bytes, body_kind, content_type);
+    let (body, body_base64) = decode_body(bytes, body_kind, content_type.as_deref());
     let duration_ms = t0.elapsed().as_secs_f64() * 1000.0;
     Ok(HttpOutcome {
         status,
@@ -844,8 +912,13 @@ pub fn error_chain(e: &dyn std::error::Error) -> String {
     let mut out = e.to_string();
     let mut src = e.source();
     while let Some(s) = src {
-        out.push_str(": ");
-        out.push_str(&s.to_string());
+        // Wrappers like tungstenite's `IO error: {inner}` already print their
+        // source — appending it again would read "X: X".
+        let text = s.to_string();
+        if !out.ends_with(&text) {
+            out.push_str(": ");
+            out.push_str(&text);
+        }
         src = s.source();
     }
     out
@@ -1282,7 +1355,7 @@ async fn build_multipart(
             Ok(p) => p,
             Err(msg) => return Err(err(step_name, &format!("multipart part '{name}': {msg}"))),
         };
-        let data = match tokio::fs::read(&path).await {
+        let data = match crate::rt::fs::read(&path).await {
             Ok(d) => d,
             Err(e) => {
                 return Err(err(
@@ -1401,7 +1474,7 @@ mod tests {
         let established = Arc::new(AtomicUsize::new(0));
         let accepted = Arc::new(AtomicUsize::new(0));
         let (est, acc) = (Arc::clone(&established), Arc::clone(&accepted));
-        tokio::spawn(async move {
+        crate::rt::spawn(async move {
             loop {
                 let Ok((mut sock, peer)) = listener.accept().await else {
                     break;
@@ -1409,7 +1482,7 @@ mod tests {
                 acc.fetch_add(1, Ordering::SeqCst);
                 est.fetch_add(1, Ordering::SeqCst);
                 let est = Arc::clone(&est);
-                tokio::spawn(async move {
+                crate::rt::spawn(async move {
                     use tokio::io::{AsyncReadExt, AsyncWriteExt};
                     let body = peer.port().to_string();
                     let mut buf = [0u8; 4096];
@@ -1464,7 +1537,7 @@ mod tests {
             first.push(get_peer_port(&url, vu, true).await);
         }
         // Think time: the sockets must stay open with no traffic.
-        tokio::time::sleep(Duration::from_millis(300)).await;
+        crate::rt::time::sleep(Duration::from_millis(300)).await;
         assert_eq!(
             established.load(std::sync::atomic::Ordering::SeqCst),
             N as usize,
@@ -1488,7 +1561,7 @@ mod tests {
         for vu in VU_BASE..VU_BASE + N {
             drain_dedicated_vu_clients(vu);
         }
-        tokio::time::sleep(Duration::from_millis(300)).await;
+        crate::rt::time::sleep(Duration::from_millis(300)).await;
         assert_eq!(established.load(std::sync::atomic::Ordering::SeqCst), 0);
     }
 
@@ -1533,7 +1606,7 @@ mod tests {
         let port = listener.local_addr().unwrap().port();
         let peers = Arc::new(Mutex::new(Vec::<IpAddr>::new()));
         let peers_task = Arc::clone(&peers);
-        let server = tokio::spawn(async move {
+        let server = crate::rt::spawn(async move {
             for _ in 0..2 {
                 let (mut sock, peer) = listener.accept().await.unwrap();
                 peers_task.lock().unwrap().push(peer.ip());
@@ -1962,7 +2035,7 @@ mod tests {
         let port = listener.local_addr().unwrap().port();
         let peers = Arc::new(Mutex::new(Vec::<IpAddr>::new()));
         let peers_task = Arc::clone(&peers);
-        let server = tokio::spawn(async move {
+        let server = crate::rt::spawn(async move {
             for _ in 0..2 {
                 let (mut sock, peer) = listener.accept().await.unwrap();
                 peers_task.lock().unwrap().push(peer.ip());
@@ -2027,6 +2100,24 @@ mod tests {
     // -----------------------------------------------------------------
     // error_chain
     // -----------------------------------------------------------------
+
+    #[test]
+    fn error_chain_skips_a_source_its_wrapper_already_printed() {
+        #[derive(Debug)]
+        struct Wrap(std::io::Error);
+        impl std::fmt::Display for Wrap {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                write!(f, "IO error: {}", self.0)
+            }
+        }
+        impl std::error::Error for Wrap {
+            fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+                Some(&self.0)
+            }
+        }
+        let e = Wrap(std::io::Error::other("no ping"));
+        assert_eq!(error_chain(&e), "IO error: no ping");
+    }
 
     #[test]
     fn error_chain_flattens_sources() {

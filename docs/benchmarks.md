@@ -17,15 +17,16 @@ is perfscale's wrapping overhead — not the underlying tool. The standalone
 |---|---|
 | `locust (native)` | `locust` invoked directly — baseline |
 | `k6 (native)` | `k6` invoked directly — baseline |
-| `jmeter (native)` | `jmeter -n -t` invoked directly — baseline (overhead/startup suites only) |
+| `jmeter (native)` | `jmeter -n -t` invoked directly — baseline (overhead/startup/throughput; scaling/saturation/tls natively) |
 | `sytester (10000 TPS)` | [SyTester](https://gitverse.ru/sbertech/sytester) Community Edition driven over its REST API — baseline (throughput, saturation, grpc and db tables). It has no VU model, so it offers its maximum fixed rate (`SYT_RATE`) |
 | `gcannon (native)` | [gcannon](https://github.com/MDA2AV/gcannon) — HttpArena's io_uring HTTP/1.1 load generator (Linux only), throughput and saturation tables; one keep-alive connection per VU, no pipelining, threads = cores |
 | `zrk (native)` | [zrk](https://github.com/zoxy-io/zrk) — HttpArena's open-model, coordinated-omission-corrected generator: `--closed` in the throughput and saturation tables (same model as the other rows), `-R` fixed rate in the latency table |
 | `perfscale (k6)` | the same k6 script, via `perfscale run --k6` |
 | `perfscale (locust)` | the same locustfile, via `perfscale run --locust` |
-| `perfscale (jmeter)` | the same `.jmx` plan, via `perfscale run --jmeter` (overhead/startup suites only) |
+| `perfscale (jmeter)` | the same `.jmx` plan, via `perfscale run --jmeter` (overhead/startup/throughput) |
 | `perfscale (yaml)` | perfscale's own step engine (no external binary) |
 | `perfscale (yaml quiet)` | the step engine with `--quiet` — per-request logging suppressed; the delta against `perfscale (yaml)` is the logging cost |
+| `perfscale (wasm)` | the same YAML on the `perfscale-wasm` build of the native engine (`./scripts/build-wasm.sh nodejs`) under node — the WebContainers shape; HTTP via node's `fetch`, WebSockets via its `WebSocket` (also in the `ws` suite). Skipped without node or the built package (`WASM_CLI` to point elsewhere) |
 
 ## Suites
 
@@ -51,10 +52,13 @@ is perfscale's wrapping overhead — not the underlying tool. The standalone
 | `specjbb` | **Opt-in** (never in the default suite list): [SPECjbb2015](https://www.spec.org/jbb2015/), a separate commercial Java benchmark — not an HTTP target and not a load-generator competitor. Reports the native max-jOPS / critical-jOPS (Java operations/s — **not** HTTP RPS) plus mode, duration, CPU and peak RSS |
 | `renaissance` | [Renaissance](https://renaissance.dev/) MIT suite (JVM workloads; default `finagle-http`): benchmark operation throughput (ops/s — **not** HTTP RPS) and per-operation time, plus duration, CPU and peak RSS. Runs in the daily CI default from the pinned, checksum-verified release jar |
 
-JMeter joins only the hyperfine suites (`overhead`/`startup`): the bench
-harness still reads its console deltas, so it stays out of the `throughput`
-table even though `perfscale run --jmeter` itself now parses the run's `.jtl`
-into full percentile metrics.
+JMeter rows read the plan's CSV `.jtl` (a plan-level `ResultCollector`
+saving timestamp/elapsed/success only), not the console summary — the summary
+has no percentiles, the `.jtl` has every sample. RPS is the sample count over
+first-start → last-end. The collector is disabled in the hyperfine suites
+(`overhead`/`startup`), so they pay no per-sample write. JMeter has no
+built-in WebSocket/gRPC/GraphQL/pub-sub sampler without plugins, so those
+suites stay without a JMeter row.
 
 The `graphql` suite runs the same POST four ways so the comparison is fair:
 `perfscale (graphql)` (`std/graphql@v1` — document parse + schema validation,

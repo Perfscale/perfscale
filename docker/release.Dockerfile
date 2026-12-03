@@ -4,6 +4,11 @@
 # Output (via --output type=local,dest=./dist):
 #   dist/perfscale-linux-amd64
 #   dist/perfscale-linux-arm64
+#
+# `--target wasm` instead exports the WebAssembly packages (arch-independent,
+# build with a single --platform):
+#   dist/perfscale-wasm-nodejs.tar.gz
+#   dist/perfscale-wasm-web.tar.gz
 
 FROM rust:1.88-alpine AS builder
 
@@ -26,6 +31,25 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,id=cargo-registry-${TARG
     --mount=type=cache,target=/workspace/target,id=cargo-target-${TARGETARCH} \
     cargo build --release -p perfscale-cli && \
     cp target/release/perfscale /perfscale-out
+
+# ── WebAssembly packages ────────────────────────────────────────────────────
+FROM rust:1.94-alpine AS wasm-builder
+ARG WASM_PACK_VERSION=0.14.0
+RUN apk add --no-cache musl-dev bash tar && \
+    rustup target add wasm32-unknown-unknown && \
+    cargo install wasm-pack --version "${WASM_PACK_VERSION}" --locked
+WORKDIR /workspace
+COPY . .
+RUN --mount=type=cache,target=/usr/local/cargo/registry,id=cargo-registry-wasm \
+    --mount=type=cache,target=/usr/local/cargo/git,id=cargo-git-wasm \
+    --mount=type=cache,target=/workspace/target,id=cargo-target-wasm \
+    mkdir -p /wasm-out && \
+    for t in nodejs web; do \
+      ./scripts/build-wasm.sh "$t" && cp "target/perfscale-wasm-$t.tar.gz" /wasm-out/; \
+    done
+
+FROM scratch AS wasm
+COPY --from=wasm-builder /wasm-out/ /
 
 # ── Export ──────────────────────────────────────────────────────────────────
 FROM scratch
