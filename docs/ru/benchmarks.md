@@ -18,15 +18,16 @@ perfscale, а не самого инструмента. Отдельные на�
 |---|---|
 | `locust (native)` | `locust`, вызванный напрямую — базовый уровень |
 | `k6 (native)` | `k6`, вызванный напрямую — базовый уровень |
-| `jmeter (native)` | `jmeter -n -t`, вызванный напрямую — базовый уровень (только наборы overhead/startup) |
+| `jmeter (native)` | `jmeter -n -t`, вызванный напрямую — базовый уровень (overhead/startup/throughput; scaling/saturation/tls — нативно) |
 | `sytester (10000 TPS)` | [SyTester](https://gitverse.ru/sbertech/sytester) Community Edition через его REST API — базовая линия (таблицы throughput, saturation, grpc и db). VU-модели у него нет, поэтому он подаёт свою максимальную фиксированную интенсивность (`SYT_RATE`) |
 | `gcannon (native)` | [gcannon](https://github.com/MDA2AV/gcannon) — io_uring-генератор HTTP/1.1 из HttpArena (только Linux), таблицы throughput и saturation; одно keep-alive соединение на VU, без pipelining, потоков = ядер |
 | `zrk (native)` | [zrk](https://github.com/zoxy-io/zrk) — генератор HttpArena с открытой моделью и коррекцией coordinated omission: `--closed` в таблицах throughput и saturation (та же модель, что у остальных строк), `-R` с фиксированной частотой в таблице latency |
 | `perfscale (k6)` | тот же скрипт k6 через `perfscale run --k6` |
 | `perfscale (locust)` | тот же locustfile через `perfscale run --locust` |
-| `perfscale (jmeter)` | тот же `.jmx`-план через `perfscale run --jmeter` (только наборы overhead/startup) |
+| `perfscale (jmeter)` | тот же `.jmx`-план через `perfscale run --jmeter` (overhead/startup/throughput) |
 | `perfscale (yaml)` | собственный шаговый движок perfscale (без внешних бинарников) |
 | `perfscale (yaml quiet)` | шаговый движок с `--quiet` — логирование каждого запроса отключено; разница с `perfscale (yaml)` — это стоимость логирования |
+| `perfscale (wasm)` | тот же YAML на `perfscale-wasm` — wasm-сборке нативного движка (`./scripts/build-wasm.sh nodejs`) под node — форма запуска в WebContainers; HTTP через `fetch` node, WebSocket через его `WebSocket` (есть и в наборе `ws`). Пропускается без node или собранного пакета (`WASM_CLI` — другой путь) |
 
 ## Наборы тестов (suites)
 
@@ -52,10 +53,13 @@ perfscale, а не самого инструмента. Отдельные на�
 | `specjbb` | **Только по явному выбору** (никогда не входит в список по умолчанию): [SPECjbb2015](https://www.spec.org/jbb2015/) — отдельный коммерческий Java-бенчмарк, не HTTP-цель и не конкурент генераторам нагрузки. Показывает родные max-jOPS / critical-jOPS (Java-операции/с — **не** HTTP RPS), а также режим, длительность, CPU и пиковый RSS |
 | `renaissance` | Набор [Renaissance](https://renaissance.dev/) (MIT-дистрибутив; JVM-нагрузки; по умолчанию `finagle-http`): пропускная способность операций бенчмарка (ops/s — **не** HTTP RPS) и время операции, а также длительность, CPU и пиковый RSS. Входит в ежедневный CI-прогон из закреплённого, проверенного по sha256 релизного jar |
 
-JMeter участвует только в наборах hyperfine (`overhead`/`startup`): харнес
-бенчмарков по-прежнему читает его консольные дельты, поэтому он не попадает
-в таблицу `throughput`, хотя сам `perfscale run --jmeter` теперь разбирает
-`.jtl` прогона в полные метрики с перцентилями.
+Строки JMeter читают CSV-файл `.jtl` плана (`ResultCollector` на уровне
+плана сохраняет только timestamp/elapsed/success), а не консольную сводку —
+в сводке нет перцентилей, в `.jtl` есть каждый сэмпл. RPS — число сэмплов за
+интервал от первого старта до последнего завершения. В наборах hyperfine
+(`overhead`/`startup`) коллектор выключен, так что они не платят за запись
+каждого сэмпла. Сэмплеров WebSocket/gRPC/GraphQL/pub-sub у JMeter без
+плагинов нет, поэтому в этих наборах строки JMeter нет.
 
 Набор `graphql` выполняет один и тот же POST четырьмя способами для честного
 сравнения: `perfscale (graphql)` (`std/graphql@v1` — разбор документа и

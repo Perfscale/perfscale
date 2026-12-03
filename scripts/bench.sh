@@ -297,6 +297,17 @@ HAS_GCANNON=$(probe_app gcannon)
 HAS_ZRK=$(probe_app zrk)
 command -v hyperfine >/dev/null 2>&1 && HAS_HYPERFINE=1
 
+# perfscale's wasm engine (scripts/build-wasm.sh nodejs) under node — the
+# shape advent-of-load runs inside WebContainers. HTTP goes through node's
+# fetch, so the delta against `perfscale (yaml)` is the wasm + fetch tax.
+WASM_CLI="${WASM_CLI:-$ROOT/target/perfscale-wasm-nodejs/cli.cjs}"
+HAS_WASM=0
+if command -v node >/dev/null 2>&1 && [[ -f "$WASM_CLI" ]]; then
+  HAS_WASM=1
+else
+  echo "skipping wasm scenarios: no node or $WASM_CLI (./scripts/build-wasm.sh nodejs)" >&2
+fi
+
 # ---------------------------------------------------------------------------
 # Servers
 # ---------------------------------------------------------------------------
@@ -698,10 +709,14 @@ export default function () {
 }
 EOF
 
-# JMeter bench plan (overhead/startup suites): one thread group hammering
-# GET /health. The (vus, duration) pair is baked into a per-shape .jmx by
+# JMeter bench plan: one thread group hammering GET /health. The (vus,
+# duration, port, protocol) shape is baked into a per-shape .jmx by
 # jmeter_plan() so the wrapped run (`perfscale run --jmeter`) needs no flags —
-# the CLI passes no -J properties.
+# the CLI passes no -J properties. The plan-level ResultCollector writes a
+# CSV .jtl (timestamp/elapsed/success only) when jmeter_plan() is given a
+# path: the console summary has no percentiles, the .jtl has every sample.
+# Without a path the collector stays disabled, so the hyperfine suites pay
+# no per-sample write.
 cat >"$WORKDIR/plan-template.jmx" <<'EOF'
 <?xml version="1.0" encoding="UTF-8"?>
 <jmeterTestPlan version="1.2" properties="5.0" jmeter="5.6.3">
@@ -726,25 +741,55 @@ cat >"$WORKDIR/plan-template.jmx" <<'EOF'
         <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="health" enabled="true">
           <stringProp name="HTTPSampler.domain">127.0.0.1</stringProp>
           <stringProp name="HTTPSampler.port">@PORT@</stringProp>
+          <stringProp name="HTTPSampler.protocol">@PROTO@</stringProp>
           <stringProp name="HTTPSampler.path">/health</stringProp>
           <stringProp name="HTTPSampler.method">GET</stringProp>
           <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
         </HTTPSamplerProxy>
         <hashTree/>
       </hashTree>
+      <ResultCollector guiclass="SimpleDataWriter" testclass="ResultCollector" testname="jtl" enabled="@JTL_ON@">
+        <boolProp name="ResultCollector.error_logging">false</boolProp>
+        <objProp>
+          <name>saveConfig</name>
+          <value class="SampleSaveConfiguration">
+            <time>true</time><latency>false</latency><timestamp>true</timestamp>
+            <success>true</success><label>false</label><code>false</code>
+            <message>false</message><threadName>false</threadName>
+            <dataType>false</dataType><encoding>false</encoding>
+            <assertions>false</assertions><subresults>false</subresults>
+            <responseData>false</responseData><samplerData>false</samplerData>
+            <xml>false</xml><fieldNames>true</fieldNames>
+            <responseHeaders>false</responseHeaders><requestHeaders>false</requestHeaders>
+            <responseDataOnError>false</responseDataOnError>
+            <saveAssertionResultsFailureMessage>false</saveAssertionResultsFailureMessage>
+            <assertionsResultsToSave>0</assertionsResultsToSave>
+            <bytes>false</bytes><threadCounts>false</threadCounts><idleTime>false</idleTime>
+          </value>
+        </objProp>
+        <stringProp name="filename">@JTL@</stringProp>
+      </ResultCollector>
+      <hashTree/>
     </hashTree>
   </hashTree>
 </jmeterTestPlan>
 EOF
 
-# Materialize the JMeter plan for a (vus, duration) pair from the template.
-# Prints the path. Durations are seconds-only for JMeter ("15s" → 15).
+# Materialize the JMeter plan for a shape from the template. Prints the path.
+# $1 vus, $2 duration (seconds-only for JMeter: "15s" → 15), $3 .jtl path
+# (optional — empty keeps the collector disabled), $4 port (default $PORT),
+# $5 protocol (default http; JMeter trusts any certificate over https).
+# A .jtl is removed before reuse: JMeter appends to an existing file.
 jmeter_plan() {
-  local path="$WORKDIR/plan-$1-$2.jmx"
+  local jtl="${3:-}" port="${4:-$PORT}" proto="${5:-http}"
+  local path="$WORKDIR/plan-$1-$2-$port-$proto${jtl:+-$(basename "$jtl" .jtl)}.jmx"
   if [[ ! -f "$path" ]]; then
-    sed -e "s/@VUS@/$1/" -e "s/@SECS@/${2%s}/" -e "s/@PORT@/$PORT/" \
+    sed -e "s/@VUS@/$1/" -e "s/@SECS@/${2%s}/" -e "s/@PORT@/$port/" \
+      -e "s/@PROTO@/$proto/" -e "s|@JTL@|$jtl|" \
+      -e "s/@JTL_ON@/$([[ -n "$jtl" ]] && echo true || echo false)/" \
       "$WORKDIR/plan-template.jmx" >"$path"
   fi
+  [[ -z "$jtl" ]] || rm -f "$jtl"
   echo "$path"
 }
 
@@ -777,8 +822,12 @@ cmd_yaml() { # $1 vus, $2 duration, $3 test file, $4 extra flags (optional)
   echo "$BIN run -f $3 -c $(cfg "$1" "$2")${flags:+ $flags}"
 }
 # JMeter runs from $WORKDIR so its jmeter.log doesn't land in the repo root.
-cmd_jmeter_native() { echo "cd $WORKDIR && jmeter -n -t $(jmeter_plan "$1" "$2")"; }
-cmd_jmeter_wrapped() { echo "cd $WORKDIR && $BIN run --jmeter $(jmeter_plan "$1" "$2")"; }
+cmd_wasm() { # $1 vus, $2 duration, $3 test file
+  echo "node $WASM_CLI run -f $3 -c $(cfg "$1" "$2")"
+}
+# $3 .jtl path, $4 port, $5 protocol — all optional, see jmeter_plan().
+cmd_jmeter_native() { echo "cd $WORKDIR && jmeter -n -t $(jmeter_plan "$@")"; }
+cmd_jmeter_wrapped() { echo "cd $WORKDIR && $BIN run --jmeter $(jmeter_plan "$@")"; }
 
 # Error-boundary scenario (boundary suite): every engine ramps 0→ the current
 # ladder rung over BOUNDARY_DURATION against GET /health while its periodic
@@ -1625,6 +1674,12 @@ scenario_builders+=("cmd_yaml_get")
 cmd_yaml_get() { cmd_yaml "$1" "$2" "$WORKDIR/yaml-get.yaml"; }
 cmd_yaml_get_quiet() { cmd_yaml "$1" "$2" "$WORKDIR/yaml-get.yaml" "--quiet"; }
 
+if [[ "$HAS_WASM" == 1 ]]; then
+  scenario_names+=("perfscale (wasm)")
+  scenario_builders+=("cmd_wasm_get")
+fi
+cmd_wasm_get() { cmd_wasm "$1" "$2" "$WORKDIR/yaml-get.yaml"; }
+
 # The yaml engine logs one line per request by default, which costs real CPU
 # and syscalls under load — the quiet row shows the engine's price without
 # that logging, side by side with the logged one so the comparison is honest.
@@ -1637,9 +1692,9 @@ else
   echo "skipping quiet scenarios: this perfscale binary has no 'run --quiet'" >&2
 fi
 
-# The hyperfine suites (overhead/startup) get JMeter rows on top: JMeter's
-# non-GUI console summary has no percentiles, so it stays out of the
-# throughput table.
+# JMeter rows on top (overhead/startup via hyperfine, throughput via the
+# plan's .jtl): kept out of scenario_* so suites without a JMeter plan shape
+# (yaml/library/…) don't inherit them.
 hf_names=("${scenario_names[@]}")
 hf_builders=("${scenario_builders[@]}")
 
@@ -1676,8 +1731,15 @@ if [[ "$HAS_JMETER" == 1 ]]; then
   hf_names+=("jmeter (native)" "perfscale (jmeter)")
   hf_builders+=("cmd_jmeter_native" "cmd_jmeter_wrapped")
 fi
+# Throughput runs every scenario (gcannon/zrk included) plus the JMeter rows.
+tput_names=("${scenario_names[@]}")
+tput_builders=("${scenario_builders[@]}")
+if [[ "$HAS_JMETER" == 1 ]]; then
+  tput_names+=("jmeter (native)" "perfscale (jmeter)")
+  tput_builders+=("cmd_jmeter_native" "cmd_jmeter_wrapped")
+fi
 
-build_cmd() { # $1 builder, $2 vus, $3 duration, $4 csv prefix (locust native)
+build_cmd() { # $1 builder, $2 vus, $3 duration, $4 csv prefix (locust native), $5 .jtl (jmeter, optional)
   case "$1" in
     cmd_locust_native) cmd_locust_native "$2" "$3" "$TARGET" 0 "$4" ;;
     cmd_locust_wrapped) cmd_locust_wrapped "$2" "$3" "$TARGET" 0 ;;
@@ -1685,8 +1747,9 @@ build_cmd() { # $1 builder, $2 vus, $3 duration, $4 csv prefix (locust native)
     cmd_k6_wrapped) cmd_k6_wrapped "$2" "$3" "$TARGET" 0 ;;
     cmd_yaml_get) cmd_yaml_get "$2" "$3" ;;
     cmd_yaml_get_quiet) cmd_yaml_get_quiet "$2" "$3" ;;
-    cmd_jmeter_native) cmd_jmeter_native "$2" "$3" ;;
-    cmd_jmeter_wrapped) cmd_jmeter_wrapped "$2" "$3" ;;
+    cmd_jmeter_native) cmd_jmeter_native "$2" "$3" "${5:-}" ;;
+    cmd_jmeter_wrapped) cmd_jmeter_wrapped "$2" "$3" "${5:-}" ;;
+    cmd_wasm_get) cmd_wasm_get "$2" "$3" ;;
     cmd_gcannon_native) cmd_gcannon_native "$2" "$3" ;;
     cmd_zrk_native) cmd_zrk_native "$2" "$3" ;;
   esac
@@ -1904,17 +1967,21 @@ if has_suite throughput; then
   echo "suite: throughput" >&2
   tputs_rows=""
   res_rows=""
-  for i in "${!scenario_names[@]}"; do
-    name="${scenario_names[$i]}"
+  for i in "${!tput_names[@]}"; do
+    name="${tput_names[$i]}"
     echo "  $name" >&2
     csv_prefix="$WORKDIR/loc-tput"
-    kind="text"
-    [[ "${scenario_builders[$i]}" == "cmd_locust_native" ]] && kind="locust-csv"
-    [[ "${scenario_builders[$i]}" == "cmd_gcannon_native" ]] && kind="gcannon-json"
-    [[ "${scenario_builders[$i]}" == "cmd_zrk_native" ]] && kind="zrk-json"
+    jtl="$WORKDIR/tput.jtl"
+    kind="text" parse_file=""
+    case "${tput_builders[$i]}" in
+      cmd_locust_native) kind="locust-csv" parse_file="${csv_prefix}_stats.csv" ;;
+      cmd_jmeter_*) kind="jmeter-jtl" parse_file="$jtl" ;;
+      cmd_gcannon_native) kind="gcannon-json" ;;
+      cmd_zrk_native) kind="zrk-json" ;;
+    esac
     measure "$name" \
-      "$(build_cmd "${scenario_builders[$i]}" "$VUS" "$DURATION" "$csv_prefix")" \
-      "$kind" "$([[ "$kind" == locust-csv ]] && echo "${csv_prefix}_stats.csv")"
+      "$(build_cmd "${tput_builders[$i]}" "$VUS" "$DURATION" "$csv_prefix" "$jtl")" \
+      "$kind" "$parse_file"
     json_row throughput.json "$name"
     tputs_rows="$tputs_rows| $name | $requests | $rps | $avg_ms | $p50_ms | $p95_ms | $p99_ms | $err_pct% |
 "
@@ -2000,9 +2067,11 @@ if has_suite scaling; then
     echo "| Engine | VUs | Requests | RPS | p95 ms | Err | CPU (u+s) | Peak RSS |"
     echo "|---|---:|---:|---:|---:|---:|---:|---|"
   } >>"$OUTPUT"
-  for engine in k6 locust yaml yaml-quiet; do
+  for engine in k6 locust jmeter yaml yaml-quiet wasm; do
     [[ "$engine" == k6 && "$HAS_K6" != 1 ]] && continue
     [[ "$engine" == locust && "$HAS_LOCUST" != 1 ]] && continue
+    [[ "$engine" == jmeter && "$HAS_JMETER" != 1 ]] && continue
+    [[ "$engine" == wasm && "$HAS_WASM" != 1 ]] && continue
     [[ "$engine" == yaml-quiet && "$HAS_QUIET" != 1 ]] && continue
     for v in $SCALING_VUS; do
       echo "  $engine @ $v VUs" >&2
@@ -2012,8 +2081,12 @@ if has_suite scaling; then
           measure "locust@$v" \
             "$(cmd_locust_native "$v" "$SCALING_DURATION" "$TARGET" 0 "$WORKDIR/loc-scale")" \
             locust-csv "$WORKDIR/loc-scale_stats.csv" ;;
+        jmeter)
+          measure "jmeter@$v" "$(cmd_jmeter_native "$v" "$SCALING_DURATION" "$WORKDIR/scale.jtl")" \
+            jmeter-jtl "$WORKDIR/scale.jtl" ;;
         yaml) measure "yaml@$v" "$(cmd_yaml "$v" "$SCALING_DURATION" "$WORKDIR/yaml-get.yaml")" ;;
         yaml-quiet) measure "yaml-quiet@$v" "$(cmd_yaml "$v" "$SCALING_DURATION" "$WORKDIR/yaml-get.yaml" --quiet)" ;;
+        wasm) measure "wasm@$v" "$(cmd_wasm "$v" "$SCALING_DURATION" "$WORKDIR/yaml-get.yaml")" ;;
       esac
       json_row scaling.json "$engine@$v"
       cpu_total=$(awk "BEGIN{printf \"%.1fs\", ${T_USER_S:-0}+${T_SYS_S:-0}}")
@@ -2031,9 +2104,11 @@ if has_suite saturation; then
     echo "| Engine | Requests | RPS | p95 ms | p99 ms | Err | CPU (u+s) |"
     echo "|---|---:|---:|---:|---:|---:|---:|"
   } >>"$OUTPUT"
-  for engine in k6 locust yaml yaml-quiet gcannon zrk; do
+  for engine in k6 locust jmeter yaml yaml-quiet wasm gcannon zrk; do
     [[ "$engine" == k6 && "$HAS_K6" != 1 ]] && continue
     [[ "$engine" == locust && "$HAS_LOCUST" != 1 ]] && continue
+    [[ "$engine" == jmeter && "$HAS_JMETER" != 1 ]] && continue
+    [[ "$engine" == wasm && "$HAS_WASM" != 1 ]] && continue
     [[ "$engine" == yaml-quiet && "$HAS_QUIET" != 1 ]] && continue
     [[ "$engine" == gcannon && "$HAS_GCANNON" != 1 ]] && continue
     [[ "$engine" == zrk && "$HAS_ZRK" != 1 ]] && continue
@@ -2046,8 +2121,12 @@ if has_suite saturation; then
         measure "locust-sat" \
           "$(cmd_locust_native "$SAT_VUS" "$SAT_DURATION" "$TARGET" 0 "$WORKDIR/loc-sat")" \
           locust-csv "$WORKDIR/loc-sat_stats.csv" ;;
+      jmeter)
+        measure "jmeter-sat" "$(cmd_jmeter_native "$SAT_VUS" "$SAT_DURATION" "$WORKDIR/sat.jtl")" \
+          jmeter-jtl "$WORKDIR/sat.jtl" ;;
       yaml) measure "yaml-sat" "$(cmd_yaml "$SAT_VUS" "$SAT_DURATION" "$WORKDIR/yaml-get.yaml")" ;;
       yaml-quiet) measure "yaml-quiet-sat" "$(cmd_yaml "$SAT_VUS" "$SAT_DURATION" "$WORKDIR/yaml-get.yaml" --quiet)" ;;
+      wasm) measure "wasm-sat" "$(cmd_wasm "$SAT_VUS" "$SAT_DURATION" "$WORKDIR/yaml-get.yaml")" ;;
     esac
     json_row saturation.json "$engine"
     cpu_total=$(awk "BEGIN{printf \"%.1fs\", ${T_USER_S:-0}+${T_SYS_S:-0}}")
@@ -2183,6 +2262,10 @@ if has_suite ws && [[ "$HAS_WS" == 1 ]]; then
   fi
   ws_names+=("perfscale (yaml)")
   ws_cmds+=("$(cmd_yaml "$VUS" "$WS_DURATION" "$WORKDIR/ws.yaml")")
+  if [[ "$HAS_WASM" == 1 ]]; then
+    ws_names+=("perfscale (wasm)")
+    ws_cmds+=("$(cmd_wasm "$VUS" "$WS_DURATION" "$WORKDIR/ws.yaml")")
+  fi
   for i in "${!ws_names[@]}"; do
     echo "  ${ws_names[$i]}" >&2
     measure "${ws_names[$i]}" "${ws_cmds[$i]}" ws-text
@@ -2395,6 +2478,14 @@ if has_suite tls && [[ "$HAS_TLS" == 1 ]]; then
     cpu_total=$(awk "BEGIN{printf \"%.1fs\", ${T_USER_S:-0}+${T_SYS_S:-0}}")
     echo "| locust (native) | $requests | $rps | $p95_ms | $err_pct% | $cpu_total | $T_RSS |" >>"$OUTPUT"
   fi
+  if [[ "$HAS_JMETER" == 1 ]]; then
+    measure "jmeter-tls" \
+      "$(cmd_jmeter_native "$VUS" "$TLS_DURATION" "$WORKDIR/tls.jtl" "$TLS_PORT" https)" \
+      jmeter-jtl "$WORKDIR/tls.jtl"
+    json_row tls.json "jmeter"
+    cpu_total=$(awk "BEGIN{printf \"%.1fs\", ${T_USER_S:-0}+${T_SYS_S:-0}}")
+    echo "| jmeter (native) | $requests | $rps | $p95_ms | $err_pct% | $cpu_total | $T_RSS |" >>"$OUTPUT"
+  fi
   measure "yaml-tls" "$(cmd_yaml "$VUS" "$TLS_DURATION" "$WORKDIR/yaml-tls.yaml")"
   json_row tls.json "yaml"
   cpu_total=$(awk "BEGIN{printf \"%.1fs\", ${T_USER_S:-0}+${T_SYS_S:-0}}")
@@ -2402,7 +2493,8 @@ if has_suite tls && [[ "$HAS_TLS" == 1 ]]; then
   {
     echo
     echo "_Self-signed certificate; all clients skip verification (k6"
-    echo "\`insecureSkipTLSVerify\`, locust \`verify=False\`, native \`insecure: true\`)."
+    echo "\`insecureSkipTLSVerify\`, locust \`verify=False\`, JMeter's default trust-all"
+    echo "SSL manager, native \`insecure: true\`)."
     echo "Compare against the plain-HTTP throughput table for the TLS tax._"
   } >>"$OUTPUT"
 fi

@@ -4,10 +4,9 @@
 Subcommands:
   parse <kind> <file>            kind: text | locust-csv | ws-text |
                                  grpc-text | db-text | pubsub-text |
-                                 jmeter-summary | sytester-json | sharedvars-text |
-                                 gcannon-json | zrk-json | arrival-text |
-                                 specjbb-text
-                                 renaissance-text
+                                 jmeter-summary | jmeter-jtl | sytester-json |
+                                 sharedvars-text | gcannon-json | zrk-json |
+                                 arrival-text | specjbb-text | renaissance-text
                                  prints shell-evalable `key=value` lines
   append <json> <label> [k=v..]  append a row object to a JSON array file
   boundary <kind> <file> <max-vus> <duration-s> <err-pct>
@@ -316,8 +315,8 @@ def parse_renaissance_text(content):
 def parse_jmeter_summary(content):
     """Parse JMeter's non-GUI console summary: the last cumulative
     `summary =` line carries the totals (samples, rate, Avg/Min/Max in ms,
-    errors). No percentiles exist in this output (that is why JMeter stays
-    out of the throughput suite) — p50/p90/p95/p99 stay 0."""
+    errors). No percentiles exist in this output — suites that need them
+    parse the plan's `.jtl` instead (`jmeter-jtl`); p50/p90/p95/p99 stay 0."""
     out = zeroed()
     matches = re.findall(
         r"summary =\s+(\d+) in .*?=\s*([\d.]+)/s\s+Avg:\s*(\d+)\s+Min:\s*(\d+)\s+Max:\s*(\d+)\s+Err:\s*(\d+) \(([\d.]+)%\)",
@@ -332,6 +331,50 @@ def parse_jmeter_summary(content):
         out["max_ms"] = float(max_ms)
         out["err_pct"] = float(err_pct)
     out["parse_ok"] = 1 if out["requests"] else 0
+    return out
+
+
+def parse_jmeter_jtl(path):
+    """Parse a CSV `.jtl` written by the plan's ResultCollector: one row per
+    sample (`timeStamp` epoch ms, `elapsed` ms, `success`). Unlike the console
+    summary this carries every sample, so percentiles are exact. RPS is the
+    sample count over the span first-start → last-end."""
+    import csv as csvmod
+
+    out = zeroed()
+    elapsed, failures, t0, t1 = [], 0, None, None
+    with open(path, newline="", encoding="utf-8", errors="replace") as f:
+        for r in csvmod.DictReader(f):
+            try:
+                ts, el = int(r["timeStamp"]), int(r["elapsed"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            elapsed.append(el)
+            if r.get("success", "true").strip().lower() != "true":
+                failures += 1
+            t0 = ts if t0 is None else min(t0, ts)
+            t1 = ts + el if t1 is None else max(t1, ts + el)
+    if not elapsed:
+        out["parse_ok"] = 0
+        return out
+    elapsed.sort()
+    n = len(elapsed)
+
+    def pct(q):
+        return float(elapsed[min(n - 1, max(0, int(round(q * n + 0.5)) - 1))])
+
+    span_s = max((t1 - t0) / 1000.0, 1e-3)
+    out["requests"] = n
+    out["rps"] = round(n / span_s, 2)
+    out["avg_ms"] = round(sum(elapsed) / n, 2)
+    out["p50_ms"] = pct(0.50)
+    out["p90_ms"] = pct(0.90)
+    out["p95_ms"] = pct(0.95)
+    out["p99_ms"] = pct(0.99)
+    out["min_ms"] = float(elapsed[0])
+    out["max_ms"] = float(elapsed[-1])
+    out["err_pct"] = round(failures / n * 100, 2)
+    out["parse_ok"] = 1
     return out
 
 
@@ -581,6 +624,8 @@ def cmd_parse(kind, path):
         elif kind == "sytester-json":
             with open(path, encoding="utf-8", errors="replace") as f:
                 metrics, extra = parse_sytester_json(f.read())
+        elif kind == "jmeter-jtl":
+            metrics = parse_jmeter_jtl(path)
         elif kind == "specjbb-text":
             with open(path, encoding="utf-8", errors="replace") as f:
                 metrics, extra = parse_specjbb_text(f.read())
