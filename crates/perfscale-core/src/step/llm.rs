@@ -65,17 +65,17 @@
 //! core changes. Engine keys win on collision, so an observer can never
 //! clobber the built-in `llm_*` metrics.
 
+use crate::rt::Instant;
 use std::sync::{Arc, OnceLock, RwLock};
-use std::time::Instant;
 
+use crate::rt::time::Duration;
 use futures_util::StreamExt as _;
 use serde_json::{json, Map, Value};
-use tokio::time::Duration;
 
 use super::actions::{err, error_chain, ActionOutput, LogTag};
 use super::context::Context;
 use super::http::{client, ClientPool};
-use super::ws::{bool_param, u64_param};
+use super::params::{bool_param, u64_param};
 
 /// `text` is capped at this many characters in the step output.
 const TEXT_CAP: usize = 4096;
@@ -770,7 +770,12 @@ async fn run_exchange(p: &LlmParams, ctx: &Context, t0: Instant) -> Result<Excha
 
     let resp = req.send().await.map_err(|e| {
         let chain = error_chain(&e);
-        let hint = if e.is_connect() {
+        // reqwest's fetch backend can't tell a refused connection apart.
+        #[cfg(not(target_arch = "wasm32"))]
+        let refused = e.is_connect();
+        #[cfg(target_arch = "wasm32")]
+        let refused = false;
+        let hint = if refused {
             "; hint: nothing is listening — is the model server running at this url?"
         } else if e.is_timeout() {
             "; hint: no response within timeout_ms — raise it for slow/cold models"
@@ -1434,7 +1439,7 @@ mod tests {
     async fn serve(app: axum::Router) -> String {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
-        tokio::spawn(async move {
+        crate::rt::spawn(async move {
             axum::serve(listener, app).await.unwrap();
         });
         format!("http://{addr}")
@@ -1446,9 +1451,9 @@ mod tests {
         let (tx, rx) = tokio::sync::mpsc::channel::<Result<String, std::convert::Infallible>>(
             chunks.len() + 2,
         );
-        tokio::spawn(async move {
+        crate::rt::spawn(async move {
             for c in chunks {
-                tokio::time::sleep(Duration::from_millis(delay_ms)).await;
+                crate::rt::time::sleep(Duration::from_millis(delay_ms)).await;
                 if tx.send(Ok(format!("data: {c}\n\n"))).await.is_err() {
                     return;
                 }

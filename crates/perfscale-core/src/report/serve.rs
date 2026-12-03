@@ -9,7 +9,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use futures_util::future::BoxFuture;
+use crate::rt::BoxFuture;
 use serde_json::{Map, Value};
 
 use super::delivery::{self, PostOutcome, Sink};
@@ -294,14 +294,14 @@ impl DuringRunShipper {
     pub fn spawn(
         self,
         mut rx: tokio::sync::mpsc::Receiver<MetricSnapshot>,
-    ) -> tokio::task::JoinHandle<()> {
+    ) -> crate::rt::JoinHandle<()> {
         let queue = Arc::new(delivery::SnapshotQueue::new(
             "std/report/serve@v1".to_string(),
             self.cfg.max_pending,
         ));
         let forward = {
             let queue = Arc::clone(&queue);
-            tokio::spawn(async move {
+            crate::rt::spawn(async move {
                 while let Some(snap) = rx.recv().await {
                     queue.push(snap);
                 }
@@ -309,7 +309,7 @@ impl DuringRunShipper {
             })
         };
         let worker = delivery::spawn(self.sink, self.cfg, queue);
-        tokio::spawn(async move {
+        crate::rt::spawn(async move {
             let _ = forward.await;
             let _ = worker.await;
         })

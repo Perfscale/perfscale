@@ -27,25 +27,46 @@
 pub mod actions;
 pub(crate) mod condition;
 pub mod context;
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod db;
 pub mod graphql;
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod grpc;
 pub mod http;
 #[doc(hidden)]
+#[cfg(not(target_arch = "wasm32"))]
+pub mod http_fast;
+#[cfg(target_arch = "wasm32")]
+#[path = "wasm/http_fast.rs"]
 pub mod http_fast;
 pub(crate) mod json_doc;
 pub(crate) mod json_path;
 pub(crate) mod libstep;
 pub mod llm;
+pub(crate) mod params;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod process;
+#[cfg(target_arch = "wasm32")]
+#[path = "wasm/process.rs"]
+pub mod process;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod pubsub;
 pub(crate) mod resources;
 pub mod runner;
 pub mod schedule;
 pub mod shared_variable;
 pub mod thresholds;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod vu_pool;
+#[cfg(target_arch = "wasm32")]
+#[path = "wasm/vu_pool.rs"]
 pub(crate) mod vu_pool;
 pub(crate) mod ws;
+/// Host-backed transports for the wasm32 build.
+#[cfg(target_arch = "wasm32")]
+pub(crate) mod wasm {
+    pub(crate) mod ws;
+}
 
 pub use crate::report::{DuringRunShipper, MetricSnapshot};
 

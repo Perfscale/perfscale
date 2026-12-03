@@ -12,8 +12,8 @@
 //! access is fail-closed through [`confine_fs`] — the same gate
 //! `std/file-read@v1` uses.
 
+use crate::rt::SystemTime;
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::SystemTime;
 
 use serde_json::Value;
 
@@ -114,7 +114,7 @@ fn parse_and_cache(
 /// The step's loader — tokio I/O on the miss path.
 pub(crate) async fn load_async(path: &str, ctx: &Context) -> Result<Arc<Value>, String> {
     let path = confine_fs(ctx.allow_file_actions, ctx.fs_root.as_deref(), path, false)?;
-    let meta = tokio::fs::metadata(&path)
+    let meta = crate::rt::fs::metadata(&path)
         .await
         .map_err(|e| format!("cannot read file '{}': {e}", path.display()))?;
     let (mtime, len) = (meta.modified().ok(), meta.len());
@@ -124,7 +124,7 @@ pub(crate) async fn load_async(path: &str, ctx: &Context) -> Result<Arc<Value>, 
         return Ok(doc);
     }
     JSON_DISK_READS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let bytes = tokio::fs::read(&path)
+    let bytes = crate::rt::fs::read(&path)
         .await
         .map_err(|e| format!("cannot read file '{}': {e}", path.display()))?;
     parse_and_cache(key, mtime, len, &bytes, &path)
@@ -138,15 +138,26 @@ pub(crate) fn load_sync(
     fs_root: Option<&std::path::Path>,
 ) -> Result<Arc<Value>, String> {
     let path = confine_fs(allow_file_actions, fs_root, path, false)?;
-    let meta = std::fs::metadata(&path)
-        .map_err(|e| format!("cannot read file '{}': {e}", path.display()))?;
-    let (mtime, len) = (meta.modified().ok(), meta.len());
-    let key = path.to_string_lossy().into_owned();
-    if let Some(doc) = cached(&key, mtime, len) {
-        return Ok(doc);
+    // No synchronous filesystem on wasm32 (the host bridge is async).
+    #[cfg(target_arch = "wasm32")]
+    {
+        Err(format!(
+            "cannot read file '{}': synchronous file loads are not available in the wasm build",
+            path.display()
+        ))
     }
-    JSON_DISK_READS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let bytes =
-        std::fs::read(&path).map_err(|e| format!("cannot read file '{}': {e}", path.display()))?;
-    parse_and_cache(key, mtime, len, &bytes, &path)
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let meta = std::fs::metadata(&path)
+            .map_err(|e| format!("cannot read file '{}': {e}", path.display()))?;
+        let (mtime, len) = (meta.modified().ok(), meta.len());
+        let key = path.to_string_lossy().into_owned();
+        if let Some(doc) = cached(&key, mtime, len) {
+            return Ok(doc);
+        }
+        JSON_DISK_READS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let bytes = std::fs::read(&path)
+            .map_err(|e| format!("cannot read file '{}': {e}", path.display()))?;
+        parse_and_cache(key, mtime, len, &bytes, &path)
+    }
 }

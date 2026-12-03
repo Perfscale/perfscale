@@ -225,7 +225,7 @@ impl ImportOptions {
 /// Load a local YAML document, resolve its `import` chain, and return the
 /// merged JSON value plus the number of imports resolved (0 = plain file).
 pub async fn load_document(path: &Path, opts: &ImportOptions) -> Result<(Value, usize), String> {
-    let text = tokio::fs::read_to_string(path)
+    let text = crate::rt::fs::read_to_string(path)
         .await
         .map_err(|e| format!("failed to read '{}': {e}", path.display()))?;
     let dir = path
@@ -781,7 +781,7 @@ async fn fetch(
                 let canonical = path.canonicalize().map_err(|e| {
                     format!("import '{s}': cannot resolve '{}': {e}", path.display())
                 })?;
-                let text = tokio::fs::read_to_string(&canonical)
+                let text = crate::rt::fs::read_to_string(&canonical)
                     .await
                     .map_err(|e| format!("import '{s}': {e}"))?;
                 let dir = canonical
@@ -851,7 +851,7 @@ async fn read_repo_file(
             path.display()
         ));
     }
-    let text = tokio::fs::read_to_string(&canonical)
+    let text = crate::rt::fs::read_to_string(&canonical)
         .await
         .map_err(|e| format!("import '{}': {e}", canonical.display()))?;
     let rel = canonical
@@ -908,7 +908,7 @@ pub async fn read_repo_artifact(repo_root: &Path, rel: &str) -> Result<Vec<u8>, 
              inside the repository"
         ));
     }
-    tokio::fs::read(&canonical)
+    crate::rt::fs::read(&canonical)
         .await
         .map_err(|e| format!("failed to read artifact '{}': {e}", canonical.display()))
 }
@@ -923,10 +923,15 @@ async fn fetch_url(
 ) -> Result<(String, Origin, String), String> {
     let fp = url.as_str().to_string();
     opts.check_remote(url.as_str())?;
+    #[cfg(target_arch = "wasm32")]
+    let builder = reqwest::Client::builder();
+    #[cfg(not(target_arch = "wasm32"))]
     let mut builder = reqwest::Client::builder().timeout(std::time::Duration::from_secs(30));
     // A redirect can hop to a host the guard never saw (the classic SSRF
     // bypass), so when a guard is installed every redirect target passes
-    // through it too.
+    // through it too. (wasm32: fetch follows redirects itself — the final
+    // URL is checked after the response instead, see below.)
+    #[cfg(not(target_arch = "wasm32"))]
     if let Some(guard) = opts.remote_guard.clone() {
         builder = builder.redirect(reqwest::redirect::Policy::custom(move |attempt| {
             if attempt.previous().len() > 10 {
@@ -949,6 +954,10 @@ async fn fetch_url(
     let status = resp.status();
     if !status.is_success() {
         return Err(format!("import '{fp}': HTTP {status}"));
+    }
+    #[cfg(target_arch = "wasm32")]
+    if let Some(guard) = opts.remote_guard.as_ref() {
+        guard(resp.url().as_str()).map_err(|e| format!("import '{fp}': redirect target: {e}"))?;
     }
     let body = resp
         .bytes()
@@ -1025,7 +1034,14 @@ fn looks_like_sha(git_ref: &str) -> bool {
         || git_ref.len() == 40 && git_ref.chars().all(|c| c.is_ascii_hexdigit())
 }
 
+/// Run `git <args>` — native only.
+#[cfg(target_arch = "wasm32")]
+async fn git(_args: &[&str], _cwd: Option<&Path>) -> Result<String, String> {
+    Err("git imports are not available in the wasm build (the host has no git/subprocesses) — use a local or https import".into())
+}
+
 /// Run `git <args>`, returning trimmed stdout; errors carry trimmed stderr.
+#[cfg(not(target_arch = "wasm32"))]
 async fn git(args: &[&str], cwd: Option<&Path>) -> Result<String, String> {
     let mut cmd = tokio::process::Command::new("git");
     cmd.args(args)

@@ -2,10 +2,15 @@
 //! unified behind a single [`LogLine`] stream so callers (CLI,
 //! `perfscale serve`) don't need to care which engine produced the output.
 
+// The external engines are subprocesses — native only.
+#[cfg(not(target_arch = "wasm32"))]
 pub mod jmeter;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod k6;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod locust;
 
+#[cfg(not(target_arch = "wasm32"))]
 use std::path::PathBuf;
 
 use tokio::sync::mpsc;
@@ -58,8 +63,10 @@ pub struct RunOutput {
 /// What to run and with which engine, resolved from CLI flags.
 pub enum ExecutionPlan {
     /// `perfscale run --k6 <file.js>`
+    #[cfg(not(target_arch = "wasm32"))]
     K6Script(PathBuf),
     /// `perfscale run --locust <file.py>`
+    #[cfg(not(target_arch = "wasm32"))]
     LocustScript {
         path: PathBuf,
         opts: locust::LocustOpts,
@@ -67,6 +74,7 @@ pub enum ExecutionPlan {
     /// `perfscale run --jmeter <plan.jmx>` — the plan owns the load shape;
     /// `opts` carries `-J` properties, `after:` thresholds gates, and the
     /// report/streaming wiring the CLI resolved for the run.
+    #[cfg(not(target_arch = "wasm32"))]
     JMeterScript {
         path: PathBuf,
         opts: jmeter::JMeterOpts,
@@ -106,13 +114,16 @@ pub enum ExecutionPlan {
 /// Run `plan` and return its live output stream plus final exit code.
 pub async fn execute(plan: ExecutionPlan) -> Result<RunOutput, String> {
     match plan {
+        #[cfg(not(target_arch = "wasm32"))]
         ExecutionPlan::K6Script(path) => {
-            let script = tokio::fs::read_to_string(&path)
+            let script = crate::rt::fs::read_to_string(&path)
                 .await
                 .map_err(|e| format!("failed to read {}: {e}", path.display()))?;
             k6::run_streaming(script).await
         }
+        #[cfg(not(target_arch = "wasm32"))]
         ExecutionPlan::LocustScript { path, opts } => locust::run_streaming(path, opts).await,
+        #[cfg(not(target_arch = "wasm32"))]
         ExecutionPlan::JMeterScript { path, opts } => jmeter::run_streaming_opts(path, opts).await,
         ExecutionPlan::NativeSteps {
             test,
@@ -127,7 +138,7 @@ pub async fn execute(plan: ExecutionPlan) -> Result<RunOutput, String> {
         } => {
             let (tx, rx) = mpsc::channel(512);
             let (exit_tx, exit_rx) = tokio::sync::oneshot::channel();
-            tokio::spawn(async move {
+            crate::rt::spawn(async move {
                 let outcome = crate::step::runner::run_native(
                     test.steps,
                     before,
@@ -250,7 +261,7 @@ mod tests {
         }
         let dir = tempfile::tempdir().unwrap();
         let script_path = dir.path().join("script.js");
-        tokio::fs::write(&script_path, "export default function() {}")
+        crate::rt::fs::write(&script_path, "export default function() {}")
             .await
             .unwrap();
 
@@ -280,7 +291,7 @@ mod tests {
         }
         let dir = tempfile::tempdir().unwrap();
         let script_path = dir.path().join("broken.js");
-        tokio::fs::write(&script_path, "this is not javascript {{{")
+        crate::rt::fs::write(&script_path, "this is not javascript {{{")
             .await
             .unwrap();
 

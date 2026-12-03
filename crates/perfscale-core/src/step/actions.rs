@@ -66,13 +66,14 @@
 //! process start. Registered handlers are consulted only when no built-in
 //! `std/*` action matches, so built-ins never pay a lookup.
 
+#[cfg(not(target_arch = "wasm32"))]
+use crate::rt::Instant;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, OnceLock, RwLock};
-use std::time::Instant;
 
+use crate::rt::time::Duration;
 use serde_json::{json, Value};
-use tokio::time::Duration;
 
 use super::json_path;
 use crate::step::context::Context;
@@ -133,6 +134,25 @@ pub(crate) fn has_placeholder(v: &Value) -> bool {
     }
 }
 
+/// Why an action family can't run on wasm32 — `None` when it can. The wasm
+/// host (WebContainers, Node, browsers) exposes `fetch` and timers, not raw
+/// sockets, subprocesses or native database/gRPC/NATS clients.
+#[cfg(target_arch = "wasm32")]
+fn wasm_unavailable(action_id: &str) -> Option<&'static str> {
+    let id = action_id.strip_prefix("std/").unwrap_or(action_id);
+    let id = id.split('@').next().unwrap_or(id);
+    Some(match id {
+        "tcp" | "udp" => "the host exposes no raw sockets",
+        "pubsub" => "the NATS client needs raw TCP sockets",
+        "grpc" | "grpc-connect" | "grpc-call" | "grpc-stream-open" | "grpc-stream-send"
+        | "grpc-stream-recv" | "grpc-stream-close" => "gRPC needs HTTP/2 over raw TCP",
+        "db-connect" | "db-query" | "db-tx-begin" | "db-tx-commit" | "db-tx-rollback"
+        | "db-close" => "the SQL drivers need raw TCP sockets",
+        "child_process" | "kill_process" => "the host has no subprocesses",
+        _ => return None,
+    })
+}
+
 /// Execute a step action by its ID, with interpolation already resolved.
 pub async fn execute_action(
     action_id: &str,
@@ -145,30 +165,47 @@ pub async fn execute_action(
     // borrow-only scan skips the clone on the hot path. Strict mode: a
     // missing `${{ env.NAME }}` fails the step instead of silently
     // substituting an empty string (an empty api_key is a confusing 401).
-    let resolved: std::borrow::Cow<'_, Value> =
-        if matches!(action_id, "std/db-query@v1" | "db-query") {
-            // db-query interpolates everything EXCEPT the SQL text itself — the
-            // query is bound via `params`, never string-interpolated.
-            match super::db::interpolate_query_params(params, ctx) {
-                Ok(v) => v,
-                Err(msg) => return err(step_name, &msg),
-            }
-        } else if has_placeholder(params) {
-            match ctx.try_interpolate_value(params) {
-                Ok(v) => std::borrow::Cow::Owned(v),
-                Err(msg) => return err(step_name, &msg),
-            }
-        } else {
-            std::borrow::Cow::Borrowed(params)
-        };
+    #[cfg(target_arch = "wasm32")]
+    if let Some(why) = wasm_unavailable(action_id) {
+        return err(
+            step_name,
+            &format!("`{action_id}` is not available in the wasm build: {why}"),
+        );
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    let is_db_query = matches!(action_id, "std/db-query@v1" | "db-query");
+    #[cfg(target_arch = "wasm32")]
+    let is_db_query = false;
+    let resolved: std::borrow::Cow<'_, Value> = if is_db_query {
+        #[cfg(not(target_arch = "wasm32"))]
+        // db-query interpolates everything EXCEPT the SQL text itself — the
+        // query is bound via `params`, never string-interpolated.
+        match super::db::interpolate_query_params(params, ctx) {
+            Ok(v) => v,
+            Err(msg) => return err(step_name, &msg),
+        }
+        #[cfg(target_arch = "wasm32")]
+        unreachable!()
+    } else if has_placeholder(params) {
+        match ctx.try_interpolate_value(params) {
+            Ok(v) => std::borrow::Cow::Owned(v),
+            Err(msg) => return err(step_name, &msg),
+        }
+    } else {
+        std::borrow::Cow::Borrowed(params)
+    };
 
     match action_id {
         "std/http@v1" | "http" => super::http::http_action(&resolved, step_name, ctx).await,
         "std/graphql@v1" | "graphql" => {
             super::graphql::graphql_action(&resolved, ctx, step_name).await
         }
+        #[cfg(not(target_arch = "wasm32"))]
         "std/tcp@v1" | "tcp" => tcp_action(&resolved, step_name, ctx).await,
+        #[cfg(not(target_arch = "wasm32"))]
         "std/udp@v1" | "udp" => udp_action(&resolved, step_name, ctx).await,
+        #[cfg(not(target_arch = "wasm32"))]
         "std/pubsub@v1" | "pubsub" => super::pubsub::pubsub_action(&resolved, step_name, ctx).await,
         "std/llm@v1" | "llm" => super::llm::llm_action(&resolved, ctx, step_name).await,
         "std/ws@v1" | "ws" => super::ws::ws_session_action(&resolved, ctx, step_name).await,
@@ -181,40 +218,53 @@ pub async fn execute_action(
         "std/ws-close@v1" | "ws-close" => {
             super::ws::ws_close_action(&resolved, ctx, step_name).await
         }
+        #[cfg(not(target_arch = "wasm32"))]
         "std/grpc@v1" | "grpc" => super::grpc::grpc_unary_action(&resolved, ctx, step_name).await,
+        #[cfg(not(target_arch = "wasm32"))]
         "std/grpc-connect@v1" | "grpc-connect" => {
             super::grpc::grpc_connect_action(&resolved, ctx, step_name).await
         }
+        #[cfg(not(target_arch = "wasm32"))]
         "std/grpc-call@v1" | "grpc-call" => {
             super::grpc::grpc_call_action(&resolved, ctx, step_name).await
         }
+        #[cfg(not(target_arch = "wasm32"))]
         "std/grpc-stream-open@v1" | "grpc-stream-open" => {
             super::grpc::grpc_stream_open_action(&resolved, ctx, step_name).await
         }
+        #[cfg(not(target_arch = "wasm32"))]
         "std/grpc-stream-send@v1" | "grpc-stream-send" => {
             super::grpc::grpc_stream_send_action(&resolved, ctx, step_name).await
         }
+        #[cfg(not(target_arch = "wasm32"))]
         "std/grpc-stream-recv@v1" | "grpc-stream-recv" => {
             super::grpc::grpc_stream_recv_action(&resolved, ctx, step_name).await
         }
+        #[cfg(not(target_arch = "wasm32"))]
         "std/grpc-stream-close@v1" | "grpc-stream-close" => {
             super::grpc::grpc_stream_close_action(&resolved, ctx, step_name).await
         }
+        #[cfg(not(target_arch = "wasm32"))]
         "std/db-connect@v1" | "db-connect" => {
             super::db::db_connect_action(&resolved, ctx, step_name).await
         }
+        #[cfg(not(target_arch = "wasm32"))]
         "std/db-query@v1" | "db-query" => {
             super::db::db_query_action(&resolved, ctx, step_name).await
         }
+        #[cfg(not(target_arch = "wasm32"))]
         "std/db-tx-begin@v1" | "db-tx-begin" => {
             super::db::db_tx_begin_action(&resolved, ctx, step_name).await
         }
+        #[cfg(not(target_arch = "wasm32"))]
         "std/db-tx-commit@v1" | "db-tx-commit" => {
             super::db::db_tx_commit_action(&resolved, ctx, step_name).await
         }
+        #[cfg(not(target_arch = "wasm32"))]
         "std/db-tx-rollback@v1" | "db-tx-rollback" => {
             super::db::db_tx_rollback_action(&resolved, ctx, step_name).await
         }
+        #[cfg(not(target_arch = "wasm32"))]
         "std/db-close@v1" | "db-close" => {
             super::db::db_close_action(&resolved, ctx, step_name).await
         }
@@ -226,9 +276,11 @@ pub async fn execute_action(
         "std/read-json@v1" | "read-json" => read_json_action(&resolved, step_name, ctx).await,
         "std/pick@v1" | "pick" => pick_action(&resolved, step_name, ctx).await,
         "std/file-write@v1" | "file-write" => file_write_action(&resolved, step_name, ctx).await,
+        #[cfg(not(target_arch = "wasm32"))]
         "std/child_process@v1" | "child_process" => {
             child_process_action(&resolved, step_name, ctx).await
         }
+        #[cfg(not(target_arch = "wasm32"))]
         "std/kill_process@v1" | "kill_process" => {
             kill_process_action(&resolved, step_name, ctx).await
         }
@@ -376,6 +428,7 @@ pub(crate) use super::http::{client_shard_count, error_chain};
 // as HTTP (reported under `http_req_duration`), so percentiles are comparable
 // across transports.
 
+#[cfg(not(target_arch = "wasm32"))]
 async fn tcp_action(params: &Value, step_name: &str, ctx: &Context) -> ActionOutput {
     use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
     use tokio::net::TcpStream;
@@ -394,7 +447,7 @@ async fn tcp_action(params: &Value, step_name: &str, ctx: &Context) -> ActionOut
     let read_cap = params["read_bytes"].as_u64().unwrap_or(65536) as usize;
 
     let t0 = Instant::now();
-    let exchange = tokio::time::timeout(Duration::from_millis(timeout_ms), async {
+    let exchange = crate::rt::time::timeout(Duration::from_millis(timeout_ms), async {
         let mut stream = TcpStream::connect(&addr).await?;
         let mut sent = 0u64;
         if let Some(bytes) = &payload {
@@ -485,6 +538,7 @@ async fn tcp_action(params: &Value, step_name: &str, ctx: &Context) -> ActionOut
 // UDP is connectionless: a "successful" send only means the datagram left the
 // host. Set `read`/`expect` to actually validate a response.
 
+#[cfg(not(target_arch = "wasm32"))]
 async fn udp_action(params: &Value, step_name: &str, ctx: &Context) -> ActionOutput {
     use tokio::net::UdpSocket;
 
@@ -503,7 +557,7 @@ async fn udp_action(params: &Value, step_name: &str, ctx: &Context) -> ActionOut
     let read_cap = params["read_bytes"].as_u64().unwrap_or(65536) as usize;
 
     let t0 = Instant::now();
-    let exchange = tokio::time::timeout(Duration::from_millis(timeout_ms), async {
+    let exchange = crate::rt::time::timeout(Duration::from_millis(timeout_ms), async {
         // ":0" lets the OS pick an ephemeral port on the matching family. UDP
         // over IPv4 targets binds 0.0.0.0; a v6 literal target would need a v6
         // bind, but host:port targets here are resolved by `connect`.
@@ -565,6 +619,7 @@ async fn udp_action(params: &Value, step_name: &str, ctx: &Context) -> ActionOut
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// Build a `host:port` string from either an `address` param or separate
 /// `host` + `port` params.
 fn resolve_address(params: &Value) -> Result<String, String> {
@@ -580,6 +635,7 @@ fn resolve_address(params: &Value) -> Result<String, String> {
     Ok(format!("{host}:{port}"))
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// Resolve an outbound payload from `send` (text) or `send_base64` (binary).
 /// Returns `Ok(None)` when neither is present. The two are mutually exclusive.
 /// `${…}` generator tokens in the text `send` expand per execution (an
@@ -615,6 +671,7 @@ fn resolve_payload(
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// Shared error shape for the raw transport actions: a failed sample so the
 /// error still counts toward the failure rate, plus a single stderr line.
 fn tcp_udp_err(proto: &str, addr: &str, detail: &str, duration_ms: f64) -> ActionOutput {
@@ -804,8 +861,8 @@ fn message_text(m: &Value) -> String {
 fn message_json_matches(pattern: &Value, m: &Value) -> bool {
     match m {
         Value::String(s) => serde_json::from_str::<Value>(s)
-            .is_ok_and(|parsed| super::ws::json_subset_match(pattern, &parsed)),
-        other => super::ws::json_subset_match(pattern, other),
+            .is_ok_and(|parsed| super::params::json_subset_match(pattern, &parsed)),
+        other => super::params::json_subset_match(pattern, other),
     }
 }
 
@@ -863,7 +920,7 @@ pub(crate) fn confine_fs_path(
 static FILE_DISK_READS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 type FileCacheKey = (String, String); // (path, encoding)
-type FileCacheEntry = (Option<std::time::SystemTime>, u64, std::sync::Arc<String>);
+type FileCacheEntry = (Option<crate::rt::SystemTime>, u64, std::sync::Arc<String>);
 
 fn file_cache() -> &'static std::sync::Mutex<std::collections::HashMap<FileCacheKey, FileCacheEntry>>
 {
@@ -889,7 +946,7 @@ async fn file_read_action(params: &Value, step_name: &str, ctx: &Context) -> Act
         Err(msg) => return err(step_name, &msg),
     };
 
-    let meta = match tokio::fs::metadata(&path).await {
+    let meta = match crate::rt::fs::metadata(&path).await {
         Ok(m) => m,
         Err(e) => {
             return err(
@@ -913,7 +970,7 @@ async fn file_read_action(params: &Value, step_name: &str, ctx: &Context) -> Act
         Some(c) => c,
         None => {
             FILE_DISK_READS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            let bytes = match tokio::fs::read(&path).await {
+            let bytes = match crate::rt::fs::read(&path).await {
                 Ok(b) => b,
                 Err(e) => {
                     return err(
@@ -1367,7 +1424,7 @@ async fn file_write_action(params: &Value, step_name: &str, ctx: &Context) -> Ac
             Err(msg) => return err(step_name, &msg),
         };
         // Read-modify-write: a missing file starts from an empty document.
-        let mut doc = match tokio::fs::read(&path).await {
+        let mut doc = match crate::rt::fs::read(&path).await {
             Ok(bytes) => match serde_json::from_slice::<Value>(&bytes) {
                 Ok(v) => v,
                 Err(e) => {
@@ -1391,7 +1448,7 @@ async fn file_write_action(params: &Value, step_name: &str, ctx: &Context) -> Ac
             return err(step_name, &msg);
         }
         let bytes = serde_json::to_vec(&doc).expect("a Value always serializes");
-        if let Err(e) = tokio::fs::write(&path, &bytes).await {
+        if let Err(e) = crate::rt::fs::write(&path, &bytes).await {
             return err(
                 step_name,
                 &format!("cannot write file '{}': {e}", path.display()),
@@ -1428,25 +1485,9 @@ async fn file_write_action(params: &Value, step_name: &str, ctx: &Context) -> Ac
     };
 
     let result = if append {
-        use tokio::io::AsyncWriteExt as _;
-        match tokio::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&path)
-            .await
-        {
-            // flush() before drop is load-bearing: tokio buffers writes and
-            // closes files asynchronously on drop, so an unflushed write_all
-            // can be silently lost. (tokio::fs::write in the other branch
-            // flushes internally.)
-            Ok(mut f) => match f.write_all(&bytes).await {
-                Ok(()) => f.flush().await,
-                Err(e) => Err(e),
-            },
-            Err(e) => Err(e),
-        }
+        crate::rt::fs::append(&path, &bytes).await
     } else {
-        tokio::fs::write(&path, &bytes).await
+        crate::rt::fs::write(&path, &bytes).await
     };
 
     if let Err(e) = result {
@@ -1504,6 +1545,7 @@ async fn file_write_action(params: &Value, step_name: &str, ctx: &Context) -> Ac
 // Process access is fail-closed: the run must opt in via
 // `RunConfig::allow_process_actions`.
 
+#[cfg(not(target_arch = "wasm32"))]
 async fn child_process_action(params: &Value, step_name: &str, ctx: &Context) -> ActionOutput {
     use super::process::{ManagedProcess, ProcSpec, Restart, WaitUntil, DEFAULT_BUFFER_CAP};
 
@@ -1654,6 +1696,7 @@ async fn child_process_action(params: &Value, step_name: &str, ctx: &Context) ->
 // Process access is fail-closed: the run must opt in via
 // `RunConfig::allow_process_actions`.
 
+#[cfg(not(target_arch = "wasm32"))]
 async fn kill_process_action(params: &Value, step_name: &str, ctx: &Context) -> ActionOutput {
     if !ctx.allow_process_actions {
         return err(
@@ -1782,7 +1825,7 @@ async fn sleep_action(params: &Value, step_name: &str, ctx: &Context) -> ActionO
     }
     let ms = ms as u64;
 
-    tokio::time::sleep(Duration::from_millis(ms)).await;
+    crate::rt::time::sleep(Duration::from_millis(ms)).await;
 
     ActionOutput {
         value: Value::Null,
@@ -2491,12 +2534,12 @@ mod tests {
         use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap().to_string();
-        tokio::spawn(async move {
+        crate::rt::spawn(async move {
             loop {
                 let Ok((mut sock, _)) = listener.accept().await else {
                     break;
                 };
-                tokio::spawn(async move {
+                crate::rt::spawn(async move {
                     let mut buf = [0u8; 1024];
                     if let Ok(n) = sock.read(&mut buf).await {
                         let _ = sock.write_all(&buf[..n]).await;
@@ -2604,7 +2647,7 @@ mod tests {
     async fn spawn_udp_echo() -> String {
         let socket = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
         let addr = socket.local_addr().unwrap().to_string();
-        tokio::spawn(async move {
+        crate::rt::spawn(async move {
             let mut buf = [0u8; 1024];
             while let Ok((n, peer)) = socket.recv_from(&mut buf).await {
                 let _ = socket.send_to(&buf[..n], peer).await;
@@ -3753,7 +3796,7 @@ mod tests {
     #[tokio::test]
     async fn sleep_action_uses_ms_param() {
         let ctx = Context::new();
-        let start = std::time::Instant::now();
+        let start = crate::rt::Instant::now();
         let out = execute_action("std/sleep@v1", &json!({ "ms": 10 }), &ctx, "step").await;
         assert!(start.elapsed() >= StdDuration::from_millis(10));
         assert!(out.success);
@@ -4505,7 +4548,7 @@ mod tests {
         // The count flips before the backoff, the pid after the respawn —
         // wait for both so we never sample the stale pid mid-restart.
         let mp = registry.get("svc").unwrap();
-        let deadline = std::time::Instant::now() + StdDuration::from_secs(10);
+        let deadline = crate::rt::Instant::now() + StdDuration::from_secs(10);
         loop {
             let snap = mp.snapshot();
             let count = snap["restart_count"].as_u64().unwrap();
@@ -4513,8 +4556,8 @@ mod tests {
             if count >= 1 && pid != first_pid {
                 break;
             }
-            assert!(std::time::Instant::now() < deadline, "never restarted");
-            tokio::time::sleep(StdDuration::from_millis(25)).await;
+            assert!(crate::rt::Instant::now() < deadline, "never restarted");
+            crate::rt::time::sleep(StdDuration::from_millis(25)).await;
         }
         let current_pid = mp.snapshot()["pid"].as_u64().unwrap();
         assert_ne!(current_pid, first_pid);

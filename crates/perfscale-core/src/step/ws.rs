@@ -60,17 +60,27 @@
 //! message matching the user's until-condition). Ping→pong time is in
 //! `ws-ping`'s `duration_ms` output and deliberately not aggregated.
 
+#[cfg(not(target_arch = "wasm32"))]
 use std::sync::Arc;
-use std::time::Instant;
 
+use crate::rt::time::Duration;
+use crate::rt::Instant;
 use futures_util::{SinkExt as _, StreamExt as _};
 use serde_json::{json, Value};
-use tokio::time::Duration;
-use tokio_tungstenite::tungstenite::client::IntoClientRequest as _;
-use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
-use tokio_tungstenite::tungstenite::protocol::CloseFrame;
-use tokio_tungstenite::tungstenite::Message;
+// The protocol types (Message, CloseFrame) are tungstenite's on both
+// targets; natively they arrive through tokio-tungstenite, on wasm32 the
+// host-WebSocket transport (`step::wasm::ws`) speaks them directly.
+#[cfg(not(target_arch = "wasm32"))]
+use tokio_tungstenite::tungstenite as tung;
+#[cfg(not(target_arch = "wasm32"))]
 use tokio_tungstenite::Connector;
+#[cfg(not(target_arch = "wasm32"))]
+use tung::client::IntoClientRequest as _;
+use tung::protocol::frame::coding::CloseCode;
+use tung::protocol::CloseFrame;
+use tung::Message;
+#[cfg(target_arch = "wasm32")]
+use tungstenite as tung;
 
 use super::actions::{err, error_chain, ActionOutput, HttpSample, LogTag};
 use super::context::Context;
@@ -92,6 +102,7 @@ pub(crate) struct Profile {
 
 impl Profile {
     /// A profile for a one-off probe (no profile-merge machinery).
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub(crate) fn new(
         url: &str,
         headers: Vec<(String, String)>,
@@ -167,20 +178,7 @@ fn resolve_profile(params: &Value) -> Result<Profile, String> {
     })
 }
 
-/// Accept `true` / `"true"` — interpolated `${{ … }}` values are always
-/// strings, so bool params must take both forms.
-pub(crate) fn bool_param(v: &Value) -> bool {
-    v.as_bool()
-        .or_else(|| v.as_str().map(|s| s.eq_ignore_ascii_case("true")))
-        .unwrap_or(false)
-}
-
-/// Accept `10000` / `"10000"` (same rationale as [`bool_param`]).
-pub(crate) fn u64_param(v: &Value, default: u64) -> u64 {
-    v.as_u64()
-        .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
-        .unwrap_or(default)
-}
+pub(crate) use super::params::{bool_param, u64_param};
 
 // ---------------------------------------------------------------------------
 // Handshake
@@ -189,6 +187,19 @@ pub(crate) fn u64_param(v: &Value, default: u64) -> u64 {
 /// Open the WebSocket: TCP + (for `wss://`) TLS + upgrade handshake. Returns
 /// the stream and the server-negotiated subprotocol, if any. Shared with
 /// [`crate::introspect::probe_ws`].
+#[cfg(target_arch = "wasm32")]
+pub(crate) async fn ws_handshake(profile: &Profile) -> Result<(WsStream, Option<String>), String> {
+    WsStream::connect(
+        &profile.url,
+        &profile.headers,
+        &profile.subprotocols,
+        profile.skip_tls_verify,
+    )
+    .await
+}
+
+/// Native handshake: TCP + (for `wss://`) TLS + upgrade via tokio-tungstenite.
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) async fn ws_handshake(profile: &Profile) -> Result<(WsStream, Option<String>), String> {
     let mut request = profile
         .url
@@ -197,7 +208,7 @@ pub(crate) async fn ws_handshake(profile: &Profile) -> Result<(WsStream, Option<
         .map_err(|e| format!("invalid url: {e}"))?;
 
     for (name, value) in &profile.headers {
-        let name: tokio_tungstenite::tungstenite::http::HeaderName = name
+        let name: tung::http::HeaderName = name
             .parse()
             .map_err(|_| format!("invalid header name '{name}'"))?;
         let value = value
@@ -242,6 +253,7 @@ pub(crate) async fn ws_handshake(profile: &Profile) -> Result<(WsStream, Option<
 /// Signature checks still run (the handshake stays well-formed); the chain
 /// and hostname are not validated. Opt-in via `skipTLSVerify: true` only —
 /// never point it at production you don't control.
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn no_verify_tls_config() -> Result<rustls::ClientConfig, String> {
     use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
     use rustls::crypto::{ring, verify_tls12_signature, verify_tls13_signature, CryptoProvider};
@@ -367,17 +379,7 @@ impl Until {
     }
 }
 
-/// True when every field of `pattern` equals the corresponding field of
-/// `actual` (recursively for nested objects); extra fields in `actual` are
-/// ignored. Non-object patterns fall back to strict equality.
-pub(crate) fn json_subset_match(pattern: &Value, actual: &Value) -> bool {
-    match (pattern, actual) {
-        (Value::Object(p), Value::Object(a)) => p
-            .iter()
-            .all(|(k, pv)| a.get(k).is_some_and(|av| json_subset_match(pv, av))),
-        (p, a) => p == a,
-    }
-}
+pub(crate) use super::params::json_subset_match;
 
 /// What a read loop ended with.
 struct RecvOutcome {
@@ -452,7 +454,7 @@ async fn read_until(
         if remaining.is_zero() {
             return out(messages, false, None, false, None);
         }
-        match tokio::time::timeout(remaining, stream.next()).await {
+        match crate::rt::time::timeout(remaining, stream.next()).await {
             Err(_) => return out(messages, false, None, false, None),
             Ok(None) => return out(messages, false, None, true, None),
             Ok(Some(Err(e))) => {
@@ -556,7 +558,7 @@ async fn send_repeated(
     let mut bytes = 0u64;
     for i in 0..repeat.max(1) {
         if i > 0 && interval_ms > 0 {
-            tokio::time::sleep(Duration::from_millis(interval_ms)).await;
+            crate::rt::time::sleep(Duration::from_millis(interval_ms)).await;
         }
         if Instant::now() >= deadline {
             return Err(format!("timeout after {sent} of {repeat} sends"));
@@ -604,7 +606,7 @@ pub(crate) async fn ws_connect_action(
 
     let t0 = Instant::now();
     let handshake =
-        tokio::time::timeout(Duration::from_millis(timeout_ms), ws_handshake(&profile)).await;
+        crate::rt::time::timeout(Duration::from_millis(timeout_ms), ws_handshake(&profile)).await;
     let duration_ms = t0.elapsed().as_secs_f64() * 1000.0;
 
     let (stream, subprotocol) = match handshake {
@@ -912,7 +914,7 @@ pub(crate) async fn ws_ping_action(params: &Value, ctx: &Context, step_name: &st
             if remaining.is_zero() {
                 return Err("pong TIMEOUT".into());
             }
-            match tokio::time::timeout(remaining, conn.stream.next()).await {
+            match crate::rt::time::timeout(remaining, conn.stream.next()).await {
                 Err(_) => return Err("pong TIMEOUT".into()),
                 Ok(None) => return Err("connection closed while waiting for pong".into()),
                 Ok(Some(Err(e))) => return Err(error_chain(&e)),
@@ -990,7 +992,7 @@ pub(crate) async fn ws_close_action(
         .unwrap_or(10_000);
 
     let t0 = Instant::now();
-    let _ = tokio::time::timeout(Duration::from_millis(timeout_ms), async {
+    let _ = crate::rt::time::timeout(Duration::from_millis(timeout_ms), async {
         let _ = conn
             .stream
             .close(Some(CloseFrame {
@@ -1152,7 +1154,7 @@ async fn run_session(
     max_buffered: u64,
 ) -> Result<SessionOutcome, String> {
     let remaining = deadline.saturating_duration_since(Instant::now());
-    let (mut stream, subprotocol) = tokio::time::timeout(remaining, ws_handshake(profile))
+    let (mut stream, subprotocol) = crate::rt::time::timeout(remaining, ws_handshake(profile))
         .await
         .map_err(|_| "handshake TIMEOUT".to_string())??;
 
@@ -1249,7 +1251,7 @@ async fn run_session(
 
     // Graceful close, best effort within whatever time is left.
     let remaining = deadline.saturating_duration_since(Instant::now());
-    let _ = tokio::time::timeout(remaining.max(Duration::from_millis(50)), async {
+    let _ = crate::rt::time::timeout(remaining.max(Duration::from_millis(50)), async {
         let _ = stream.close(None).await;
         while let Some(Ok(frame)) = stream.next().await {
             if matches!(frame, Message::Close(_)) {

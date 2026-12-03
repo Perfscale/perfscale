@@ -31,20 +31,31 @@
 //! references one id twice concurrently gets a clean "unknown id" error
 //! instead of a deadlock.
 
+use crate::rt::Instant;
+#[cfg(not(target_arch = "wasm32"))]
 use std::collections::HashMap;
+#[cfg(not(target_arch = "wasm32"))]
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
 
-use perfscale_connection::{Connection, ConnectionRegistry, ExtensionRegistries};
+use perfscale_connection::ExtensionRegistries;
+use perfscale_connection::{Connection, ConnectionRegistry};
+#[cfg(not(target_arch = "wasm32"))]
 use prost_reflect::{DescriptorPool, DynamicMessage, MethodDescriptor};
+#[cfg(not(target_arch = "wasm32"))]
 use tokio::net::TcpStream;
+#[cfg(not(target_arch = "wasm32"))]
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
+#[cfg(not(target_arch = "wasm32"))]
 use tonic::transport::Channel;
 
 use crate::generate::Gen;
 
+#[cfg(not(target_arch = "wasm32"))]
 /// A connected WebSocket, plain or TLS.
 pub(crate) type WsStream = WebSocketStream<MaybeTlsStream<TcpStream>>;
+/// wasm32: the host's WebSocket behind the same Stream/Sink of messages.
+#[cfg(target_arch = "wasm32")]
+pub(crate) type WsStream = super::wasm::ws::JsWs;
 
 /// One live WebSocket plus the per-connection state that must survive between
 /// steps.
@@ -69,6 +80,7 @@ impl Connection for WsConn {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// One live gRPC channel (one HTTP/2 connection) plus its message schema.
 ///
 /// gRPC has no sub-protocol negotiation, but the channel carries the
@@ -91,12 +103,14 @@ pub(crate) struct GrpcConn {
     pub max_recv_size: usize,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl Connection for GrpcConn {
     fn label(&self) -> &str {
         &self.url
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// One open gRPC stream (client-streaming, bidi, or an in-progress
 /// server-streaming call) parked between steps.
 ///
@@ -126,12 +140,14 @@ pub(crate) struct GrpcStream {
     pub last_send: Option<Instant>,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl Connection for GrpcStream {
     fn label(&self) -> &str {
         &self.url
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// Database driver of a parked DB connection — kept for log lines and for
 /// validating that a `dsn` matches the requested `driver`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -141,6 +157,7 @@ pub(crate) enum DbDriver {
     Sqlite,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl DbDriver {
     pub(crate) fn as_str(self) -> &'static str {
         match self {
@@ -151,6 +168,7 @@ impl DbDriver {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// One live DB connection pool per driver (persistent mode). A pool of one
 /// suffices for the strictly sequential steps of a VU, but `pool_size` can
 /// raise it; `Pool::begin` yields a `'static` transaction handle, which is
@@ -161,6 +179,7 @@ pub(crate) enum DbPool {
     Sqlite(sqlx::SqlitePool),
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// Parsed connect config for `mode: per-query` — no live connection is
 /// held; every `std/db-query@v1` connects, runs, and closes.
 pub(crate) enum DbProfile {
@@ -169,6 +188,7 @@ pub(crate) enum DbProfile {
     Sqlite(sqlx::sqlite::SqliteConnectOptions),
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// An open transaction on a persistent connection, parked between
 /// `std/db-tx-begin@v1` and its commit/rollback.
 pub(crate) enum DbTx {
@@ -177,6 +197,7 @@ pub(crate) enum DbTx {
     Sqlite(sqlx::Transaction<'static, sqlx::Sqlite>),
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// A pool connection held checked out across autocommit queries — the
 /// per-query pool acquire/release would otherwise dominate a warm query's
 /// wall time (see [`DbConn::held`]).
@@ -186,6 +207,7 @@ pub(crate) enum DbHeld {
     Sqlite(sqlx::pool::PoolConnection<sqlx::Sqlite>),
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// One parked DB connection (or per-query profile) plus the state that must
 /// survive between steps.
 pub(crate) struct DbConn {
@@ -231,11 +253,13 @@ pub(crate) struct DbConn {
     pub fingerprint: u64,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl Connection for DbConn {
     fn label(&self) -> &str {
         &self.target
     }
 }
+#[cfg(not(target_arch = "wasm32"))]
 /// What a parked DB id actually holds: a live pool (persistent) or just the
 /// connect config (per-query). The profile is boxed — connect options are
 /// ~350 bytes against a pool's 16.
@@ -251,14 +275,18 @@ pub(crate) enum DbState {
 #[derive(Clone)]
 pub(crate) struct Resources {
     ws: ConnectionRegistry<WsConn>,
+    #[cfg(not(target_arch = "wasm32"))]
     grpc: ConnectionRegistry<GrpcConn>,
+    #[cfg(not(target_arch = "wasm32"))]
     grpc_streams: ConnectionRegistry<GrpcStream>,
+    #[cfg(not(target_arch = "wasm32"))]
     db: ConnectionRegistry<DbConn>,
     /// Live connections of downstream pro action families (`pro/webrtc-*`,
     /// future `pro/*`), keyed by handle type — see
     /// [`ExtensionRegistries`]. Drained with the built-in families at
     /// iteration end.
     extras: ExtensionRegistries,
+    #[cfg(not(target_arch = "wasm32"))]
     /// Reflection-fetched schema, per URL — repeated `grpc-connect` steps to
     /// the same server reuse it. Not connection state: deliberately survives
     /// `drain`, so the next iteration skips the round trip.
@@ -271,10 +299,14 @@ impl Default for Resources {
             // The prefixes are user-visible (step outputs, log lines) —
             // changing one breaks id compatibility.
             ws: ConnectionRegistry::new("ws"),
+            #[cfg(not(target_arch = "wasm32"))]
             grpc: ConnectionRegistry::new("grpc"),
+            #[cfg(not(target_arch = "wasm32"))]
             grpc_streams: ConnectionRegistry::new("grpcs"),
+            #[cfg(not(target_arch = "wasm32"))]
             db: ConnectionRegistry::new("db"),
             extras: ExtensionRegistries::new(),
+            #[cfg(not(target_arch = "wasm32"))]
             reflection_pools: Arc::new(Mutex::new(HashMap::new())),
         }
     }
@@ -297,42 +329,50 @@ impl Resources {
         self.ws.put_back(id, conn);
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     /// Park a gRPC channel and mint its Connection ID (`grpc-1`, `grpc-2`, …).
     pub(crate) fn insert_grpc(&self, conn: GrpcConn) -> String {
         self.grpc.insert(conn)
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     /// Remove a gRPC channel for exclusive use by one step.
     pub(crate) fn take_grpc(&self, id: &str) -> Option<GrpcConn> {
         self.grpc.take(id)
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     /// Return a gRPC channel taken with [`take_grpc`](Self::take_grpc).
     pub(crate) fn put_back_grpc(&self, id: &str, conn: GrpcConn) {
         self.grpc.put_back(id, conn);
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     /// Park an open gRPC stream and mint its Stream ID (`grpcs-1`, …).
     pub(crate) fn insert_grpc_stream(&self, stream: GrpcStream) -> String {
         self.grpc_streams.insert(stream)
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     /// Remove a gRPC stream for exclusive use by one step.
     pub(crate) fn take_grpc_stream(&self, id: &str) -> Option<GrpcStream> {
         self.grpc_streams.take(id)
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     /// Return a gRPC stream taken with
     /// [`take_grpc_stream`](Self::take_grpc_stream).
     pub(crate) fn put_back_grpc_stream(&self, id: &str, stream: GrpcStream) {
         self.grpc_streams.put_back(id, stream);
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     /// Schema cached from an earlier reflection fetch to the same URL.
     pub(crate) fn reflection_pool(&self, url: &str) -> Option<DescriptorPool> {
         self.reflection_pools.lock().unwrap().get(url).cloned()
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     /// Cache a reflection-fetched schema under its URL.
     pub(crate) fn cache_reflection_pool(&self, url: &str, pool: DescriptorPool) {
         self.reflection_pools
@@ -341,16 +381,19 @@ impl Resources {
             .insert(url.to_string(), pool);
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     /// Park a DB connection/profile and mint its Connection ID (`db-1`, …).
     pub(crate) fn insert_db(&self, conn: DbConn) -> String {
         self.db.insert(conn)
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     /// Remove a DB connection for exclusive use by one step.
     pub(crate) fn take_db(&self, id: &str) -> Option<DbConn> {
         self.db.take(id)
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     /// The id of the first parked DB connection matching `pred` (read-only —
     /// the handle stays parked). Used by `std/db-connect@v1` with
     /// `scope: vu` to reuse the VU's existing connection.
@@ -358,6 +401,7 @@ impl Resources {
         self.db.find_id(pred)
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     /// Return a DB connection taken with [`take_db`](Self::take_db).
     pub(crate) fn put_back_db(&self, id: &str, conn: DbConn) {
         self.db.put_back(id, conn);
@@ -384,34 +428,52 @@ impl Resources {
     pub(crate) fn drain(&self) -> usize {
         // The reflection pool cache intentionally survives: it is not
         // connection state.
-        self.ws.drain()
-            + self.grpc.drain()
-            + self.grpc_streams.drain()
-            + self.db.drain_matching(|c| !c.vu_scoped)
-            + self.extras.drain()
+        self.native_drain(false) + self.extras.drain()
     }
 
     /// VU-end drain: everything [`drain`](Self::drain) drops PLUS the
     /// `scope: vu` DB connections. Called once when a VU task exits, never
     /// per iteration.
     pub(crate) fn drain_vu(&self) -> usize {
+        self.native_drain(true) + self.extras.drain()
+    }
+
+    /// The built-in socket families (ws/gRPC/DB). `vu_end` also drops the
+    /// `scope: vu` DB connections.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn native_drain(&self, vu_end: bool) -> usize {
+        let db = if vu_end {
+            self.db.drain()
+        } else {
+            self.db.drain_matching(|c| !c.vu_scoped)
+        };
+        self.ws.drain() + self.grpc.drain() + self.grpc_streams.drain() + db
+    }
+
+    /// wasm32: only the WebSocket family exists (host WebSocket).
+    #[cfg(target_arch = "wasm32")]
+    fn native_drain(&self, _vu_end: bool) -> usize {
         self.ws.drain()
-            + self.grpc.drain()
-            + self.grpc_streams.drain()
-            + self.db.drain()
-            + self.extras.drain()
     }
 }
 
 impl std::fmt::Debug for Resources {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
+        #[cfg(not(target_arch = "wasm32"))]
+        return write!(
             f,
             "Resources({} ws + {} grpc + {} streams + {} db + {} ext live)",
             self.ws.len(),
             self.grpc.len(),
             self.grpc_streams.len(),
             self.db.len(),
+            self.extras.len()
+        );
+        #[cfg(target_arch = "wasm32")]
+        write!(
+            f,
+            "Resources({} ws + {} ext live)",
+            self.ws.len(),
             self.extras.len()
         )
     }

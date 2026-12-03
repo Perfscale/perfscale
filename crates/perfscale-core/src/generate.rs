@@ -520,7 +520,7 @@ impl Gen {
 
         let result = match &self.library_metrics {
             Some(recorder) => {
-                let started = std::time::Instant::now();
+                let started = crate::rt::Instant::now();
                 let result = entry.instance.lock().unwrap().call(&call_ctx, func, &args);
                 recorder.record(alias, started.elapsed(), result.is_ok());
                 result
@@ -655,8 +655,8 @@ pub(crate) fn find_placeholder_close(s: &str) -> Option<usize> {
 }
 
 pub(crate) fn now_unix_millis() -> u128 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    crate::rt::SystemTime::now()
+        .duration_since(crate::rt::UNIX_EPOCH)
         .map(|d| d.as_millis())
         .unwrap_or(0)
 }

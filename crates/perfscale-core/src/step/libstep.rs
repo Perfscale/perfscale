@@ -16,7 +16,7 @@
 //! hygiene — lowercase `[a-z0-9_]`, never an engine-owned series — so a
 //! guest cannot write into `http_req_duration` & co.
 
-use std::time::Instant;
+use crate::rt::Instant;
 
 use serde_json::Value;
 
