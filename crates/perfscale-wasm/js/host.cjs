@@ -22,8 +22,12 @@ const { Readable } = require("stream");
 // strips it, so it never reaches the target.
 const INSECURE_HEADER = "x-perfscale-insecure";
 
+// Used only for requests of steps that opt in with `insecure: true` (testing
+// targets with self-signed certs, like k6's insecureSkipTLSVerify); every
+// other request keeps the host fetch with full verification.
 const insecureAgents = {
   "http:": new http.Agent({ keepAlive: true }),
+  // codeql[js/disabling-certificate-validation] — deliberate, per-step opt-in (see above).
   "https:": new https.Agent({ keepAlive: true, rejectUnauthorized: false }),
 };
 
