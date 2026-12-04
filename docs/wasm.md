@@ -24,6 +24,24 @@ host can give it:
 Both targets download from each GitHub release as
 `perfscale-wasm-nodejs.tar.gz` / `perfscale-wasm-web.tar.gz`.
 
+## Install from npm
+
+```sh
+npm install @perfscale/wasm-nodejs   # or @perfscale/wasm-web
+npx perfscale-wasm run -f test.yaml -c config.yaml
+```
+
+The same packages are also mirrored to the GitHub Packages npm registry as
+`@perfscale/perfscale-wasm-nodejs` / `@perfscale/perfscale-wasm-web`:
+
+```sh
+# GitHub Packages needs a token with `read:packages`, even for public packages.
+echo "@perfscale:registry=https://npm.pkg.github.com" >> .npmrc
+echo "//npm.pkg.github.com/:_authToken=${GITHUB_TOKEN}" >> .npmrc
+npm install @perfscale/perfscale-wasm-nodejs   # or @perfscale/perfscale-wasm-web
+npx perfscale-wasm run -f test.yaml -c config.yaml
+```
+
 ## Build
 
 ```sh

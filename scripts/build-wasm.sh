@@ -46,7 +46,8 @@ cat >"$OUT/package.json" <<JSON
   "version": "$VERSION",
   "description": "perfscale native step engine as WebAssembly — $TARGET target",
   "license": "MIT OR Apache-2.0",
-  "repository": "https://github.com/Perfscale/perfscale",
+  "repository": { "type": "git", "url": "git+https://github.com/Perfscale/perfscale.git" },
+  "publishConfig": { "access": "public" },
   $MAIN
   $BIN
   "types": "perfscale_wasm.d.ts",

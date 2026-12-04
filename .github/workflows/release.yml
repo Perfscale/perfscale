@@ -200,6 +200,17 @@ jobs:
             dist/sha256sums.txt
           generate_release_notes: true
 
+  # ── GitHub Packages: @perfscale/perfscale-wasm-{nodejs,web} ─────────────────
+  wasm-packages:
+    name: Publish wasm packages
+    needs: release
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/publish-wasm-packages.yml
+    with:
+      tag: ${{ github.ref_name }}
+
   # ── Publish to npm (@perfscale/exe + platform packages) ─────────────────────
   npm:
     name: Publish to npm
@@ -269,6 +280,31 @@ jobs:
               || { echo "retrying $name@$version once"; sleep 20; \
                    npm view "$name@$version" version >/dev/null 2>&1 \
                    || npm publish "npm/out/$pkg" --access public --provenance; }
+          done
+
+      # @perfscale/wasm-nodejs / @perfscale/wasm-web from the release's
+      # perfscale-wasm-<target>.tar.gz assets (same OIDC trusted publishing).
+      - name: Publish wasm packages
+        run: |
+          for target in nodejs web; do
+            tar -xzf "dist/perfscale-wasm-$target.tar.gz" -C dist
+            dir="dist/perfscale-wasm-$target"
+            node -e '
+              const fs = require("fs"), f = process.argv[1] + "/package.json";
+              const p = JSON.parse(fs.readFileSync(f, "utf8"));
+              p.name = "@perfscale/wasm-" + process.argv[2];
+              p.version = process.env.TAG.replace(/^v/, "");
+              p.repository = { type: "git", url: "git+https://github.com/" + process.env.GITHUB_REPOSITORY + ".git" };
+              p.publishConfig = { access: "public", registry: "https://registry.npmjs.org" };
+              fs.writeFileSync(f, JSON.stringify(p, null, 2) + "\n");
+            ' "$dir" "$target"
+            name=$(node -p "require('./$dir/package.json').name")
+            version=$(node -p "require('./$dir/package.json').version")
+            if npm view "$name@$version" version >/dev/null 2>&1; then
+              echo "skip $name@$version — already published"
+              continue
+            fi
+            npm publish "$dir" --access public --provenance
           done
 
   # ── Publish Docker images to ghcr.io ─────────────────────────────────────

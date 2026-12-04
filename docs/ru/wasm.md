@@ -24,6 +24,24 @@
 Оба таргета прикладываются к каждому релизу на GitHub:
 `perfscale-wasm-nodejs.tar.gz` / `perfscale-wasm-web.tar.gz`.
 
+## Установка из npm
+
+```sh
+npm install @perfscale/wasm-nodejs   # или @perfscale/wasm-web
+npx perfscale-wasm run -f test.yaml -c config.yaml
+```
+
+Те же пакеты дублируются в npm-реестр GitHub Packages как
+`@perfscale/perfscale-wasm-nodejs` / `@perfscale/perfscale-wasm-web`:
+
+```sh
+# GitHub Packages требует токен с `read:packages`, даже для публичных пакетов.
+echo "@perfscale:registry=https://npm.pkg.github.com" >> .npmrc
+echo "//npm.pkg.github.com/:_authToken=${GITHUB_TOKEN}" >> .npmrc
+npm install @perfscale/perfscale-wasm-nodejs   # или @perfscale/perfscale-wasm-web
+npx perfscale-wasm run -f test.yaml -c config.yaml
+```
+
 ## Сборка
 
 ```sh
