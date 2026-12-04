@@ -1,0 +1,84 @@
+name: Publish wasm packages (GitHub Packages)
+
+# Publishes the release's perfscale-wasm-{nodejs,web}.tar.gz assets to the
+# GitHub Packages npm registry as @perfscale/perfscale-wasm-nodejs and
+# @perfscale/perfscale-wasm-web.
+#
+# Called by release.yml once the GitHub Release exists (a release created
+# with GITHUB_TOKEN fires no `release` event for other workflows), and
+# dispatchable by hand to backfill an existing tag.
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: Release tag (vX.Y.Z)
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag (vX.Y.Z) whose wasm assets to publish
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish:
+    name: Publish ${{ matrix.target }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nodejs, web]
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://npm.pkg.github.com
+          scope: "@perfscale"
+
+      - name: Download the release asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" \
+            --pattern "perfscale-wasm-${{ matrix.target }}.tar.gz"
+          tar xzf "perfscale-wasm-${{ matrix.target }}.tar.gz"
+
+      # The asset's package.json is rewritten here, not trusted as built:
+      # GitHub Packages needs the owner scope, the release version and a
+      # repository URL matching this repo (that links the package to it).
+      - name: Stamp package.json
+        working-directory: perfscale-wasm-${{ matrix.target }}
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const p = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            p.name = "@perfscale/perfscale-wasm-${{ matrix.target }}";
+            p.version = process.env.TAG.replace(/^v/, "");
+            p.repository = { type: "git", url: "https://github.com/" + process.env.GITHUB_REPOSITORY + ".git" };
+            p.publishConfig = { registry: "https://npm.pkg.github.com" };
+            fs.writeFileSync("package.json", JSON.stringify(p, null, 2) + "\n");
+            console.log(p.name + "@" + p.version);
+          '
+
+      - name: Publish
+        working-directory: perfscale-wasm-${{ matrix.target }}
+        env:
+          NODE_AUTH_TOKEN: ${{ github.token }}
+        run: |
+          name=$(node -p 'require("./package.json").name')
+          version=$(node -p 'require("./package.json").version')
+          # Re-runs for an already published version are a no-op, not a failure.
+          if npm view "$name@$version" version >/dev/null 2>&1; then
+            echo "$name@$version already published"
+            exit 0
+          fi
+          npm publish

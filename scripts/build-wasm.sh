@@ -42,11 +42,12 @@ else
 fi
 cat >"$OUT/package.json" <<JSON
 {
-  "name": "@perfscale/wasm-$TARGET",
+  "name": "@perfscale/perfscale-wasm-$TARGET",
   "version": "$VERSION",
   "description": "perfscale native step engine as WebAssembly — $TARGET target",
   "license": "MIT OR Apache-2.0",
-  "repository": "https://github.com/Perfscale/perfscale",
+  "repository": { "type": "git", "url": "https://github.com/Perfscale/perfscale.git" },
+  "publishConfig": { "registry": "https://npm.pkg.github.com" },
   $MAIN
   $BIN
   "types": "perfscale_wasm.d.ts",

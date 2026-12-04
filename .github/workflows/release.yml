@@ -200,6 +200,17 @@ jobs:
             dist/sha256sums.txt
           generate_release_notes: true
 
+  # ── GitHub Packages: @perfscale/perfscale-wasm-{nodejs,web} ─────────────────
+  wasm-packages:
+    name: Publish wasm packages
+    needs: release
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/publish-wasm-packages.yml
+    with:
+      tag: ${{ github.ref_name }}
+
   # ── Publish to npm (@perfscale/exe + platform packages) ─────────────────────
   npm:
     name: Publish to npm

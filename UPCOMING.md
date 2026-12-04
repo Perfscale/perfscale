@@ -11,3 +11,8 @@ Release notes for the next release, written as features land.
 - If this file has no entries at tag time, the release falls back to
   auto-generated notes and the workflow prints a warning.
 -->
+
+- **wasm packages on GitHub Packages**: every release now publishes
+  `@perfscale/perfscale-wasm-nodejs` and `@perfscale/perfscale-wasm-web` to
+  the GitHub Packages npm registry (next to the `.tar.gz` release assets).
+  v0.33.0 is backfilled.
