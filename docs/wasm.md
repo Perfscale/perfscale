@@ -129,7 +129,7 @@ Limits that come from the browser, not perfscale:
 
 ## Not available in either target
 
-These steps fail with "`<action>` is not available in the wasm build: <reason>":
+These steps fail with "`<action>` is not available in the wasm build: `<reason>`":
 `std/tcp`, `std/udp` (raw sockets), `std/grpc*` (HTTP/2 over raw TCP),
 `std/db-*` (SQL drivers), `std/pubsub` (NATS client), `std/child_process`,
 `std/kill_process` (subprocesses). Also native-only: git `import:`s, the

@@ -131,7 +131,7 @@ const code = await run(testYaml, configYaml, {
 ## Недоступно в обоих таргетах
 
 Эти шаги завершаются ошибкой «`<action>` is not available in the wasm build:
-<причина>»: `std/tcp`, `std/udp` (сырые сокеты), `std/grpc*` (HTTP/2 поверх
+`<причина>`»: `std/tcp`, `std/udp` (сырые сокеты), `std/grpc*` (HTTP/2 поверх
 сырого TCP), `std/db-*` (SQL-драйверы), `std/pubsub` (клиент NATS),
 `std/child_process`, `std/kill_process` (подпроцессы). Только в нативной
 сборке также: git-`import:`, встроенные GPU-коллекторы (`gpu.source`) и
