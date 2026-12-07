@@ -304,7 +304,7 @@ jobs:
               echo "skip $name@$version — already published"
               continue
             fi
-            npm publish "$dir" --access public --provenance
+            npm publish "./$dir" --access public --provenance
           done
 
   # ── Publish Docker images to ghcr.io ─────────────────────────────────────
