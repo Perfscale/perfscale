@@ -1,0 +1,36 @@
+name: mutation tests
+
+on:
+  pull_request:
+  schedule:
+    - cron: "23 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mutants:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        file:
+          - crates/perfscale-core/src/step/mod.rs
+          - crates/perfscale-core/src/step/db/tpc.rs
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.99.0
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-mutants
+      - name: Test mutants in ${{ matrix.file }}
+        env:
+          CARGO_BUILD_JOBS: "2"
+        run: cargo mutants -p perfscale-core --file "${{ matrix.file }}" --timeout 120 --no-times

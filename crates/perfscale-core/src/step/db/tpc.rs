@@ -768,6 +768,60 @@ mod tests {
         }
     }
 
+    #[test]
+    fn timeout_defaults_and_overrides_are_preserved() {
+        assert_eq!(timeout(&json!({}), DEFAULT_TX_TIMEOUT_MS), 30_000);
+        assert_eq!(timeout(&json!({}), DEFAULT_INIT_TIMEOUT_MS), 300_000);
+        assert_eq!(timeout(&json!({ "timeout_ms": 42 }), 30_000), 42);
+        assert_eq!(timeout(&json!({ "timeout_ms": "84" }), 30_000), 84);
+    }
+
+    #[test]
+    fn generated_shapes_and_insert_batches_stay_in_range() {
+        let mut state = 0x51a7e_u64;
+        for _ in 0..1_000 {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            let shape = TpcShape {
+                branches: state % 7 + 1,
+                accounts_per_branch: state % 31 + 1,
+                tellers_per_branch: state % 11 + 1,
+            };
+            let parsed = parse_shape(&json!({
+                "branches": shape.branches,
+                "accounts_per_branch": shape.accounts_per_branch,
+                "tellers_per_branch": shape.tellers_per_branch,
+            }))
+            .unwrap();
+            assert!(parsed.branches * parsed.accounts_per_branch <= i64::MAX as u64);
+            assert!(parsed.branches * parsed.tellers_per_branch <= i64::MAX as u64);
+            let ids = random_ids(&Context::new(), parsed).unwrap();
+            assert!(ids.aid > 0 && ids.bid > 0 && ids.tid > 0);
+            assert!(ids.delta >= 1 && ids.delta <= 1_000);
+            assert!(ids.bid as u64 <= parsed.branches);
+            assert!(ids.aid as u64 <= parsed.branches * parsed.accounts_per_branch);
+            assert!(ids.tid as u64 <= parsed.branches * parsed.tellers_per_branch);
+        }
+
+        for (rows, columns) in [(1, 3), (2, 4), (1_000, 4)] {
+            let sql = insert_sql(
+                "INSERT INTO tpc_account VALUES",
+                rows,
+                columns,
+                pg_placeholder,
+            );
+            let expected = (1..=(rows as usize) * columns)
+                .map(|index| format!("${index}"))
+                .collect::<Vec<_>>();
+            for placeholder in expected {
+                assert!(sql.contains(&placeholder), "missing {placeholder}: {sql}");
+            }
+            assert!(!sql.ends_with(','));
+            assert!(insert_sql("INSERT", rows, columns, question_placeholder).contains('?'));
+        }
+    }
+
     async fn server_tpcab_flow(driver: &str, dsn: &str) {
         let ctx = Context::new();
         let connected = execute_action(
