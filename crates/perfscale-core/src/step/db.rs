@@ -595,6 +595,8 @@ where
     for<'q> <DB as sqlx::Database>::Arguments<'q>: sqlx::IntoArguments<'q, DB>,
 {
     let mut q = sqlx::query::<DB>(sql).persistent(persistent);
+    // lgtm[rust/cleartext-storage-of-sensitive-data] — query parameters are
+    // deliberate load-test inputs, not credentials persisted by the engine.
     for (i, p) in params.iter().enumerate() {
         q = match p {
             // A typed NULL (text on PostgreSQL — see the module doc).
