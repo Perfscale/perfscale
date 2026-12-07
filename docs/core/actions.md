@@ -9,7 +9,7 @@ Full IDs carry a namespace and version (`std/http@v1`); the short aliases
 `ws-close`, `grpc`, `grpc-connect`, `grpc-call`, `grpc-stream-open`,
 `grpc-stream-send`, `grpc-stream-recv`, `grpc-stream-close`, `db-connect`,
 `db-query`, `db-tx-begin`, `db-tx-commit`, `db-tx-rollback`, `db-close`,
-`check`, `random`, `sleep`,
+`db-tpcab-init`, `db-tpcab`, `check`, `random`, `sleep`,
 `log`, `file-read`, `read-json`, `pick`, `file-write`, `child_process`, `kill_process`,
 `set_shared_variable`, `get_shared_variable`) resolve to the
 same implementations.
@@ -1160,6 +1160,62 @@ Closes the connection and releases its id (`id` parameter). An open
 transaction rolls back as it drops. Connections left open are closed
 implicitly at iteration end — or, with `scope: vu`, when the VU exits.
 
+### `std/db-tpcab-init@v1` and `std/db-tpcab@v1`
+
+A spec-shaped **TPC-B** workload and the database transaction core of **TPC-A**
+(the terminal/network emulation and audited TPC reporting are out of scope).
+`db-tpcab-init` creates the `tpc_branch`, `tpc_teller`, `tpc_account`, and
+`tpc_history` tables and loads deterministic initial data. Run it once in
+`before:`, not in every VU iteration. `db-tpcab` then updates the three balances,
+inserts a history row, and returns the account balance in one atomic transaction.
+
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `id` | string | **required** | Persistent connection ID; per-query connections and an already-open transaction are rejected |
+| `branches` | integer | `1` | Scale factor and number of home branches |
+| `accounts_per_branch` | integer | `100000` | Accounts per branch; use the same value at init and run time |
+| `tellers_per_branch` | integer | `10` | Tellers per branch; use the same value at init and run time |
+| `drop_existing` | bool | `false` | Init only: drop existing TPC tables before creating them; destructive |
+| `timeout_ms` | integer | `300000` init / `30000` transaction | Timeout for the whole operation |
+
+Each VU selects its home branch for 85% of transactions and a random branch for
+the rest. A run-level `seed:` makes ID selection reproducible. IDs are contiguous:
+account and teller IDs include their owning branch offset.
+
+```yaml
+# config.before: one shared file-backed database for all VUs
+before:
+  - use: std/db-connect@v1
+    with: { driver: sqlite, dsn: "sqlite://tpcab.db?mode=rwc" }
+    outputs: setup_db
+  - use: std/db-tpcab-init@v1
+    with:
+      id: "${{ setup_db.id }}"
+      branches: 1
+      accounts_per_branch: 1000
+      tellers_per_branch: 10
+      drop_existing: true
+
+# test.steps: each VU has its own warm connection
+steps:
+  - use: std/db-connect@v1
+    with: { driver: sqlite, dsn: "sqlite://tpcab.db?mode=rwc", scope: vu }
+    outputs: db
+  - use: std/db-tpcab@v1
+    with:
+      id: "${{ db.id }}"
+      branches: 1
+      accounts_per_branch: 1000
+      tellers_per_branch: 10
+```
+
+Successful transactions emit `db_tpcab_transactions: 1`,
+`db_tpcab_duration`, and the usual `db_query_duration`, `db_rows`, and
+`db_errors`. The transaction counter's rate is TPS. Failures additionally emit
+`db_tpcab_errors` and the classified `db_errors_*` counters. Initialization has
+its own `db_tpcab_init_duration` histogram. See
+`examples/db-tpcab-sqlite.test.yaml` and `examples/db-tpcab-sqlite.config.yaml`.
+
 ### DB connection modes
 
 **persistent** (default): `db-connect` opens a pool (`pool_size`, default
@@ -1208,6 +1264,9 @@ collides on the shared backend, which is exactly why the default is
 | `db_rows` | counter | `std/db-query@v1` | Rows returned, or rows affected when the statement returned none |
 | `db_errors` | counter | all DB steps (failure) | Failed DB steps, total |
 | `db_errors_{connection,constraint,deadlock,timeout,other}` | counter | all DB steps (failure) | Same, split by class (SQLSTATE / errno / SQLite result code; also in the step output's `error_kind`) |
+| `db_tpcab_transactions` | counter | `std/db-tpcab@v1` | Committed bank-debit transactions; its rate is TPS |
+| `db_tpcab_duration` / `db_tpcab_init_duration` | histogram | TPC-A/B steps | Whole transaction / one-time initialization latency |
+| `db_tpcab_errors` | counter | `std/db-tpcab@v1` | Failed bank-debit transactions |
 
 Metric labels carry the step name only — never raw SQL.
 

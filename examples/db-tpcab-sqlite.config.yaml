@@ -1,0 +1,28 @@
+# yaml-language-server: $schema=../schema/config.schema.json
+vus: 1
+duration: 2s
+seed: 42
+
+before:
+  - name: open setup db
+    use: std/db-connect@v1
+    with:
+      driver: sqlite
+      dsn: "sqlite://tpcab-example.db?mode=rwc"
+    outputs: setup_db
+
+  - name: initialize TPC-A/B
+    use: std/db-tpcab-init@v1
+    with:
+      id: "${{ setup_db.id }}"
+      branches: 1
+      accounts_per_branch: 1000
+      tellers_per_branch: 10
+      drop_existing: true
+
+after:
+  - name: check committed transactions
+    use: std/thresholds@v1
+    with:
+      db_tpcab_transactions: ["count>0"]
+      db_tpcab_errors: ["count==0"]

@@ -46,6 +46,8 @@
 //! | `std/db-query@v1`   | Run a parameterized query on a parked connection |
 //! | `std/db-tx-begin@v1` / `std/db-tx-commit@v1` / `std/db-tx-rollback@v1` | Transaction on a persistent DB connection |
 //! | `std/db-close@v1`   | Close a parked DB connection                   |
+//! | `std/db-tpcab-init@v1` | Initialize the TPC-A/B schema and data      |
+//! | `std/db-tpcab@v1`   | Run one atomic TPC-A/B transaction              |
 //! | `std/check@v1`   | Assert properties of a previous step output      |
 //! | `std/sleep@v1`   | Wait N milliseconds                              |
 //! | `std/log@v1`     | Emit a log line                                  |
@@ -147,7 +149,7 @@ fn wasm_unavailable(action_id: &str) -> Option<&'static str> {
         "grpc" | "grpc-connect" | "grpc-call" | "grpc-stream-open" | "grpc-stream-send"
         | "grpc-stream-recv" | "grpc-stream-close" => "gRPC needs HTTP/2 over raw TCP",
         "db-connect" | "db-query" | "db-tx-begin" | "db-tx-commit" | "db-tx-rollback"
-        | "db-close" => "the SQL drivers need raw TCP sockets",
+        | "db-close" | "db-tpcab-init" | "db-tpcab" => "the SQL drivers need raw TCP sockets",
         "child_process" | "kill_process" => "the host has no subprocesses",
         _ => return None,
     })
@@ -267,6 +269,14 @@ pub async fn execute_action(
         #[cfg(not(target_arch = "wasm32"))]
         "std/db-close@v1" | "db-close" => {
             super::db::db_close_action(&resolved, ctx, step_name).await
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        "std/db-tpcab-init@v1" | "db-tpcab-init" => {
+            super::db::tpc::tpcab_init_action(&resolved, ctx, step_name).await
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        "std/db-tpcab@v1" | "db-tpcab" => {
+            super::db::tpc::tpcab_action(&resolved, ctx, step_name).await
         }
         "std/check@v1" | "check" => check_action(&resolved, ctx, step_name),
         "std/random@v1" | "random" => random_action(&resolved, step_name, ctx),

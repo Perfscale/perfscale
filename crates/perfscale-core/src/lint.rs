@@ -445,7 +445,7 @@ fn schema_error_suggestion(problem: &str) -> Option<String> {
     // definition (see `schema::relax_step_aliases`); the older wording was
     // `"use" is a required property`.
     if problem.contains("\"use\" is a required property") || problem.contains("anyOf") {
-        Some("every step must name an action: `use: std/http@v1` (or the `uses:` alias) — `std/http@v1`, `std/graphql@v1`, `std/tcp@v1`, `std/udp@v1`, `std/pubsub@v1`, `std/llm@v1`, `std/ws@v1`, `std/ws-connect@v1`, `std/ws-send@v1`, `std/ws-recv@v1`, `std/ws-ping@v1`, `std/ws-close@v1`, `std/grpc@v1`, `std/grpc-connect@v1`, `std/grpc-call@v1`, `std/grpc-stream-open@v1`, `std/grpc-stream-send@v1`, `std/grpc-stream-recv@v1`, `std/grpc-stream-close@v1`, `std/db-connect@v1`, `std/db-query@v1`, `std/db-tx-begin@v1`, `std/db-tx-commit@v1`, `std/db-tx-rollback@v1`, `std/db-close@v1`, `std/check@v1`, `std/random@v1`, `std/sleep@v1`, `std/log@v1`, `std/file-read@v1`, `std/read-json@v1`, `std/pick@v1`, `std/file-write@v1`, `std/child_process@v1`, `std/kill_process@v1`, `std/thresholds@v1`, `std/set_shared_variable@v1`, or `std/get_shared_variable@v1`".into())
+        Some("every step must name an action: `use: std/http@v1` (or the `uses:` alias) — `std/http@v1`, `std/graphql@v1`, `std/tcp@v1`, `std/udp@v1`, `std/pubsub@v1`, `std/llm@v1`, `std/ws@v1`, `std/ws-connect@v1`, `std/ws-send@v1`, `std/ws-recv@v1`, `std/ws-ping@v1`, `std/ws-close@v1`, `std/grpc@v1`, `std/grpc-connect@v1`, `std/grpc-call@v1`, `std/grpc-stream-open@v1`, `std/grpc-stream-send@v1`, `std/grpc-stream-recv@v1`, `std/grpc-stream-close@v1`, `std/db-connect@v1`, `std/db-query@v1`, `std/db-tx-begin@v1`, `std/db-tx-commit@v1`, `std/db-tx-rollback@v1`, `std/db-close@v1`, `std/db-tpcab-init@v1`, `std/db-tpcab@v1`, `std/check@v1`, `std/random@v1`, `std/sleep@v1`, `std/log@v1`, `std/file-read@v1`, `std/read-json@v1`, `std/pick@v1`, `std/file-write@v1`, `std/child_process@v1`, `std/kill_process@v1`, `std/thresholds@v1`, `std/set_shared_variable@v1`, or `std/get_shared_variable@v1`".into())
     } else if problem.contains("\"steps\" is a required property") {
         Some("a test definition is a mapping with a `steps:` list at the top level".into())
     } else if problem.contains("\"url\" is a required property") {
@@ -676,11 +676,33 @@ const GRPC_STREAM_SEND_WITH_FIELDS: [&str; 6] = [
 const GRPC_STREAM_RECV_WITH_FIELDS: [&str; 5] =
     ["id", "count", "until_contains", "until_json", "timeout"];
 const GRPC_STREAM_CLOSE_WITH_FIELDS: [&str; 3] = ["id", "expect_status", "timeout"];
-const DB_CONNECT_WITH_FIELDS: [&str; 6] =
-    ["driver", "dsn", "tls", "mode", "pool_size", "timeout_ms"];
+const DB_CONNECT_WITH_FIELDS: [&str; 7] = [
+    "driver",
+    "dsn",
+    "tls",
+    "mode",
+    "scope",
+    "pool_size",
+    "timeout_ms",
+];
 const DB_QUERY_WITH_FIELDS: [&str; 5] = ["id", "query", "params", "max_rows", "timeout_ms"];
 const DB_TX_WITH_FIELDS: [&str; 2] = ["id", "timeout_ms"];
 const DB_CLOSE_WITH_FIELDS: [&str; 1] = ["id"];
+const DB_TPCAB_INIT_WITH_FIELDS: [&str; 6] = [
+    "id",
+    "branches",
+    "accounts_per_branch",
+    "tellers_per_branch",
+    "drop_existing",
+    "timeout_ms",
+];
+const DB_TPCAB_WITH_FIELDS: [&str; 5] = [
+    "id",
+    "branches",
+    "accounts_per_branch",
+    "tellers_per_branch",
+    "timeout_ms",
+];
 const RANDOM_WITH_FIELDS: [&str; 3] = ["type", "min", "max"];
 const SLEEP_WITH_FIELDS: [&str; 2] = ["ms", "seconds"];
 const LOG_WITH_FIELDS: [&str; 1] = ["message"];
@@ -790,6 +812,8 @@ fn lint_step(step: &Value, loc: &str, issues: &mut Vec<LintIssue>) {
                     "std/db-tx-commit@v1",
                     "std/db-tx-rollback@v1",
                     "std/db-close@v1",
+                    "std/db-tpcab-init@v1",
+                    "std/db-tpcab@v1",
                     "std/check@v1",
                     "std/random@v1",
                     "std/sleep@v1",
@@ -807,7 +831,7 @@ fn lint_step(step: &Value, loc: &str, issues: &mut Vec<LintIssue>) {
             )
             .or_else(|| {
                 Some(
-                    "available actions: std/http@v1, std/graphql@v1, std/tcp@v1, std/udp@v1, std/pubsub@v1, std/llm@v1, std/ws@v1, std/ws-connect@v1, std/ws-send@v1, std/ws-recv@v1, std/ws-ping@v1, std/ws-close@v1, std/grpc@v1, std/grpc-connect@v1, std/grpc-call@v1, std/grpc-stream-open@v1, std/grpc-stream-send@v1, std/grpc-stream-recv@v1, std/grpc-stream-close@v1, std/db-connect@v1, std/db-query@v1, std/db-tx-begin@v1, std/db-tx-commit@v1, std/db-tx-rollback@v1, std/db-close@v1, std/check@v1, std/random@v1, std/sleep@v1, std/log@v1, std/file-read@v1, std/read-json@v1, std/pick@v1, std/file-write@v1, std/child_process@v1, std/kill_process@v1, std/thresholds@v1, std/set_shared_variable@v1, std/get_shared_variable@v1"
+                    "available actions: std/http@v1, std/graphql@v1, std/tcp@v1, std/udp@v1, std/pubsub@v1, std/llm@v1, std/ws@v1, std/ws-connect@v1, std/ws-send@v1, std/ws-recv@v1, std/ws-ping@v1, std/ws-close@v1, std/grpc@v1, std/grpc-connect@v1, std/grpc-call@v1, std/grpc-stream-open@v1, std/grpc-stream-send@v1, std/grpc-stream-recv@v1, std/grpc-stream-close@v1, std/db-connect@v1, std/db-query@v1, std/db-tx-begin@v1, std/db-tx-commit@v1, std/db-tx-rollback@v1, std/db-close@v1, std/db-tpcab-init@v1, std/db-tpcab@v1, std/check@v1, std/random@v1, std/sleep@v1, std/log@v1, std/file-read@v1, std/read-json@v1, std/pick@v1, std/file-write@v1, std/child_process@v1, std/kill_process@v1, std/thresholds@v1, std/set_shared_variable@v1, std/get_shared_variable@v1"
                         .into(),
                 )
             }),
@@ -850,6 +874,8 @@ fn lint_step(step: &Value, loc: &str, issues: &mut Vec<LintIssue>) {
             | "std/db-tx-rollback@v1"
             | "db-tx-rollback" => Some(&DB_TX_WITH_FIELDS),
             "std/db-close@v1" | "db-close" => Some(&DB_CLOSE_WITH_FIELDS),
+            "std/db-tpcab-init@v1" | "db-tpcab-init" => Some(&DB_TPCAB_INIT_WITH_FIELDS),
+            "std/db-tpcab@v1" | "db-tpcab" => Some(&DB_TPCAB_WITH_FIELDS),
             "std/check@v1" | "check" => Some(&CHECK_FIELDS),
             "std/random@v1" | "random" => Some(&RANDOM_WITH_FIELDS),
             "std/sleep@v1" | "sleep" => Some(&SLEEP_WITH_FIELDS),
@@ -1854,6 +1880,10 @@ fn is_known_action(action: &str) -> bool {
             | "db-tx-rollback"
             | "std/db-close@v1"
             | "db-close"
+            | "std/db-tpcab-init@v1"
+            | "db-tpcab-init"
+            | "std/db-tpcab@v1"
+            | "db-tpcab"
             | "std/check@v1"
             | "check"
             | "std/random@v1"
@@ -1923,7 +1953,11 @@ fn lint_db_with(
         | "std/db-tx-rollback@v1"
         | "db-tx-rollback"
         | "std/db-close@v1"
-        | "db-close" => &["id"],
+        | "db-close"
+        | "std/db-tpcab-init@v1"
+        | "db-tpcab-init"
+        | "std/db-tpcab@v1"
+        | "db-tpcab" => &["id"],
         _ => return,
     };
     for field in required {
@@ -2825,6 +2859,30 @@ after:
     // -----------------------------------------------------------------
     // std/db-*@v1 family
     // -----------------------------------------------------------------
+
+    #[test]
+    fn tpcab_lints_fields_and_required_id() {
+        let clean = r#"
+steps:
+  - use: std/db-tpcab-init@v1
+    with: { id: "${{ db.id }}", branches: 1, accounts_per_branch: 100000, tellers_per_branch: 10, drop_existing: true, timeout_ms: 300000 }
+  - use: std/db-tpcab@v1
+    with: { id: "${{ db.id }}", branches: 1, accounts_per_branch: 100000, tellers_per_branch: 10, timeout_ms: 30000 }
+"#;
+        let issues = lint(clean, DocKind::Test);
+        assert!(issues.is_empty(), "{issues:?}");
+
+        let issues = lint(
+            "steps:\n  - use: std/db-tpcab@v1\n    with: { branch: 1 }\n",
+            DocKind::Test,
+        );
+        assert!(issues
+            .iter()
+            .any(|i| i.problem.contains("missing required field 'id'")));
+        assert!(issues
+            .iter()
+            .any(|i| i.problem.contains("unknown field 'branch'")));
+    }
 
     #[test]
     fn db_family_lints_clean() {

@@ -1,0 +1,21 @@
+# yaml-language-server: $schema=../schema/test.schema.json
+# Run:
+#   perfscale run -c examples/db-tpcab-sqlite.config.yaml -f examples/db-tpcab-sqlite.test.yaml
+# PostgreSQL and MySQL/MariaDB use the same steps with their driver and DSN.
+
+steps:
+  - name: open TPC-A/B db
+    use: std/db-connect@v1
+    with:
+      driver: sqlite
+      dsn: "sqlite://tpcab-example.db?mode=rwc"
+      scope: vu
+    outputs: db
+
+  - name: bank debit transaction
+    use: std/db-tpcab@v1
+    with:
+      id: "${{ db.id }}"
+      branches: 1
+      accounts_per_branch: 1000
+      tellers_per_branch: 10
