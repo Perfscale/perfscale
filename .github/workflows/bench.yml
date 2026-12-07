@@ -18,7 +18,7 @@ on:
         default: "5"
       suites:
         description: "Suites to run (see scripts/bench.sh; 'renaissance' runs in the default from the pinned CI jar; 'specjbb' is opt-in — needs a caller-supplied SPECjbb2015 kit via SPECJBB_HOME/SPECJBB_JAR and is never in the default)"
-        default: "overhead throughput startup scaling saturation latency yaml ws boundary tls library grpc graphql db pubsub sharedvars sourceips renaissance"
+        default: "overhead throughput startup scaling saturation latency yaml ws boundary tls library grpc raw tpc graphql db pubsub sharedvars sourceips renaissance"
       graphql_duration:
         description: "Run duration per GraphQL scenario (e.g. 10s, 30s)"
         default: "10s"
@@ -122,6 +122,18 @@ jobs:
           --health-interval 2s
           --health-timeout 5s
           --health-retries 10
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: perfscale
+          MYSQL_DATABASE: perfscale
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -pperfscale"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 20
       # pubsub suite target (BENCH_NATS_URL default matches this). No
       # health-cmd: the stock image exposes no HTTP endpoint without extra
       # args (service containers take no command override), and bench.sh
@@ -462,7 +474,7 @@ jobs:
           VUS: ${{ github.event.inputs.vus || '10' }}
           DURATION: ${{ github.event.inputs.duration || '30s' }}
           RUNS: ${{ github.event.inputs.runs || '5' }}
-          SUITES: ${{ github.event.inputs.suites || 'overhead throughput startup scaling saturation latency yaml ws boundary tls library grpc graphql db pubsub sharedvars sourceips renaissance' }}
+          SUITES: ${{ github.event.inputs.suites || 'overhead throughput startup scaling saturation latency yaml ws boundary tls library grpc raw tpc graphql db pubsub sharedvars sourceips renaissance' }}
           APPS: ${{ github.event.inputs.apps || 'k6 jmeter locust sytester gcannon zrk' }}
           SYTESTER_JAR: ${{ github.workspace }}/target/sytester/SyTester.jar
           SYTESTER_JAVA: /usr/lib/jvm/java-21-openjdk-amd64/bin/java

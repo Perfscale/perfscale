@@ -3,8 +3,8 @@
 
 Subcommands:
   parse <kind> <file>            kind: text | locust-csv | ws-text |
-                                 grpc-text | db-text | pubsub-text |
-                                 jmeter-summary | jmeter-jtl | sytester-json |
+                                 grpc-text | grpc-stream-text | db-text |
+                                 pubsub-text | tpc-text | jmeter-summary | jmeter-jtl | sytester-json |
                                  sharedvars-text | gcannon-json | zrk-json |
                                  arrival-text | specjbb-text | renaissance-text
                                  prints shell-evalable `key=value` lines
@@ -137,6 +137,15 @@ def parse_grpc_text(content):
     return out
 
 
+def parse_grpc_stream_text(content):
+    """Parse streaming calls: message throughput plus the send-to-match RTT."""
+    out = parse_grpc_text(content)
+    m = re.search(r"grpc_msg_rtt[.\s]*:(.*)", content)
+    if m:
+        _trend_stats(out, m.group(1))
+    return out
+
+
 def parse_db_text(content):
     """Parse a pure-DB run: one query per iteration, so the rate comes
     from `iterations...: N R/s`; latency from the `db_query_duration...`
@@ -159,6 +168,23 @@ def parse_db_text(content):
     if m and out["requests"]:
         out["err_pct"] = int(m.group(1)) / out["requests"] * 100
 
+    out["parse_ok"] = 1 if out["requests"] else 0
+    return out
+
+
+def parse_tpc_text(content):
+    """Parse committed TPC-A/B transactions and whole-transaction latency."""
+    out = zeroed()
+    m = re.search(r"db_tpcab_transactions[.\s]*:\s*(\d+)\s+([\d.]+)/s", content)
+    if m:
+        out["requests"] = int(m.group(1))
+        out["rps"] = float(m.group(2))
+    m = re.search(r"db_tpcab_duration[.\s]*:(.*)", content)
+    if m:
+        _trend_stats(out, m.group(1))
+    m = re.search(r"^[ \t]*db_tpcab_errors[.\s]*:\s*(\d+)\s+[\d.]+/s", content, re.M)
+    if m and out["requests"]:
+        out["err_pct"] = int(m.group(1)) / out["requests"] * 100
     out["parse_ok"] = 1 if out["requests"] else 0
     return out
 
@@ -615,9 +641,15 @@ def cmd_parse(kind, path):
         elif kind == "grpc-text":
             with open(path, encoding="utf-8", errors="replace") as f:
                 metrics = parse_grpc_text(f.read())
+        elif kind == "grpc-stream-text":
+            with open(path, encoding="utf-8", errors="replace") as f:
+                metrics = parse_grpc_stream_text(f.read())
         elif kind == "db-text":
             with open(path, encoding="utf-8", errors="replace") as f:
                 metrics = parse_db_text(f.read())
+        elif kind == "tpc-text":
+            with open(path, encoding="utf-8", errors="replace") as f:
+                metrics = parse_tpc_text(f.read())
         elif kind == "pubsub-text":
             with open(path, encoding="utf-8", errors="replace") as f:
                 metrics, extra = parse_pubsub_text(f.read())

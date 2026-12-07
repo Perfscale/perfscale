@@ -43,8 +43,11 @@ set -euo pipefail
 #                 burn cache (perfscale install), plus instrumented runs for
 #                 per-call cost against a no-library and a `@std/random`
 #                 builtin baseline.
-#   grpc        – native `std/grpc@v1` unary calls against the repo's
-#                 grpc_echo_server example (reflection on, plaintext).
+#   grpc        – native unary calls against the repo's grpc_echo_server:
+#                 cold one-shot calls, a reused channel, and bidi streaming.
+#   raw         – raw TCP connection+echo exchanges and UDP datagram echoes
+#                 against the repo's raw_echo_server example.
+#   tpc         – TPC-A/B bank-debit transactions on a shared SQLite file.
 #   graphql     – the same GraphQL POST four ways against the repo's
 #                 graphql_server example: `std/graphql@v1` (document parse +
 #                 schema validation; introspection on, fetched once per run),
@@ -60,9 +63,9 @@ set -euo pipefail
 #                 (psycopg2), JMeter (JDBC) and k6 — the k6 row needs a
 #                 custom binary with the xk6-sql extension (K6_SQL_BIN;
 #                 built by the bench workflow), stock k6 has no SQL module.
-#                 Every row drives the same real PostgreSQL — no in-process
-#                 engine-only baselines: the suite is a comparison against
-#                 the competitors, and those must share the dependency.
+#                 PostgreSQL competitor rows share one real server. Separate
+#                 MySQL cold/warm rows and SQLite cold/warm/prepared baselines
+#                 cover the other native SQL drivers.
 #   sourceips   – std/http@v1 `source_ips`: standing keep-alive connections
 #                 (SRC_VUS, `pool: dedicated`) against a narrowed ephemeral
 #                 port range (SRC_PORT_RANGE, machine-wide sysctl, restored
@@ -132,10 +135,10 @@ PORT="${PORT:-18999}"
 TLS_PORT="${TLS_PORT:-18998}"
 OUTPUT="${OUTPUT:-bench-report.md}"
 RESULTS="${RESULTS:-bench-results.json}"
-KNOWN_SUITES="overhead throughput startup scaling saturation latency yaml ws boundary tls library grpc graphql db pubsub sharedvars sourceips renaissance specjbb"
+KNOWN_SUITES="overhead throughput startup scaling saturation latency yaml ws boundary tls library grpc raw tpc graphql db pubsub sharedvars sourceips renaissance specjbb"
 # specjbb is deliberately excluded from the default: it is opt-in only (a
 # separate commercial benchmark whose kit the caller must supply).
-DEFAULT_SUITES="overhead throughput startup scaling saturation latency yaml ws boundary tls library grpc graphql db pubsub sharedvars sourceips renaissance"
+DEFAULT_SUITES="overhead throughput startup scaling saturation latency yaml ws boundary tls library grpc raw tpc graphql db pubsub sharedvars sourceips renaissance"
 SUITES="${SUITES:-$DEFAULT_SUITES}"
 # Competitor engines whose rows join the tables, space-separated (perfscale's
 # own rows always run). k6 also gates its custom xk6-sql / xk6-nats builds.
@@ -167,6 +170,11 @@ LIB_DURATION="${LIB_DURATION:-10s}"
 LIB_STARTUP_DURATION="${LIB_STARTUP_DURATION:-1s}"
 LIB_RUNS="${LIB_RUNS:-5}"
 GRPC_DURATION="${GRPC_DURATION:-10s}"
+GRPC_WARM_CALLS="${GRPC_WARM_CALLS:-10}"
+GRPC_STREAM_MESSAGES="${GRPC_STREAM_MESSAGES:-10}"
+RAW_DURATION="${RAW_DURATION:-10s}"
+RAW_PAYLOAD_BYTES="${RAW_PAYLOAD_BYTES:-256}"
+TPC_DURATION="${TPC_DURATION:-10s}"
 GQL_DURATION="${GQL_DURATION:-10s}"
 # sourceips suite: standing keep-alive connections (one per VU) against a
 # deliberately narrowed ephemeral port range, from 1 source IP vs
@@ -182,6 +190,7 @@ DB_DURATION="${DB_DURATION:-10s}"
 DB_WARM_QUERIES="${DB_WARM_QUERIES:-10}"
 DB_TX_CYCLES="${DB_TX_CYCLES:-5}"
 BENCH_PG_DSN="${BENCH_PG_DSN:-postgres://postgres:perfscale@127.0.0.1:5432/postgres}"
+BENCH_MYSQL_DSN="${BENCH_MYSQL_DSN:-mysql://root:perfscale@127.0.0.1:3306/perfscale}"
 # Custom k6 binary with the xk6-sql extension + postgres driver, used ONLY by
 # the db suite's `k6 (xk6-sql)` row — every other k6 scenario keeps using the
 # stock binary. Built by the bench workflow (see bench.yml); local runs skip
@@ -240,6 +249,7 @@ mkdir -p "$RESULTS_D"
 SERVE_PID=""
 TLS_SERVE_PID=""
 GRPC_SERVE_PID=""
+RAW_SERVE_PID=""
 GQL_SERVE_PID=""
 SRC_ORIG_RANGE=""
 cleanup() {
@@ -248,6 +258,7 @@ cleanup() {
   [[ -n "$SERVE_PID" ]] && kill "$SERVE_PID" 2>/dev/null || true
   [[ -n "$TLS_SERVE_PID" ]] && kill "$TLS_SERVE_PID" 2>/dev/null || true
   [[ -n "$GRPC_SERVE_PID" ]] && kill "$GRPC_SERVE_PID" 2>/dev/null || true
+  [[ -n "$RAW_SERVE_PID" ]] && kill "$RAW_SERVE_PID" 2>/dev/null || true
   [[ -n "$GQL_SERVE_PID" ]] && kill "$GQL_SERVE_PID" 2>/dev/null || true
   rm -rf "$WORKDIR"
 }
@@ -410,6 +421,22 @@ if has_suite grpc; then
   fi
 fi
 
+RAW_ADDR="127.0.0.1:50052"
+HAS_RAW=0
+if has_suite raw; then
+  if raw_bin=$(example_bin raw_echo_server); then
+    "$raw_bin" "$RAW_ADDR" >"$WORKDIR/raw-serve.log" 2>&1 &
+    RAW_SERVE_PID=$!
+    if wait_for_port 127.0.0.1 "${RAW_ADDR##*:}"; then
+      HAS_RAW=1
+    else
+      echo "skipping raw suite: raw_echo_server never came up" >&2
+    fi
+  else
+    echo "skipping raw suite: failed to build raw_echo_server" >&2
+  fi
+fi
+
 GQL_ADDR="127.0.0.1:4000"
 HAS_GQL=0
 if has_suite graphql; then
@@ -443,6 +470,17 @@ if has_suite db; then
     HAS_DB=1
   else
     echo "skipping db suite: no PostgreSQL at $DB_HOSTPORT (BENCH_PG_DSN)" >&2
+  fi
+fi
+
+MYSQL_HOSTPORT="${BENCH_MYSQL_DSN##*@}"
+MYSQL_HOSTPORT="${MYSQL_HOSTPORT%%/*}"
+HAS_MYSQL=0
+if has_suite db; then
+  if wait_for_port "${MYSQL_HOSTPORT%%:*}" "${MYSQL_HOSTPORT##*:}"; then
+    HAS_MYSQL=1
+  else
+    echo "skipping MySQL db scenarios: no server at $MYSQL_HOSTPORT (BENCH_MYSQL_DSN)" >&2
   fi
 fi
 
@@ -662,6 +700,19 @@ EOF
     printf '        - send: m-%s\n          until_contains: m-%s\n' "$i" "$i"
   done
 } >"$WORKDIR/ws.yaml"
+
+cat >"$WORKDIR/ws-handshake.yaml" <<EOF
+steps:
+  - name: WebSocket handshake
+    use: std/ws-connect@v1
+    with:
+      url: "ws://127.0.0.1:${PORT}/ws"
+    outputs: conn
+  - name: close WebSocket
+    use: std/ws-close@v1
+    with:
+      id: "\${{ conn.id }}"
+EOF
 
 cat >"$WORKDIR/ws.js" <<'EOF'
 import ws from 'k6/ws';
@@ -990,9 +1041,8 @@ lib_cfg() { # $1 vus, $2 duration, $3 libraries fragment
   echo "$path"
 }
 
-# grpc suite: one-shot unary call per iteration (connect → reflect → call →
-# close) against the example echo server. Reflection is cached per URL, so
-# the per-iteration cost is connect + call.
+# grpc suite: cold one-shot calls, repeated unary calls on one channel, and
+# a bidirectional stream. Reflection is cached per URL for the whole run.
 if [[ "$HAS_GRPC" == 1 ]]; then
   cat >"$WORKDIR/yaml-grpc.yaml" <<EOF
 steps:
@@ -1004,6 +1054,124 @@ steps:
       method: perfscale.test.v1.Echo/Unary
       payload:
         message: "bench-\${seq}"
+EOF
+  {
+    cat <<EOF
+steps:
+  - name: open channel
+    use: std/grpc-connect@v1
+    with:
+      url: "grpc://${GRPC_ADDR}"
+      reflection: true
+    outputs: conn
+EOF
+    for _ in $(seq 1 "$GRPC_WARM_CALLS"); do
+      cat <<'EOF'
+  - name: unary on open channel
+    use: std/grpc-call@v1
+    with:
+      id: "${{ conn.id }}"
+      method: perfscale.test.v1.Echo/Unary
+      payload:
+        message: "bench-${seq}"
+EOF
+    done
+  } >"$WORKDIR/yaml-grpc-warm.yaml"
+  cat >"$WORKDIR/yaml-grpc-bidi.yaml" <<EOF
+steps:
+  - name: open channel
+    use: std/grpc-connect@v1
+    with:
+      url: "grpc://${GRPC_ADDR}"
+      reflection: true
+    outputs: conn
+  - name: open bidi
+    use: std/grpc-stream-open@v1
+    with:
+      id: "\${{ conn.id }}"
+      method: perfscale.test.v1.Echo/Bidi
+    outputs: stream
+  - name: send messages
+    use: std/grpc-stream-send@v1
+    with:
+      id: "\${{ stream.id }}"
+      payload:
+        message: "bench-\${seq}"
+      repeat: ${GRPC_STREAM_MESSAGES}
+  - name: receive messages
+    use: std/grpc-stream-recv@v1
+    with:
+      id: "\${{ stream.id }}"
+      count: ${GRPC_STREAM_MESSAGES}
+      timeout: 5000
+  - name: close stream
+    use: std/grpc-stream-close@v1
+    with:
+      id: "\${{ stream.id }}"
+EOF
+fi
+
+if [[ "$HAS_RAW" == 1 ]]; then
+  raw_payload="$(head -c "$RAW_PAYLOAD_BYTES" /dev/zero | tr '\0' 'x')"
+  cat >"$WORKDIR/yaml-tcp.yaml" <<EOF
+steps:
+  - name: TCP connect and echo
+    use: std/tcp@v1
+    with:
+      address: "${RAW_ADDR}"
+      send: "${raw_payload}"
+      expect: "${raw_payload}"
+      timeout: 5000
+EOF
+  cat >"$WORKDIR/yaml-udp.yaml" <<EOF
+steps:
+  - name: UDP datagram echo
+    use: std/udp@v1
+    with:
+      address: "${RAW_ADDR}"
+      send: "${raw_payload}"
+      expect: "${raw_payload}"
+      timeout: 5000
+EOF
+fi
+
+if has_suite tpc; then
+  cat >"$WORKDIR/tpc-config.yaml" <<EOF
+vus: ${VUS}
+duration: ${TPC_DURATION}
+seed: 42
+before:
+  - name: open setup db
+    use: std/db-connect@v1
+    with:
+      driver: sqlite
+      dsn: "sqlite://${WORKDIR}/tpcab.db?mode=rwc"
+    outputs: setup_db
+  - name: initialize TPC-A/B
+    use: std/db-tpcab-init@v1
+    with:
+      id: "\${{ setup_db.id }}"
+      branches: 1
+      accounts_per_branch: 1000
+      tellers_per_branch: 10
+      drop_existing: true
+EOF
+  cat >"$WORKDIR/tpc.yaml" <<EOF
+steps:
+  - name: open TPC-A/B db
+    use: std/db-connect@v1
+    with:
+      driver: sqlite
+      dsn: "sqlite://${WORKDIR}/tpcab.db?mode=rwc"
+      scope: vu
+    outputs: db
+  - name: bank debit transaction
+    use: std/db-tpcab@v1
+    with:
+      id: "\${{ db.id }}"
+      branches: 1
+      accounts_per_branch: 1000
+      tellers_per_branch: 10
 EOF
 fi
 
@@ -1074,9 +1242,8 @@ fi
 #                     materialization cost.
 #   db-warm-tx      – warm path with DB_TX_CYCLES × (tx-begin, query, commit)
 #                     on the same VU-scoped connection.
-#                 No sqlite rows: every row drives the same real PostgreSQL
-#                 as the competitors — the suite is a comparison, and the
-#                 comparison must share the dependency.
+#                 PostgreSQL competitor rows share one real server. MySQL
+#                 and SQLite rows below are explicitly labeled baselines.
 if [[ "$HAS_DB" == 1 ]]; then
   cat >"$WORKDIR/yaml-db.yaml" <<EOF
 steps:
@@ -1189,6 +1356,91 @@ EOF
 EOF
     done
   } >"$WORKDIR/yaml-db-warm-tx.yaml"
+fi
+
+if [[ "$HAS_MYSQL" == 1 ]]; then
+  cat >"$WORKDIR/yaml-db-mysql-cold.yaml" <<EOF
+steps:
+  - name: connect MySQL
+    use: std/db-connect@v1
+    with:
+      driver: mysql
+      dsn: "$BENCH_MYSQL_DSN"
+      tls: false
+    outputs: conn
+  - name: MySQL query
+    use: std/db-query@v1
+    with:
+      id: "\${{ conn.id }}"
+      query: "SELECT 1"
+EOF
+  {
+    cat <<EOF
+steps:
+  - name: connect MySQL (vu-scoped, prepared)
+    use: std/db-connect@v1
+    with:
+      driver: mysql
+      dsn: "$BENCH_MYSQL_DSN"
+      tls: false
+      scope: vu
+      prepared: true
+    outputs: conn
+EOF
+    for _ in $(seq 1 "$DB_WARM_QUERIES"); do
+      cat <<'EOF'
+  - name: MySQL warm query
+    use: std/db-query@v1
+    with:
+      id: "${{ conn.id }}"
+      query: "SELECT 1"
+EOF
+    done
+  } >"$WORKDIR/yaml-db-mysql-warm.yaml"
+fi
+
+# SQLite isolates driver and row-conversion costs without a server. It is
+# intentionally a separate baseline, not a substitute for PostgreSQL rows.
+if has_suite db; then
+  cat >"$WORKDIR/yaml-db-sqlite-cold.yaml" <<'EOF'
+steps:
+  - name: connect SQLite
+    use: std/db-connect@v1
+    with:
+      driver: sqlite
+      dsn: "sqlite::memory:"
+    outputs: conn
+  - name: SQLite query
+    use: std/db-query@v1
+    with:
+      id: "${{ conn.id }}"
+      query: "SELECT 1"
+EOF
+  for prepared in false true; do
+    suffix=""; [[ "$prepared" == true ]] && suffix="-prepared"
+    {
+      cat <<EOF
+steps:
+  - name: connect SQLite (vu-scoped)
+    use: std/db-connect@v1
+    with:
+      driver: sqlite
+      dsn: "sqlite::memory:"
+      scope: vu
+      prepared: ${prepared}
+    outputs: conn
+EOF
+      for _ in $(seq 1 "$DB_WARM_QUERIES"); do
+        cat <<'EOF'
+  - name: SQLite warm query
+    use: std/db-query@v1
+    with:
+      id: "${{ conn.id }}"
+      query: "SELECT 1"
+EOF
+      done
+    } >"$WORKDIR/yaml-db-sqlite-warm${suffix}.yaml"
+  done
 fi
 
 # locust db scenario: one psycopg2 connection per simulated user (on_start),
@@ -1610,8 +1862,8 @@ tw_settle() { # $1 port, $2 target name (for the log lines)
 # servers this run uses.
 settle_ports() {
   local port
-  for port in "$PORT" "$TLS_PORT" "${GRPC_ADDR##*:}" "${GQL_ADDR##*:}" \
-    "${DB_HOSTPORT##*:}" "${NATS_HOSTPORT##*:}"; do
+  for port in "$PORT" "$TLS_PORT" "${GRPC_ADDR##*:}" "${RAW_ADDR##*:}" "${GQL_ADDR##*:}" \
+    "${DB_HOSTPORT##*:}" "${MYSQL_HOSTPORT##*:}" "${NATS_HOSTPORT##*:}"; do
     [[ -n "$port" ]] && tw_settle "$port" "target"
   done
   return 0
@@ -2272,6 +2524,15 @@ if has_suite ws && [[ "$HAS_WS" == 1 ]]; then
     json_row ws.json "${ws_names[$i]}"
     echo "| ${ws_names[$i]} | $requests | $rps | $avg_ms | $p50_ms | $p95_ms | $p99_ms |" >>"$OUTPUT"
   done
+  echo "  perfscale (handshake)" >&2
+  measure "ws-handshake" "$(cmd_yaml "$VUS" "$WS_DURATION" "$WORKDIR/ws-handshake.yaml")"
+  json_row ws.json "perfscale (handshake)"
+  section "WebSocket handshake (${VUS} VUs, ${WS_DURATION})"
+  {
+    echo "| Scenario | Connections | Connections/s | p50 ms | p95 ms | p99 ms | Err | CPU per connection | Peak RSS |"
+    echo "|---|---:|---:|---:|---:|---:|---:|---:|---:|"
+    echo "| perfscale (handshake+close) | $requests | $rps | $p50_ms | $p95_ms | $p99_ms | $err_pct% | $(cpu_per_req "$requests") µs | $T_RSS |"
+  } >>"$OUTPUT"
   {
     echo
     echo "_Each connection performs ${WS_ROUNDS} echo round-trips (send, wait for"
@@ -2587,7 +2848,7 @@ fi
 
 if has_suite grpc && [[ "$HAS_GRPC" == 1 ]]; then
   echo "suite: grpc" >&2
-  section "gRPC unary echo (${VUS} VUs, ${GRPC_DURATION})"
+  section "gRPC echo (${VUS} VUs, ${GRPC_DURATION})"
   {
     echo "| Scenario | Messages | Msgs/s | p95 ms | Err | CPU per msg | Peak RSS |"
     echo "|---|---:|---:|---:|---:|---:|---|"
@@ -2595,7 +2856,15 @@ if has_suite grpc && [[ "$HAS_GRPC" == 1 ]]; then
   echo "  perfscale (yaml)" >&2
   measure "grpc-unary" "$(cmd_yaml "$VUS" "$GRPC_DURATION" "$WORKDIR/yaml-grpc.yaml")" grpc-text
   json_row grpc.json "perfscale (yaml)"
-  echo "| perfscale (yaml) | $requests | $rps | $p95_ms | $err_pct% | $(cpu_per_req "$requests") µs | $T_RSS |" >>"$OUTPUT"
+  echo "| perfscale (cold unary) | $requests | $rps | $p95_ms | $err_pct% | $(cpu_per_req "$requests") µs | $T_RSS |" >>"$OUTPUT"
+  echo "  perfscale (channel unary)" >&2
+  measure "grpc-channel-unary" "$(cmd_yaml "$VUS" "$GRPC_DURATION" "$WORKDIR/yaml-grpc-warm.yaml")" grpc-text
+  json_row grpc.json "perfscale (channel unary)"
+  echo "| perfscale (channel unary x${GRPC_WARM_CALLS}) | $requests | $rps | $p95_ms | $err_pct% | $(cpu_per_req "$requests") µs | $T_RSS |" >>"$OUTPUT"
+  echo "  perfscale (bidi)" >&2
+  measure "grpc-bidi" "$(cmd_yaml "$VUS" "$GRPC_DURATION" "$WORKDIR/yaml-grpc-bidi.yaml")" grpc-stream-text
+  json_row grpc.json "perfscale (bidi)"
+  echo "| perfscale (bidi x${GRPC_STREAM_MESSAGES}) | $requests | $rps | $p95_ms | $err_pct% | $(cpu_per_req "$requests") µs | $T_RSS |" >>"$OUTPUT"
   if [[ "$SYT_ON" == 1 ]]; then
     tw_settle "${GRPC_ADDR##*:}" grpc
     echo "  $SYT_LABEL" >&2
@@ -2605,11 +2874,13 @@ if has_suite grpc && [[ "$HAS_GRPC" == 1 ]]; then
   fi
   {
     echo
-    echo "_One-shot \`std/grpc@v1\` unary call per iteration (connect → call →"
-    echo "close) against the repo's \`grpc_echo_server\` example (plaintext,"
-    echo "server reflection — fetched once per run, cached per URL). Compare"
-    echo "against the throughput table for the HTTP/2 + protobuf tax over plain"
-    echo "HTTP. No k6 row: k6's gRPC module would measure k6, not this engine._"
+    echo "_Cold unary uses one-shot \`std/grpc@v1\` (connect → call → close)."
+    echo "Channel unary opens one channel per iteration and makes"
+    echo "${GRPC_WARM_CALLS} calls over it; bidi sends and receives"
+    echo "${GRPC_STREAM_MESSAGES} messages on one stream. All rows use the"
+    echo "repo's \`grpc_echo_server\` (plaintext, reflection cached per run)."
+    echo "Stream latency is send→receive RTT; unary latency is request duration."
+    echo "No k6 row: k6's gRPC module would measure k6, not this engine._"
     if [[ "$SYT_ON" == 1 ]]; then
       echo
       echo "_SyTester's gRPC row (gen-grpc-unary plan, echo.proto uploaded as a"
@@ -2618,6 +2889,51 @@ if has_suite grpc && [[ "$HAS_GRPC" == 1 ]]; then
       echo
       echo "$SYT_NOTE"
     fi
+  } >>"$OUTPUT"
+fi
+
+# --- raw TCP/UDP --------------------------------------------------------------
+
+if has_suite raw && [[ "$HAS_RAW" == 1 ]]; then
+  echo "suite: raw" >&2
+  section "Raw TCP/UDP echo (${VUS} VUs, ${RAW_DURATION}, ${RAW_PAYLOAD_BYTES}-byte payload)"
+  {
+    echo "| Protocol | Requests | Requests/s | p50 ms | p95 ms | p99 ms | Err | CPU per request | Peak RSS |"
+    echo "|---|---:|---:|---:|---:|---:|---:|---:|---:|"
+  } >>"$OUTPUT"
+  for proto in tcp udp; do
+    echo "  $proto" >&2
+    measure "raw-$proto" "$(cmd_yaml "$VUS" "$RAW_DURATION" "$WORKDIR/yaml-$proto.yaml")"
+    json_row raw.json "$proto"
+    echo "| $proto | $requests | $rps | $p50_ms | $p95_ms | $p99_ms | $err_pct% | $(cpu_per_req "$requests") µs | $T_RSS |" >>"$OUTPUT"
+  done
+  {
+    echo
+    echo "_Every TCP iteration opens a connection, sends one payload and validates"
+    echo "its echo. Every UDP iteration binds a socket, sends one datagram and"
+    echo "validates its echo. These rows intentionally price the current cold"
+    echo "transport actions; no persistent raw connection API is implied._"
+  } >>"$OUTPUT"
+fi
+
+# --- TPC-A/B ------------------------------------------------------------------
+
+if has_suite tpc; then
+  echo "suite: tpc" >&2
+  section "TPC-A/B bank debit on SQLite (${VUS} VUs, ${TPC_DURATION})"
+  {
+    echo "| Scenario | Transactions | TPS | p50 ms | p95 ms | p99 ms | Err | CPU per tx | Peak RSS |"
+    echo "|---|---:|---:|---:|---:|---:|---:|---:|---:|"
+  } >>"$OUTPUT"
+  measure "tpcab-sqlite" "$BIN run -f $WORKDIR/tpc.yaml -c $WORKDIR/tpc-config.yaml --quiet" tpc-text
+  json_row tpc.json "perfscale (SQLite)"
+  echo "| perfscale (SQLite) | $requests | $rps | $p50_ms | $p95_ms | $p99_ms | $err_pct% | $(cpu_per_req "$requests") µs | $T_RSS |" >>"$OUTPUT"
+  {
+    echo
+    echo "_The \`before\` block creates 1 branch, 10 tellers and 1000 accounts."
+    echo "Every measured iteration performs one atomic bank-debit transaction"
+    echo "over a VU-scoped connection to the shared database. TPS counts only"
+    echo "committed transactions, not individual SQL statements._"
   } >>"$OUTPUT"
 fi
 
@@ -2868,6 +3184,23 @@ if has_suite db; then
     fi
   fi
 
+  if [[ "$HAS_MYSQL" == 1 ]]; then
+    db_row "perfscale (MySQL cold)" \
+      "$(cmd_yaml "$VUS" "$DB_DURATION" "$WORKDIR/yaml-db-mysql-cold.yaml" --quiet)" db-text
+    db_row "perfscale (MySQL warm vu+prepared, x$DB_WARM_QUERIES)" \
+      "$(cmd_yaml "$VUS" "$DB_DURATION" "$WORKDIR/yaml-db-mysql-warm.yaml" --quiet)" \
+      db-text "$DB_WARM_QUERIES"
+  fi
+
+  db_row "perfscale (SQLite cold)" \
+    "$(cmd_yaml "$VUS" "$DB_DURATION" "$WORKDIR/yaml-db-sqlite-cold.yaml" --quiet)" db-text
+  db_row "perfscale (SQLite warm vu, x$DB_WARM_QUERIES)" \
+    "$(cmd_yaml "$VUS" "$DB_DURATION" "$WORKDIR/yaml-db-sqlite-warm.yaml" --quiet)" \
+    db-text "$DB_WARM_QUERIES"
+  db_row "perfscale (SQLite warm vu+prepared, x$DB_WARM_QUERIES)" \
+    "$(cmd_yaml "$VUS" "$DB_DURATION" "$WORKDIR/yaml-db-sqlite-warm-prepared.yaml" --quiet)" \
+    db-text "$DB_WARM_QUERIES"
+
   if [[ "$SYT_ON" == 1 ]]; then
     # SyTester's PgJDBC transport, SELECT 1 per PUT step in a STEPS
     # TPS_LOADER (its step-jdbc example shape).
@@ -2877,10 +3210,10 @@ if has_suite db; then
 
   {
     echo
-    echo "_Target: PostgreSQL at \`BENCH_PG_DSN\` (CI service container) — every"
-    echo "row drives the same real server as the competitors; there are no"
-    echo "in-process engine-only baselines, so the comparison shares the"
-    echo "dependency. The"
+    echo "_PostgreSQL rows use \`BENCH_PG_DSN\`; competitor rows share that"
+    echo "server. MySQL rows use \`BENCH_MYSQL_DSN\`. SQLite rows are separate"
+    echo "in-process baselines for driver and row-conversion costs, not"
+    echo "substitutes for the server-backed comparisons. The"
     echo "\`perfscale (...)\` rows all use \`std/db-*@v1\`: **cold** = connect +"
     echo "\`SELECT 1\` per iteration (the connection drops at iteration end —"
     echo "the serverless/short-lived shape); **cold, params** = the same with a"
