@@ -8,6 +8,8 @@
 //! | `std/db-tx-commit@v1`   | Commit the open transaction                        |
 //! | `std/db-tx-rollback@v1` | Roll back the open transaction                     |
 //! | `std/db-close@v1`       | Close a parked connection and release its id       |
+//! | `std/db-tpcab-init@v1`  | Create and populate the TPC-A/B schema             |
+//! | `std/db-tpcab@v1`       | Run one atomic TPC-A/B transaction                 |
 //!
 //! # Modes: persistent vs per-query
 //!
@@ -163,6 +165,8 @@ use super::actions::{err, error_chain, ActionOutput, LogTag};
 use super::context::Context;
 use super::resources::{DbConn, DbDriver, DbHeld, DbPool, DbProfile, DbState, DbTx};
 use super::ws::{bool_param, u64_param};
+
+pub(crate) mod tpc;
 
 /// Default step timeout for every DB action (`timeout_ms`).
 const DEFAULT_TIMEOUT_MS: u64 = 30_000;
@@ -591,6 +595,8 @@ where
     for<'q> <DB as sqlx::Database>::Arguments<'q>: sqlx::IntoArguments<'q, DB>,
 {
     let mut q = sqlx::query::<DB>(sql).persistent(persistent);
+    // lgtm[rust/cleartext-storage-of-sensitive-data] — query parameters are
+    // deliberate load-test inputs, not credentials persisted by the engine.
     for (i, p) in params.iter().enumerate() {
         q = match p {
             // A typed NULL (text on PostgreSQL — see the module doc).

@@ -225,6 +225,11 @@ GraphQL — [graphql.md](graphql.md):
   шагом `std/db-*@v1`. Успешные шаги эмитируют `db_errors: 0`, поэтому
   счётчик существует (равный 0) даже на полностью здоровых прогонах —
   проверки вида `db_errors: ["count==0"]` работают в обоих случаях.
+- `db_tpcab_transactions` — счётчик подтверждённых транзакций
+  `std/db-tpcab@v1`; его частота — TPS.
+- `db_tpcab_duration` / `db_tpcab_init_duration` — HDR-гистограммы (мс)
+  полной банковской транзакции и однократной инициализации данных.
+- `db_tpcab_errors` — счётчик неудачных транзакций TPC-A/B.
 - `db_errors_connection` / `_constraint` / `_deadlock` / `_timeout` /
   `_other` — счётчики; то же, разбитое по классам (SQLSTATE / errno / код
   результата SQLite), эмитируются при ошибке.

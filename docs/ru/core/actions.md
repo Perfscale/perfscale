@@ -10,7 +10,7 @@
 `ws-close`, `grpc`, `grpc-connect`, `grpc-call`, `grpc-stream-open`,
 `grpc-stream-send`, `grpc-stream-recv`, `grpc-stream-close`, `db-connect`,
 `db-query`, `db-tx-begin`, `db-tx-commit`, `db-tx-rollback`, `db-close`,
-`check`, `random`, `sleep`,
+`db-tpcab-init`, `db-tpcab`, `check`, `random`, `sleep`,
 `log`, `file-read`, `read-json`, `pick`, `file-write`, `child_process`, `kill_process`,
 `set_shared_variable`, `get_shared_variable`) разрешаются в те же
 реализации.
@@ -1184,6 +1184,59 @@ steps:
 откатывается при закрытии. Соединения, оставленные открытыми, неявно
 закрываются в конце итерации — а при `scope: vu` при завершении VU.
 
+### `std/db-tpcab-init@v1` и `std/db-tpcab@v1`
+
+Нагрузочный профиль **TPC-B** и транзакционное ядро **TPC-A** для базы данных
+(эмуляция терминалов/сети и аудированная отчётность TPC не входят в объём).
+`db-tpcab-init` создаёт таблицы `tpc_branch`, `tpc_teller`, `tpc_account` и
+`tpc_history` и загружает детерминированные начальные данные. Запускайте его один
+раз в `before:`, а не в каждой итерации VU. `db-tpcab` атомарно обновляет три
+баланса, добавляет запись в history и возвращает баланс счёта.
+
+| Параметр | Тип | По умолчанию | Описание |
+|---|---|---|---|
+| `id` | string | **обязателен** | ID persistent-соединения; per-query и уже открытая транзакция отклоняются |
+| `branches` | integer | `1` | Фактор масштаба и число домашних отделений |
+| `accounts_per_branch` | integer | `100000` | Счетов на отделение; одинаковое значение при инициализации и запуске |
+| `tellers_per_branch` | integer | `10` | Кассиров на отделение; одинаковое значение при инициализации и запуске |
+| `drop_existing` | bool | `false` | Только init: удалить существующие TPC-таблицы перед созданием; необратимая операция |
+| `timeout_ms` | integer | `300000` init / `30000` транзакция | Таймаут всей операции |
+
+Каждый VU выбирает домашнее отделение в 85% транзакций, в остальных — случайное.
+`seed:` делает выбор идентификаторов воспроизводимым. ID непрерывны и содержат
+смещение отделения-владельца.
+
+```yaml
+before:
+  - use: std/db-connect@v1
+    with: { driver: sqlite, dsn: "sqlite://tpcab.db?mode=rwc" }
+    outputs: setup_db
+  - use: std/db-tpcab-init@v1
+    with:
+      id: "${{ setup_db.id }}"
+      branches: 1
+      accounts_per_branch: 1000
+      tellers_per_branch: 10
+      drop_existing: true
+
+steps:
+  - use: std/db-connect@v1
+    with: { driver: sqlite, dsn: "sqlite://tpcab.db?mode=rwc", scope: vu }
+    outputs: db
+  - use: std/db-tpcab@v1
+    with:
+      id: "${{ db.id }}"
+      branches: 1
+      accounts_per_branch: 1000
+      tellers_per_branch: 10
+```
+
+Успешная транзакция передаёт `db_tpcab_transactions: 1`, `db_tpcab_duration`,
+а также обычные `db_query_duration`, `db_rows` и `db_errors`. Частота счётчика
+транзакций — это TPS. Ошибки добавляют `db_tpcab_errors` и классифицированные
+`db_errors_*`. У инициализации отдельная гистограмма `db_tpcab_init_duration`.
+См. `examples/db-tpcab-sqlite.test.yaml` и `examples/db-tpcab-sqlite.config.yaml`.
+
 ### Режимы подключения к БД
 
 **persistent** (по умолчанию): `db-connect` открывает пул (`pool_size`, по
@@ -1232,6 +1285,9 @@ serverless-драйверов и бенчмарков времени подкл�
 | `db_rows` | счётчик | `std/db-query@v1` | Возвращённые строки, либо затронутые строки, когда оператор ничего не вернул |
 | `db_errors` | счётчик | все шаги БД (ошибка) | Неудачные шаги БД, всего |
 | `db_errors_{connection,constraint,deadlock,timeout,other}` | счётчик | все шаги БД (ошибка) | То же, разбитое по классам (SQLSTATE / errno / код результата SQLite; также в `error_kind` результата шага) |
+| `db_tpcab_transactions` | счётчик | `std/db-tpcab@v1` | Подтверждённые банковские транзакции; частота счётчика — TPS |
+| `db_tpcab_duration` / `db_tpcab_init_duration` | гистограмма | шаги TPC-A/B | Длительность всей транзакции / однократной инициализации |
+| `db_tpcab_errors` | счётчик | `std/db-tpcab@v1` | Неудачные банковские транзакции |
 
 Метки метрик несут только имя шага — никогда сырой SQL.
 
