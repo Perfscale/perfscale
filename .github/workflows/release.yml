@@ -209,7 +209,7 @@ jobs:
       packages: write
     uses: ./.github/workflows/publish-wasm-packages.yml
     with:
-      tag: ${{ github.ref_name }}
+      tag: ${{ inputs.tag || github.ref_name }}
 
   # ── Publish to npm (@perfscale/exe + platform packages) ─────────────────────
   npm:
@@ -304,7 +304,7 @@ jobs:
               echo "skip $name@$version — already published"
               continue
             fi
-            npm publish "$dir" --access public --provenance
+            npm publish "./$dir" --access public --provenance
           done
 
   # ── Publish Docker images to ghcr.io ─────────────────────────────────────
