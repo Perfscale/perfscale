@@ -18,10 +18,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             };
             if read < 3 || &preface[..3] != b"PRI" {
                 let mut request = vec![0; 16 * 1024];
-                loop {
-                    let Ok(read) = socket.read(&mut request).await else {
-                        break;
-                    };
+                while let Ok(read) = socket.read(&mut request).await {
                     if read == 0 {
                         break;
                     }
