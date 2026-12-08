@@ -292,12 +292,12 @@ pub(crate) async fn tpcab_init_action(
         Ok(pair) => pair,
         Err(msg) => return err(step_name, &msg),
     };
-    if conn.per_query || conn.tx.is_some() {
-        let why = if conn.per_query {
-            "TPC-A/B initialization requires a persistent connection"
-        } else {
-            "TPC-A/B initialization cannot run inside an open transaction"
-        };
+    let rejection = match (conn.per_query, conn.tx.is_some()) {
+        (true, _) => Some("TPC-A/B initialization requires a persistent connection"),
+        (false, true) => Some("TPC-A/B initialization cannot run inside an open transaction"),
+        (false, false) => None,
+    };
+    if let Some(why) = rejection {
         ctx.resources.put_back_db(id, conn);
         return err(step_name, why);
     }

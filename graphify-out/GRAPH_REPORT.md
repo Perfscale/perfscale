@@ -1,7 +1,7 @@
 # Graph Report - perfscale-stability  (2026-12-08)
 
 ## Corpus Check
-- 274 files · ~620,283 words
+- 274 files · ~620,251 words
 - Verdict: corpus is large enough that graph structure adds value.
 
 ## Summary
@@ -10,7 +10,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `31e7b25e`
+- Built from commit: `32e3a997`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -592,8 +592,8 @@ Cohesion: 0.09
 Nodes (47): BTreeMap, GpuSummary, Option, String, ThresholdsSummary, GpuSummary, LibraryAliasSummary, LlmSummary (+39 more)
 
 ### Community 43 - "Runner Process Handling"
-Cohesion: 0.04
-Nodes (56): type, default, description, format, minimum, type, description, ReporterWith (+48 more)
+Cohesion: 0.05
+Nodes (42): type, default, description, format, minimum, type, description, description (+34 more)
 
 ### Community 44 - "DB Actions"
 Cohesion: 0.12
@@ -620,8 +620,8 @@ Cohesion: 0.07
 Nodes (45): BTreeMap, BTreeMap, Default, Duration, GpuSample, Histogram, HttpSample, LibraryRef (+37 more)
 
 ### Community 50 - "RFC Design Sections"
-Cohesion: 0.08
-Nodes (30): items, properties, description, type, default, description, format, minimum (+22 more)
+Cohesion: 0.06
+Nodes (47): default, description, items, type, default, description, type, default (+39 more)
 
 ### Community 51 - "Setup-Teardown Docs"
 Cohesion: 0.05
@@ -712,8 +712,8 @@ Cohesion: 0.13
 Nodes (40): Arc, Grpc, Resources, ServerCertVerifier, start_echo_server(), bidi_send_recv_until_close(), client_streaming_send_close_gets_response(), close_honors_expect_status() (+32 more)
 
 ### Community 73 - "Schedule Interpolation"
-Cohesion: 0.07
-Nodes (28): description, type, description, type, description, type, description, type (+20 more)
+Cohesion: 0.06
+Nodes (38): description, type, description, description, description, type, description, type (+30 more)
 
 ### Community 74 - "YAML Config Reference"
 Cohesion: 0.14
@@ -732,8 +732,8 @@ Cohesion: 0.14
 Nodes (26): Default, Option, Path, PathBuf, Result, Self, String, Vec (+18 more)
 
 ### Community 78 - "Bench Metrics Tooling"
-Cohesion: 0.09
-Nodes (22): gen_schema example main, additionalProperties, anyOf, description, definitions, Capability, EngineMetricsConfig, ImportSpec (+14 more)
+Cohesion: 0.07
+Nodes (26): gen_schema example main, additionalProperties, anyOf, description, definitions, Capability, ImportSpec, InputDecl (+18 more)
 
 ### Community 79 - "Engine Micro-Benchmarks"
 Cohesion: 0.13
@@ -765,7 +765,7 @@ Nodes (30): effective_kind(), graphql_remote_pass(), has_import_key(), kind_labe
 
 ### Community 86 - "Metrics Documentation"
 Cohesion: 0.06
-Nodes (35): description, items, type, description, type, LibraryRef, description, items (+27 more)
+Nodes (36): description, items, type, description, type, description, items, type (+28 more)
 
 ### Community 87 - "run.sh"
 Cohesion: 0.08
@@ -805,7 +805,7 @@ Nodes (27): DbState, Result, Self, String, DbState, MySqlConnectOptions, PgConne
 
 ### Community 96 - "Locust Example Script"
 Cohesion: 0.07
-Nodes (28): items, description, items, type, WebRtcConfig, description, items, type (+20 more)
+Nodes (28): default, description, items, type, WebRtcConfig, description, items, type (+20 more)
 
 ### Community 97 - "Import Inheritance Examples"
 Cohesion: 0.27
@@ -860,8 +860,8 @@ Cohesion: 0.07
 Nodes (25): Alternatives considered, Bake-time feature flags (implemented 2026-10-13), BFF validation and billing, Capability advertisement (implemented 2026-10-13), Catalog of existing families, Dependency wiring, Drawbacks, Guide-level explanation (+17 more)
 
 ### Community 110 - "UDP Action"
-Cohesion: 0.06
-Nodes (49): default, description, type, default, description, type, default, description (+41 more)
+Cohesion: 0.11
+Nodes (18): description, type, GpuConfig, description, items, type, additionalProperties, description (+10 more)
 
 ### Community 111 - "Bounded Log Channels"
 Cohesion: 0.08
@@ -1024,8 +1024,8 @@ Cohesion: 0.19
 Nodes (18): Context, Result, String, and_binds_tighter_than_or(), bare_values(), compare(), evaluate(), evaluate_clause() (+10 more)
 
 ### Community 151 - "Community 151"
-Cohesion: 0.09
-Nodes (23): ReporterConfig, default, description, type, description, format, minimum, type (+15 more)
+Cohesion: 0.07
+Nodes (31): default, description, type, default, description, format, minimum, type (+23 more)
 
 ### Community 152 - "Community 152"
 Cohesion: 0.15
@@ -1080,8 +1080,8 @@ Cohesion: 0.11
 Nodes (17): Alternatives considered, Benefits, Detailed design, Drawbacks, Goals, Layer 1 — the contract: test definition schema as the API, Layer 2 — Rust: stabilize a `perfscale` facade crate, Layer 3 — language SDKs: builders + drivers, not engines (+9 more)
 
 ### Community 165 - "Community 165"
-Cohesion: 0.09
-Nodes (22): description, InputSpec, additionalProperties, description, properties, required, type, description (+14 more)
+Cohesion: 0.11
+Nodes (18): description, InputSpec, additionalProperties, description, properties, required, type, description (+10 more)
 
 ### Community 166 - "Community 166"
 Cohesion: 0.11
@@ -1437,7 +1437,7 @@ Nodes (25): boundary suite — VU level where cumulative error rate first reache
 
 ### Community 255 - "Community 255"
 Cohesion: 0.16
-Nodes (22): CallCtx, Option, Result, String, Value, arg_to_json(), args_mapping_contract(), civil_from_millis() (+14 more)
+Nodes (23): CallCtx, Option, Result, String, Value, Vec, arg_to_json(), args_mapping_contract() (+15 more)
 
 ### Community 256 - "Community 256"
 Cohesion: 0.40
@@ -1516,8 +1516,8 @@ Cohesion: 0.24
 Nodes (6): AttachedLibrary, Arc, LibraryMetrics, PathBuf, Self, Gen
 
 ### Community 276 - "Community 276"
-Cohesion: 0.27
-Nodes (6): description, type, description, type, http_debug, if
+Cohesion: 0.17
+Nodes (9): description, type, description, type, http_debug, if, when, description (+1 more)
 
 ### Community 277 - "Community 277"
 Cohesion: 0.60
@@ -1573,7 +1573,7 @@ Nodes (3): waitUntil — гейт готовности, `std/child_process@v1`, 
 
 ### Community 294 - "Community 294"
 Cohesion: 0.20
-Nodes (15): Box, Debug, Formatter, FunctionInfo, Into, LibraryInstance, LibraryRules, SharedInstance (+7 more)
+Nodes (14): Box, Debug, Formatter, FunctionInfo, Into, LibraryInstance, LibraryRules, SharedInstance (+6 more)
 
 ### Community 298 - "Community 298"
 Cohesion: 0.67
@@ -1592,8 +1592,8 @@ Cohesion: 0.07
 Nodes (30): additionalProperties, description, required, type, ArrivalConfig, RateStage, ReportConfig, VuStage (+22 more)
 
 ### Community 327 - "Community 327"
-Cohesion: 0.67
-Nodes (3): when, description, type
+Cohesion: 0.22
+Nodes (9): EngineMetricsConfig, default, description, type, additionalProperties, description, properties, type (+1 more)
 
 ### Community 329 - "Community 329"
 Cohesion: 0.24

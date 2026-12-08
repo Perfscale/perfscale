@@ -452,53 +452,60 @@ impl RunConfig {
 /// without a number counts as zero (the historical `parse_duration_secs`
 /// behaviour).
 fn scan_duration_ms(s: &str, strict: bool) -> Option<u64> {
-    let chars: Vec<char> = s.trim().chars().collect();
-    let mut i = 0;
+    let mut chars = s.trim().chars().peekable();
     let mut total = 0.0f64;
     let mut any_number = false;
-    while i < chars.len() {
-        let start = i;
+    while chars.peek().is_some() {
+        let mut number = String::new();
         let mut dot = false;
-        while i < chars.len() && (chars[i].is_ascii_digit() || (chars[i] == '.' && !dot)) {
-            if chars[i] == '.' {
-                dot = true;
-            }
-            i += 1;
+        while chars
+            .peek()
+            .is_some_and(|c| c.is_ascii_digit() || (*c == '.' && !dot))
+        {
+            let c = chars.next().unwrap();
+            dot |= c == '.';
+            number.push(c);
         }
-        let num: f64 = if start == i {
+        let num: f64 = if number.is_empty() {
             if strict {
                 // A unit (or the end) with no number before it.
                 return None;
             }
             // Lenient: not a number — skip one byte of garbage and move on.
-            i += 1;
+            chars.next();
             continue;
         } else {
             any_number = true;
-            chars[start..i].iter().collect::<String>().parse().ok()?
+            number.parse().ok()?
         };
         // Unit: `ms` (two chars) wins over `m`; no unit = bare seconds.
-        let unit_ms = if i + 1 < chars.len() && chars[i] == 'm' && chars[i + 1] == 's' {
-            i += 2;
-            1.0
-        } else if i < chars.len() && matches!(chars[i], 'h' | 'm' | 's') {
-            let u = match chars[i] {
-                'h' => 3_600_000.0,
-                'm' => 60_000.0,
-                _ => 1_000.0,
-            };
-            i = i.saturating_add(1);
-            u
-        } else if strict {
-            // Bare number = seconds, but only as the final token — a stray
-            // letter after it ("1h30x") is a typo, not a unit.
-            if i != chars.len() {
-                return None;
+        let unit_ms = match chars.peek() {
+            Some('m') => {
+                chars.next();
+                if chars.next_if_eq(&'s').is_some() {
+                    1.0
+                } else {
+                    60_000.0
+                }
             }
-            total += num * 1_000.0;
-            break;
-        } else {
-            1_000.0
+            Some('h') => {
+                chars.next();
+                3_600_000.0
+            }
+            Some('s') => {
+                chars.next();
+                1_000.0
+            }
+            _ if strict => {
+                // Bare number = seconds, but only as the final token — a stray
+                // letter after it ("1h30x") is a typo, not a unit.
+                if chars.peek().is_some() {
+                    return None;
+                }
+                total += num * 1_000.0;
+                break;
+            }
+            _ => 1_000.0,
         };
         total += num * unit_ms;
     }

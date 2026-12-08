@@ -10768,7 +10768,7 @@
       "source_file": "crates/perfscale-core/src/generate.rs",
       "source_location": "L72",
       "id": "crates_perfscale_core_src_generate_rs_vec",
-      "community": 294,
+      "community": 255,
       "norm_label": "vec"
     },
     {
@@ -38324,7 +38324,7 @@
       "label": "parse_duration_ms()",
       "file_type": "code",
       "source_file": "crates/perfscale-core/src/step/mod.rs",
-      "source_location": "L515",
+      "source_location": "L522",
       "id": "step_mod_parse_duration_ms",
       "community": 33,
       "norm_label": "parse_duration_ms()"
@@ -38333,7 +38333,7 @@
       "label": "parse_duration_secs()",
       "file_type": "code",
       "source_file": "crates/perfscale-core/src/step/mod.rs",
-      "source_location": "L526",
+      "source_location": "L533",
       "id": "step_mod_parse_duration_secs",
       "community": 33,
       "norm_label": "parse_duration_secs()"
@@ -38342,7 +38342,7 @@
       "label": "parse_duration_ms_strict()",
       "file_type": "code",
       "source_file": "crates/perfscale-core/src/step/mod.rs",
-      "source_location": "L534",
+      "source_location": "L541",
       "id": "step_mod_parse_duration_ms_strict",
       "community": 79,
       "norm_label": "parse_duration_ms_strict()"
@@ -38351,7 +38351,7 @@
       "label": "Result",
       "file_type": "code",
       "source_file": "crates/perfscale-core/src/step/mod.rs",
-      "source_location": "L534",
+      "source_location": "L541",
       "id": "crates_perfscale_core_src_step_mod_rs_result",
       "community": 33,
       "norm_label": "result"
@@ -38360,7 +38360,7 @@
       "label": "parse_duration_secs_strict()",
       "file_type": "code",
       "source_file": "crates/perfscale-core/src/step/mod.rs",
-      "source_location": "L552",
+      "source_location": "L559",
       "id": "step_mod_parse_duration_secs_strict",
       "community": 33,
       "norm_label": "parse_duration_secs_strict()"
@@ -38369,7 +38369,7 @@
       "label": "preset_config()",
       "file_type": "code",
       "source_file": "crates/perfscale-core/src/step/mod.rs",
-      "source_location": "L557",
+      "source_location": "L564",
       "id": "step_mod_preset_config",
       "community": 33,
       "norm_label": "preset_config()"
@@ -38378,7 +38378,7 @@
       "label": "parse_duration_variants()",
       "file_type": "code",
       "source_file": "crates/perfscale-core/src/step/mod.rs",
-      "source_location": "L579",
+      "source_location": "L586",
       "id": "step_mod_parse_duration_variants",
       "community": 33,
       "norm_label": "parse_duration_variants()"
@@ -38387,7 +38387,7 @@
       "label": "parse_duration_bare_number_is_seconds()",
       "file_type": "code",
       "source_file": "crates/perfscale-core/src/step/mod.rs",
-      "source_location": "L589",
+      "source_location": "L596",
       "id": "step_mod_parse_duration_bare_number_is_seconds",
       "community": 33,
       "norm_label": "parse_duration_bare_number_is_seconds()"
@@ -38396,7 +38396,7 @@
       "label": "parse_duration_garbage_is_minimum()",
       "file_type": "code",
       "source_file": "crates/perfscale-core/src/step/mod.rs",
-      "source_location": "L594",
+      "source_location": "L601",
       "id": "step_mod_parse_duration_garbage_is_minimum",
       "community": 33,
       "norm_label": "parse_duration_garbage_is_minimum()"
@@ -38405,7 +38405,7 @@
       "label": "parse_duration_ms_subsecond_and_fractional()",
       "file_type": "code",
       "source_file": "crates/perfscale-core/src/step/mod.rs",
-      "source_location": "L600",
+      "source_location": "L607",
       "id": "step_mod_parse_duration_ms_subsecond_and_fractional",
       "community": 33,
       "norm_label": "parse_duration_ms_subsecond_and_fractional()"
@@ -38414,7 +38414,7 @@
       "label": "parse_duration_ms_keeps_the_lenient_1s_floor()",
       "file_type": "code",
       "source_file": "crates/perfscale-core/src/step/mod.rs",
-      "source_location": "L612",
+      "source_location": "L619",
       "id": "step_mod_parse_duration_ms_keeps_the_lenient_1s_floor",
       "community": 33,
       "norm_label": "parse_duration_ms_keeps_the_lenient_1s_floor()"
@@ -38423,7 +38423,7 @@
       "label": "parse_duration_secs_truncates_subsecond_to_the_1s_minimum()",
       "file_type": "code",
       "source_file": "crates/perfscale-core/src/step/mod.rs",
-      "source_location": "L620",
+      "source_location": "L627",
       "id": "step_mod_parse_duration_secs_truncates_subsecond_to_the_1s_minimum",
       "community": 33,
       "norm_label": "parse_duration_secs_truncates_subsecond_to_the_1s_minimum()"
@@ -38432,7 +38432,7 @@
       "label": "strict_ms_parser_accepts_subsecond_forms()",
       "file_type": "code",
       "source_file": "crates/perfscale-core/src/step/mod.rs",
-      "source_location": "L627",
+      "source_location": "L634",
       "id": "step_mod_strict_ms_parser_accepts_subsecond_forms",
       "community": 33,
       "norm_label": "strict_ms_parser_accepts_subsecond_forms()"
@@ -38441,7 +38441,7 @@
       "label": "strict_ms_parser_rejects_garbage_and_zero()",
       "file_type": "code",
       "source_file": "crates/perfscale-core/src/step/mod.rs",
-      "source_location": "L636",
+      "source_location": "L643",
       "id": "step_mod_strict_ms_parser_rejects_garbage_and_zero",
       "community": 33,
       "norm_label": "strict_ms_parser_rejects_garbage_and_zero()"
@@ -38450,7 +38450,7 @@
       "label": "strict_secs_parser_rounds_subsecond_up()",
       "file_type": "code",
       "source_file": "crates/perfscale-core/src/step/mod.rs",
-      "source_location": "L646",
+      "source_location": "L653",
       "id": "step_mod_strict_secs_parser_rounds_subsecond_up",
       "community": 33,
       "norm_label": "strict_secs_parser_rounds_subsecond_up()"
@@ -38459,7 +38459,7 @@
       "label": "strict_duration_parser_accepts_valid_forms()",
       "file_type": "code",
       "source_file": "crates/perfscale-core/src/step/mod.rs",
-      "source_location": "L652",
+      "source_location": "L659",
       "id": "step_mod_strict_duration_parser_accepts_valid_forms",
       "community": 33,
       "norm_label": "strict_duration_parser_accepts_valid_forms()"
@@ -38468,7 +38468,7 @@
       "label": "strict_duration_parser_rejects_garbage_and_zero()",
       "file_type": "code",
       "source_file": "crates/perfscale-core/src/step/mod.rs",
-      "source_location": "L661",
+      "source_location": "L668",
       "id": "step_mod_strict_duration_parser_rejects_garbage_and_zero",
       "community": 33,
       "norm_label": "strict_duration_parser_rejects_garbage_and_zero()"
@@ -38477,7 +38477,7 @@
       "label": "run_config_default_has_no_load_profile()",
       "file_type": "code",
       "source_file": "crates/perfscale-core/src/step/mod.rs",
-      "source_location": "L671",
+      "source_location": "L678",
       "id": "step_mod_run_config_default_has_no_load_profile",
       "community": 33,
       "norm_label": "run_config_default_has_no_load_profile()"
@@ -38486,7 +38486,7 @@
       "label": "run_config_default_is_one_vu_one_minute()",
       "file_type": "code",
       "source_file": "crates/perfscale-core/src/step/mod.rs",
-      "source_location": "L684",
+      "source_location": "L691",
       "id": "step_mod_run_config_default_is_one_vu_one_minute",
       "community": 33,
       "norm_label": "run_config_default_is_one_vu_one_minute()"
@@ -38495,7 +38495,7 @@
       "label": "run_config_duration_secs_delegates_to_parser()",
       "file_type": "code",
       "source_file": "crates/perfscale-core/src/step/mod.rs",
-      "source_location": "L691",
+      "source_location": "L698",
       "id": "step_mod_run_config_duration_secs_delegates_to_parser",
       "community": 33,
       "norm_label": "run_config_duration_secs_delegates_to_parser()"
@@ -38504,7 +38504,7 @@
       "label": "preset_config_known_ids()",
       "file_type": "code",
       "source_file": "crates/perfscale-core/src/step/mod.rs",
-      "source_location": "L701",
+      "source_location": "L708",
       "id": "step_mod_preset_config_known_ids",
       "community": 33,
       "norm_label": "preset_config_known_ids()"
@@ -38513,7 +38513,7 @@
       "label": "preset_config_unknown_id_is_none()",
       "file_type": "code",
       "source_file": "crates/perfscale-core/src/step/mod.rs",
-      "source_location": "L711",
+      "source_location": "L718",
       "id": "step_mod_preset_config_unknown_id_is_none",
       "community": 33,
       "norm_label": "preset_config_unknown_id_is_none()"
@@ -38522,7 +38522,7 @@
       "label": "run_config_missing_fields_use_defaults_via_serde()",
       "file_type": "code",
       "source_file": "crates/perfscale-core/src/step/mod.rs",
-      "source_location": "L716",
+      "source_location": "L723",
       "id": "step_mod_run_config_missing_fields_use_defaults_via_serde",
       "community": 33,
       "norm_label": "run_config_missing_fields_use_defaults_via_serde()"
@@ -38531,7 +38531,7 @@
       "label": "run_config_fs_root_is_not_deserializable()",
       "file_type": "code",
       "source_file": "crates/perfscale-core/src/step/mod.rs",
-      "source_location": "L728",
+      "source_location": "L735",
       "id": "step_mod_run_config_fs_root_is_not_deserializable",
       "community": 33,
       "norm_label": "run_config_fs_root_is_not_deserializable()"
@@ -38540,7 +38540,7 @@
       "label": "run_config_rejects_unknown_keys()",
       "file_type": "code",
       "source_file": "crates/perfscale-core/src/step/mod.rs",
-      "source_location": "L739",
+      "source_location": "L746",
       "id": "step_mod_run_config_rejects_unknown_keys",
       "community": 33,
       "norm_label": "run_config_rejects_unknown_keys()"
@@ -38549,7 +38549,7 @@
       "label": "step_rejects_unknown_keys()",
       "file_type": "code",
       "source_file": "crates/perfscale-core/src/step/mod.rs",
-      "source_location": "L752",
+      "source_location": "L759",
       "id": "step_mod_step_rejects_unknown_keys",
       "community": 33,
       "norm_label": "step_rejects_unknown_keys()"
@@ -38558,7 +38558,7 @@
       "label": "test_def_rejects_unknown_keys()",
       "file_type": "code",
       "source_file": "crates/perfscale-core/src/step/mod.rs",
-      "source_location": "L765",
+      "source_location": "L772",
       "id": "step_mod_test_def_rejects_unknown_keys",
       "community": 33,
       "norm_label": "test_def_rejects_unknown_keys()"
@@ -38567,7 +38567,7 @@
       "label": "load_profile_stages_reject_unknown_keys()",
       "file_type": "code",
       "source_file": "crates/perfscale-core/src/step/mod.rs",
-      "source_location": "L772",
+      "source_location": "L779",
       "id": "step_mod_load_profile_stages_reject_unknown_keys",
       "community": 33,
       "norm_label": "load_profile_stages_reject_unknown_keys()"
@@ -38576,7 +38576,7 @@
       "label": "step_renames_action_field_to_use()",
       "file_type": "code",
       "source_file": "crates/perfscale-core/src/step/mod.rs",
-      "source_location": "L784",
+      "source_location": "L791",
       "id": "step_mod_step_renames_action_field_to_use",
       "community": 33,
       "norm_label": "step_renames_action_field_to_use()"
@@ -38585,7 +38585,7 @@
       "label": "step_abort_fields_default_off_and_skip_serializing()",
       "file_type": "code",
       "source_file": "crates/perfscale-core/src/step/mod.rs",
-      "source_location": "L796",
+      "source_location": "L803",
       "id": "step_mod_step_abort_fields_default_off_and_skip_serializing",
       "community": 33,
       "norm_label": "step_abort_fields_default_off_and_skip_serializing()"
@@ -38594,7 +38594,7 @@
       "label": "test_def_deserializes_multiple_steps()",
       "file_type": "code",
       "source_file": "crates/perfscale-core/src/step/mod.rs",
-      "source_location": "L818",
+      "source_location": "L825",
       "id": "step_mod_test_def_deserializes_multiple_steps",
       "community": 33,
       "norm_label": "test_def_deserializes_multiple_steps()"
@@ -50259,7 +50259,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L67",
       "id": "schema_config_schema_definitions_enginemetricsconfig",
-      "community": 78,
+      "community": 327,
       "norm_label": "enginemetricsconfig"
     },
     {
@@ -50268,7 +50268,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L68",
       "id": "schema_config_schema_enginemetricsconfig_additionalproperties",
-      "community": 78,
+      "community": 327,
       "norm_label": "additionalproperties"
     },
     {
@@ -50277,7 +50277,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L69",
       "id": "schema_config_schema_enginemetricsconfig_description",
-      "community": 78,
+      "community": 327,
       "norm_label": "description"
     },
     {
@@ -50286,7 +50286,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L70",
       "id": "schema_config_schema_enginemetricsconfig_properties",
-      "community": 78,
+      "community": 327,
       "norm_label": "properties"
     },
     {
@@ -50295,7 +50295,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L71",
       "id": "schema_config_schema_properties_enabled",
-      "community": 110,
+      "community": 327,
       "norm_label": "enabled"
     },
     {
@@ -50304,7 +50304,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L72",
       "id": "schema_config_schema_enabled_default",
-      "community": 110,
+      "community": 327,
       "norm_label": "default"
     },
     {
@@ -50313,7 +50313,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L73",
       "id": "schema_config_schema_enabled_description",
-      "community": 110,
+      "community": 327,
       "norm_label": "description"
     },
     {
@@ -50322,7 +50322,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L74",
       "id": "schema_config_schema_enabled_type",
-      "community": 110,
+      "community": 327,
       "norm_label": "type"
     },
     {
@@ -50331,7 +50331,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L76",
       "id": "schema_config_schema_properties_interval_ms",
-      "community": 110,
+      "community": 151,
       "norm_label": "interval_ms"
     },
     {
@@ -50340,7 +50340,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L77",
       "id": "schema_config_schema_interval_ms_default",
-      "community": 110,
+      "community": 151,
       "norm_label": "default"
     },
     {
@@ -50349,7 +50349,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L78",
       "id": "schema_config_schema_interval_ms_description",
-      "community": 110,
+      "community": 151,
       "norm_label": "description"
     },
     {
@@ -50358,7 +50358,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L79",
       "id": "schema_config_schema_interval_ms_format",
-      "community": 110,
+      "community": 151,
       "norm_label": "format"
     },
     {
@@ -50367,7 +50367,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L80",
       "id": "schema_config_schema_interval_ms_minimum",
-      "community": 110,
+      "community": 151,
       "norm_label": "minimum"
     },
     {
@@ -50376,7 +50376,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L81",
       "id": "schema_config_schema_interval_ms_type",
-      "community": 110,
+      "community": 151,
       "norm_label": "type"
     },
     {
@@ -50385,7 +50385,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L84",
       "id": "schema_config_schema_enginemetricsconfig_type",
-      "community": 78,
+      "community": 327,
       "norm_label": "type"
     },
     {
@@ -50430,7 +50430,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L90",
       "id": "schema_config_schema_properties_file",
-      "community": 110,
+      "community": 50,
       "norm_label": "file"
     },
     {
@@ -50439,7 +50439,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L91",
       "id": "schema_config_schema_file_description",
-      "community": 110,
+      "community": 50,
       "norm_label": "description"
     },
     {
@@ -50448,7 +50448,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L92",
       "id": "schema_config_schema_file_type",
-      "community": 110,
+      "community": 50,
       "norm_label": "type"
     },
     {
@@ -50610,7 +50610,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L123",
       "id": "schema_config_schema_devices_items",
-      "community": 86,
+      "community": 110,
       "norm_label": "items"
     },
     {
@@ -50619,7 +50619,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L124",
       "id": "schema_config_schema_items_format",
-      "community": 86,
+      "community": 110,
       "norm_label": "format"
     },
     {
@@ -50628,7 +50628,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L125",
       "id": "schema_config_schema_items_minimum",
-      "community": 86,
+      "community": 110,
       "norm_label": "minimum"
     },
     {
@@ -50880,7 +50880,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L214",
       "id": "schema_config_schema_properties_options",
-      "community": 165,
+      "community": 86,
       "norm_label": "options"
     },
     {
@@ -50889,7 +50889,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L215",
       "id": "schema_config_schema_options_description",
-      "community": 165,
+      "community": 86,
       "norm_label": "description"
     },
     {
@@ -50898,7 +50898,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L216",
       "id": "schema_config_schema_options_items",
-      "community": 165,
+      "community": 86,
       "norm_label": "items"
     },
     {
@@ -50907,7 +50907,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L219",
       "id": "schema_config_schema_options_type",
-      "community": 165,
+      "community": 86,
       "norm_label": "type"
     },
     {
@@ -51078,7 +51078,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L287",
       "id": "schema_config_schema_properties_capabilities",
-      "community": 96,
+      "community": 86,
       "norm_label": "capabilities"
     },
     {
@@ -51087,7 +51087,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L288",
       "id": "schema_config_schema_capabilities_description",
-      "community": 96,
+      "community": 86,
       "norm_label": "description"
     },
     {
@@ -51096,7 +51096,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L289",
       "id": "schema_config_schema_capabilities_items",
-      "community": 96,
+      "community": 86,
       "norm_label": "items"
     },
     {
@@ -51105,7 +51105,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L292",
       "id": "schema_config_schema_capabilities_type",
-      "community": 96,
+      "community": 86,
       "norm_label": "type"
     },
     {
@@ -51240,7 +51240,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L331",
       "id": "schema_config_schema_properties_use",
-      "community": 151,
+      "community": 73,
       "norm_label": "use"
     },
     {
@@ -51249,7 +51249,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L332",
       "id": "schema_config_schema_use_description",
-      "community": 151,
+      "community": 73,
       "norm_label": "description"
     },
     {
@@ -51258,7 +51258,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L333",
       "id": "schema_config_schema_use_type",
-      "community": 151,
+      "community": 73,
       "norm_label": "type"
     },
     {
@@ -51267,7 +51267,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L335",
       "id": "schema_config_schema_properties_with",
-      "community": 86,
+      "community": 73,
       "norm_label": "with"
     },
     {
@@ -51276,7 +51276,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L336",
       "id": "schema_config_schema_with_description",
-      "community": 86,
+      "community": 73,
       "norm_label": "description"
     },
     {
@@ -51447,7 +51447,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L367",
       "id": "schema_config_schema_reportconfig_properties",
-      "community": 43,
+      "community": 151,
       "norm_label": "properties"
     },
     {
@@ -51546,7 +51546,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L387",
       "id": "schema_config_schema_properties_labels",
-      "community": 43,
+      "community": 151,
       "norm_label": "labels"
     },
     {
@@ -51564,7 +51564,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L389",
       "id": "schema_config_schema_labels_description",
-      "community": 43,
+      "community": 151,
       "norm_label": "description"
     },
     {
@@ -51573,7 +51573,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L390",
       "id": "schema_config_schema_labels_type",
-      "community": 43,
+      "community": 151,
       "norm_label": "type"
     },
     {
@@ -51582,7 +51582,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L392",
       "id": "schema_config_schema_properties_max_cpu_percent",
-      "community": 43,
+      "community": 151,
       "norm_label": "max_cpu_percent"
     },
     {
@@ -51591,7 +51591,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L393",
       "id": "schema_config_schema_max_cpu_percent_default",
-      "community": 43,
+      "community": 151,
       "norm_label": "default"
     },
     {
@@ -51600,7 +51600,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L394",
       "id": "schema_config_schema_max_cpu_percent_description",
-      "community": 43,
+      "community": 151,
       "norm_label": "description"
     },
     {
@@ -51609,7 +51609,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L395",
       "id": "schema_config_schema_max_cpu_percent_format",
-      "community": 43,
+      "community": 151,
       "norm_label": "format"
     },
     {
@@ -51618,7 +51618,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L396",
       "id": "schema_config_schema_max_cpu_percent_type",
-      "community": 43,
+      "community": 151,
       "norm_label": "type"
     },
     {
@@ -51627,7 +51627,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L398",
       "id": "schema_config_schema_properties_max_pending",
-      "community": 43,
+      "community": 151,
       "norm_label": "max_pending"
     },
     {
@@ -51636,7 +51636,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L399",
       "id": "schema_config_schema_max_pending_default",
-      "community": 43,
+      "community": 151,
       "norm_label": "default"
     },
     {
@@ -51645,7 +51645,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L400",
       "id": "schema_config_schema_max_pending_description",
-      "community": 43,
+      "community": 151,
       "norm_label": "description"
     },
     {
@@ -51654,7 +51654,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L401",
       "id": "schema_config_schema_max_pending_format",
-      "community": 43,
+      "community": 151,
       "norm_label": "format"
     },
     {
@@ -51663,7 +51663,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L402",
       "id": "schema_config_schema_max_pending_minimum",
-      "community": 43,
+      "community": 151,
       "norm_label": "minimum"
     },
     {
@@ -51672,7 +51672,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L403",
       "id": "schema_config_schema_max_pending_type",
-      "community": 43,
+      "community": 151,
       "norm_label": "type"
     },
     {
@@ -51762,7 +51762,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L420",
       "id": "schema_config_schema_definitions_reporterconfig",
-      "community": 151,
+      "community": 78,
       "norm_label": "reporterconfig"
     },
     {
@@ -51771,7 +51771,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L421",
       "id": "schema_config_schema_reporterconfig_additionalproperties",
-      "community": 151,
+      "community": 78,
       "norm_label": "additionalproperties"
     },
     {
@@ -51780,7 +51780,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L422",
       "id": "schema_config_schema_reporterconfig_description",
-      "community": 151,
+      "community": 78,
       "norm_label": "description"
     },
     {
@@ -51798,7 +51798,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L442",
       "id": "schema_config_schema_properties_max_samples",
-      "community": 151,
+      "community": 43,
       "norm_label": "max_samples"
     },
     {
@@ -51807,7 +51807,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L443",
       "id": "schema_config_schema_max_samples_description",
-      "community": 151,
+      "community": 43,
       "norm_label": "description"
     },
     {
@@ -51816,7 +51816,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L444",
       "id": "schema_config_schema_max_samples_format",
-      "community": 151,
+      "community": 43,
       "norm_label": "format"
     },
     {
@@ -51825,7 +51825,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L445",
       "id": "schema_config_schema_max_samples_minimum",
-      "community": 151,
+      "community": 43,
       "norm_label": "minimum"
     },
     {
@@ -51834,7 +51834,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L446",
       "id": "schema_config_schema_max_samples_type",
-      "community": 151,
+      "community": 43,
       "norm_label": "type"
     },
     {
@@ -51888,7 +51888,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L465",
       "id": "schema_config_schema_with_allof",
-      "community": 86,
+      "community": 73,
       "norm_label": "allof"
     },
     {
@@ -51897,7 +51897,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L470",
       "id": "schema_config_schema_with_default",
-      "community": 86,
+      "community": 73,
       "norm_label": "default"
     },
     {
@@ -51906,7 +51906,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L474",
       "id": "schema_config_schema_reporterconfig_required",
-      "community": 151,
+      "community": 78,
       "norm_label": "required"
     },
     {
@@ -51915,7 +51915,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L477",
       "id": "schema_config_schema_reporterconfig_type",
-      "community": 151,
+      "community": 78,
       "norm_label": "type"
     },
     {
@@ -51924,7 +51924,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L479",
       "id": "schema_config_schema_definitions_reporterwith",
-      "community": 43,
+      "community": 78,
       "norm_label": "reporterwith"
     },
     {
@@ -51933,7 +51933,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L480",
       "id": "schema_config_schema_reporterwith_additionalproperties",
-      "community": 43,
+      "community": 78,
       "norm_label": "additionalproperties"
     },
     {
@@ -51942,7 +51942,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L481",
       "id": "schema_config_schema_reporterwith_description",
-      "community": 43,
+      "community": 78,
       "norm_label": "description"
     },
     {
@@ -52185,7 +52185,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L574",
       "id": "schema_config_schema_reporterwith_type",
-      "community": 43,
+      "community": 78,
       "norm_label": "type"
     },
     {
@@ -52401,7 +52401,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L615",
       "id": "schema_config_schema_properties_check",
-      "community": 110,
+      "community": 73,
       "norm_label": "check"
     },
     {
@@ -52410,7 +52410,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L616",
       "id": "schema_config_schema_check_description",
-      "community": 110,
+      "community": 73,
       "norm_label": "description"
     },
     {
@@ -53013,7 +53013,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L770",
       "id": "schema_config_schema_description",
-      "community": 110,
+      "community": 73,
       "norm_label": "description"
     },
     {
@@ -53031,7 +53031,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L772",
       "id": "schema_config_schema_properties_after",
-      "community": 110,
+      "community": 50,
       "norm_label": "after"
     },
     {
@@ -53040,7 +53040,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L773",
       "id": "schema_config_schema_after_default",
-      "community": 110,
+      "community": 50,
       "norm_label": "default"
     },
     {
@@ -53049,7 +53049,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L774",
       "id": "schema_config_schema_after_description",
-      "community": 110,
+      "community": 50,
       "norm_label": "description"
     },
     {
@@ -53067,7 +53067,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L778",
       "id": "schema_config_schema_after_type",
-      "community": 110,
+      "community": 50,
       "norm_label": "type"
     },
     {
@@ -53076,7 +53076,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L780",
       "id": "schema_config_schema_properties_allow_file_actions",
-      "community": 110,
+      "community": 50,
       "norm_label": "allow_file_actions"
     },
     {
@@ -53085,7 +53085,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L781",
       "id": "schema_config_schema_allow_file_actions_default",
-      "community": 110,
+      "community": 50,
       "norm_label": "default"
     },
     {
@@ -53094,7 +53094,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L782",
       "id": "schema_config_schema_allow_file_actions_description",
-      "community": 110,
+      "community": 50,
       "norm_label": "description"
     },
     {
@@ -53103,7 +53103,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L783",
       "id": "schema_config_schema_allow_file_actions_type",
-      "community": 110,
+      "community": 50,
       "norm_label": "type"
     },
     {
@@ -53148,7 +53148,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L790",
       "id": "schema_config_schema_properties_allow_process_actions",
-      "community": 110,
+      "community": 50,
       "norm_label": "allow_process_actions"
     },
     {
@@ -53157,7 +53157,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L791",
       "id": "schema_config_schema_allow_process_actions_default",
-      "community": 110,
+      "community": 50,
       "norm_label": "default"
     },
     {
@@ -53166,7 +53166,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L792",
       "id": "schema_config_schema_allow_process_actions_description",
-      "community": 110,
+      "community": 50,
       "norm_label": "description"
     },
     {
@@ -53175,7 +53175,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L793",
       "id": "schema_config_schema_allow_process_actions_type",
-      "community": 110,
+      "community": 50,
       "norm_label": "type"
     },
     {
@@ -53211,7 +53211,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L806",
       "id": "schema_config_schema_properties_before",
-      "community": 110,
+      "community": 96,
       "norm_label": "before"
     },
     {
@@ -53220,7 +53220,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L807",
       "id": "schema_config_schema_before_default",
-      "community": 110,
+      "community": 96,
       "norm_label": "default"
     },
     {
@@ -53229,7 +53229,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L808",
       "id": "schema_config_schema_before_description",
-      "community": 110,
+      "community": 96,
       "norm_label": "description"
     },
     {
@@ -53247,7 +53247,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L812",
       "id": "schema_config_schema_before_type",
-      "community": 110,
+      "community": 96,
       "norm_label": "type"
     },
     {
@@ -53643,7 +53643,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L918",
       "id": "schema_config_schema_vus_default",
-      "community": 110,
+      "community": 50,
       "norm_label": "default"
     },
     {
@@ -53724,7 +53724,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L937",
       "id": "schema_config_schema_type",
-      "community": 110,
+      "community": 50,
       "norm_label": "type"
     },
     {
@@ -54624,7 +54624,7 @@
       "source_file": "/Users/vitaliharadkou/Documents/git/perfscale-org/.worktrees/perfscale-threshold-abort/schema/test.schema.json",
       "source_location": "L232",
       "id": "schema_test_schema_properties_when",
-      "community": 327,
+      "community": 276,
       "norm_label": "when"
     },
     {
@@ -54633,7 +54633,7 @@
       "source_file": "/Users/vitaliharadkou/Documents/git/perfscale-org/.worktrees/perfscale-threshold-abort/schema/test.schema.json",
       "source_location": "L233",
       "id": "schema_test_schema_when_description",
-      "community": 327,
+      "community": 276,
       "norm_label": "description"
     },
     {
@@ -54642,7 +54642,7 @@
       "source_file": "/Users/vitaliharadkou/Documents/git/perfscale-org/.worktrees/perfscale-threshold-abort/schema/test.schema.json",
       "source_location": "L234",
       "id": "schema_test_schema_when_type",
-      "community": 327,
+      "community": 276,
       "norm_label": "type"
     },
     {
@@ -212533,9 +212533,9 @@
       "source_location": "L5",
       "weight": 1.0,
       "context": "import",
+      "confidence_score": 1.0,
       "source": "db_tpc",
-      "target": "crates_perfscale_core_src_step_db_tpc_rs_instant",
-      "confidence_score": 1.0
+      "target": "crates_perfscale_core_src_step_db_tpc_rs_instant"
     },
     {
       "relation": "contains",
@@ -212543,9 +212543,9 @@
       "source_file": "crates/perfscale-core/src/step/db/tpc.rs",
       "source_location": "L678",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "db_tpc",
-      "target": "db_tpc_assert_duration_matches_wall",
-      "confidence_score": 1.0
+      "target": "db_tpc_assert_duration_matches_wall"
     },
     {
       "relation": "contains",
@@ -213006,9 +213006,9 @@
       "source_location": "L678",
       "weight": 1.0,
       "context": "parameter_type",
+      "confidence_score": 1.0,
       "source": "db_tpc_assert_duration_matches_wall",
-      "target": "crates_perfscale_core_src_step_db_tpc_rs_value",
-      "confidence_score": 1.0
+      "target": "crates_perfscale_core_src_step_db_tpc_rs_value"
     },
     {
       "relation": "references",
@@ -213842,9 +213842,9 @@
       "source_location": "L678",
       "weight": 1.0,
       "context": "parameter_type",
+      "confidence_score": 1.0,
       "source": "db_tpc_assert_duration_matches_wall",
-      "target": "crates_perfscale_core_src_step_db_tpc_rs_instant",
-      "confidence_score": 1.0
+      "target": "crates_perfscale_core_src_step_db_tpc_rs_instant"
     },
     {
       "relation": "calls",
@@ -213853,9 +213853,9 @@
       "source_file": "crates/perfscale-core/src/step/db/tpc.rs",
       "source_location": "L743",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "db_tpc_sqlite_tpcab_initializes_and_runs_atomic_transactions",
-      "target": "db_tpc_assert_duration_matches_wall",
-      "confidence_score": 1.0
+      "target": "db_tpc_assert_duration_matches_wall"
     },
     {
       "relation": "calls",
@@ -213864,9 +213864,9 @@
       "source_file": "crates/perfscale-core/src/step/db/tpc.rs",
       "source_location": "L813",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "db_tpc_sqlite_tpcab_initializes_every_row_across_insert_batches",
-      "target": "db_tpc_assert_duration_matches_wall",
-      "confidence_score": 1.0
+      "target": "db_tpc_assert_duration_matches_wall"
     },
     {
       "relation": "calls",
@@ -315613,5 +315613,5 @@
       "source_file": "UPCOMING.md"
     }
   ],
-  "built_at_commit": "31e7b25e014728b186406d8ba5de137ce20a9f0d"
+  "built_at_commit": "32e3a99716a91fa615c7bea33fe997208f9ab735"
 }
