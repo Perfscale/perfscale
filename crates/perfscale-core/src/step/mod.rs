@@ -487,7 +487,7 @@ fn scan_duration_ms(s: &str, strict: bool) -> Option<u64> {
                 'm' => 60_000.0,
                 _ => 1_000.0,
             };
-            i += 1;
+            i = i.saturating_add(1);
             u
         } else if strict {
             // Bare number = seconds, but only as the final token — a stray

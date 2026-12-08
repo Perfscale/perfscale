@@ -675,6 +675,13 @@ mod tests {
     use super::*;
     use crate::step::actions::execute_action;
 
+    fn assert_duration_matches_wall(value: &Value, started: Instant) {
+        let reported = value["duration_ms"].as_f64().unwrap();
+        let outer_ms = started.elapsed().as_secs_f64() * 1000.0;
+        assert!(reported >= 0.0 && reported <= outer_ms, "{value}");
+        assert!(reported >= outer_ms / 10.0, "{value}, outer={outer_ms}ms");
+    }
+
     #[test]
     fn shape_validation_rejects_empty_id_spaces() {
         for (field, value) in [
@@ -717,6 +724,7 @@ mod tests {
         assert_eq!(initialized.value["tellers"], 6);
 
         for _ in 0..25 {
+            let started = Instant::now();
             let output = execute_action(
                 "std/db-tpcab@v1",
                 &json!({
@@ -732,6 +740,7 @@ mod tests {
             assert!(output.success, "{:?}", output.logs);
             assert_eq!(output.value["metrics"]["db_tpcab_transactions"], 1);
             assert_eq!(output.value["rows_affected"], 4);
+            assert_duration_matches_wall(&output.value, started);
             assert!(output.value["duration_ms"].as_f64().unwrap() > 0.0);
             assert_eq!(
                 output.value["metrics"]["db_tpcab_duration"][0],
@@ -787,6 +796,7 @@ mod tests {
         let id = connected.value["id"].as_str().unwrap();
         let accounts = INSERT_BATCH + 3;
         let tellers = INSERT_BATCH + 2;
+        let started = Instant::now();
         let initialized = execute_action(
             "std/db-tpcab-init@v1",
             &json!({
@@ -800,6 +810,7 @@ mod tests {
         )
         .await;
         assert!(initialized.success, "{:?}", initialized.logs);
+        assert_duration_matches_wall(&initialized.value, started);
         assert!(initialized.value["duration_ms"].as_f64().unwrap() > 0.0);
         assert_eq!(
             initialized.value["metrics"]["db_tpcab_init_duration"][0],
