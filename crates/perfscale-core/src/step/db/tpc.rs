@@ -865,8 +865,14 @@ mod tests {
             assert!(ids.bid as u64 <= parsed.branches);
             assert!(ids.aid as u64 <= parsed.branches * parsed.accounts_per_branch);
             assert!(ids.tid as u64 <= parsed.branches * parsed.tellers_per_branch);
-            assert_eq!((ids.aid - 1) / parsed.accounts_per_branch as i64, ids.bid - 1);
-            assert_eq!((ids.tid - 1) / parsed.tellers_per_branch as i64, ids.bid - 1);
+            assert_eq!(
+                (ids.aid - 1) / parsed.accounts_per_branch as i64,
+                ids.bid - 1
+            );
+            assert_eq!(
+                (ids.tid - 1) / parsed.tellers_per_branch as i64,
+                ids.bid - 1
+            );
         }
 
         for (rows, columns) in [(1, 3), (2, 4), (1_000, 4)] {
@@ -975,21 +981,10 @@ mod tests {
         .await;
         assert!(connected.success, "{:?}", connected.logs);
         let id = connected.value["id"].as_str().unwrap();
-        let begun = execute_action(
-            "std/db-tx-begin@v1",
-            &json!({ "id": id }),
-            &ctx,
-            "begin",
-        )
-        .await;
+        let begun = execute_action("std/db-tx-begin@v1", &json!({ "id": id }), &ctx, "begin").await;
         assert!(begun.success, "{:?}", begun.logs);
-        let initialized = execute_action(
-            "std/db-tpcab-init@v1",
-            &json!({ "id": id }),
-            &ctx,
-            "init",
-        )
-        .await;
+        let initialized =
+            execute_action("std/db-tpcab-init@v1", &json!({ "id": id }), &ctx, "init").await;
         assert!(!initialized.success);
         assert!(initialized.logs[0].1.contains("open transaction"));
     }
