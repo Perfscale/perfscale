@@ -306,6 +306,24 @@ host. Set `read` (or `expect`) to actually validate a response.
 { "sent": 4, "received": 4, "response": "pong", "duration_ms": 0.21 }
 ```
 
+## `std/tcp-connect@v1` / `std/udp-connect@v1`
+
+Open and park a raw socket for multiple exchanges. Use `std/tcp-send@v1`, `std/tcp-recv@v1`, `std/tcp-close@v1` (and the corresponding `udp-*` actions) with the returned `id`. `send` accepts text or `send_base64`; receive accepts `read_bytes`, `expect`, and `timeout`. `std/tcp-exchange@v1` and `std/udp-exchange@v1` perform send→receive in one step and one latency sample, the preferred shape for request/response benchmarks.
+
+```yaml
+- use: std/tcp-connect@v1
+  with: { address: 127.0.0.1:50052, scope: vu }
+  outputs: socket
+- use: std/tcp-send@v1
+  with: { id: "${{ socket.id }}", send: "ping-${seq}" }
+- use: std/tcp-recv@v1
+  with: { id: "${{ socket.id }}", expect: ping, timeout: 1000 }
+- use: std/tcp-close@v1
+  with: { id: "${{ socket.id }}" }
+```
+
+`scope: iteration` (default) closes unclosed sockets at iteration end. `scope: vu` keeps the socket across iterations and reuses a later connect to the same protocol and address, returning `reused: true`; VU exit closes it. UDP keeps its bound source port and filters replies with the connected peer address. Raw sockets have no message framing: each TCP receive returns one available chunk, and each UDP receive returns one datagram.
+
 ## `std/pubsub@v1`
 
 > Concept-level walkthrough (drivers, producer/consumer patterns, metrics,

@@ -1,0 +1,7 @@
+vus: 25
+duration: 30m
+after:
+  - use: std/thresholds@v1
+    with:
+      http_req_failed: ["rate<0.001"]
+      http_req_duration: ["p95<1000"]

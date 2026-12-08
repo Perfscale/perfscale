@@ -20,10 +20,9 @@
 //! iteration, dropping whatever a scenario left open — an abrupt TCP drop, no
 //! Close handshake (use `std/ws-close@v1` for a graceful shutdown). A Live
 //! Connection therefore never outlives its iteration, and ids never leak
-//! across iterations or VUs. **Exception:** `std/db-connect@v1` with
-//! `scope: vu` parks its pool past the iteration drain (see
-//! [`Resources::drain`] / [`Resources::drain_vu`]) — the connection lives for
-//! the whole VU lifetime and is dropped when the VU exits.
+//! across iterations or VUs. **Exception:** DB and raw-socket connections with
+//! `scope: vu` survive the iteration drain (see [`Resources::drain`] /
+//! [`Resources::drain_vu`]) and are dropped when the VU exits.
 //!
 //! Steps within a VU run strictly sequentially, so the registry hands a
 //! connection out by *removing* it (`take`) and expects it back (`put_back`)
@@ -77,6 +76,28 @@ pub(crate) struct WsConn {
 impl Connection for WsConn {
     fn label(&self) -> &str {
         &self.url
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) enum RawSocket {
+    Tcp(TcpStream),
+    Udp(tokio::net::UdpSocket),
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) struct RawConn {
+    pub socket: RawSocket,
+    pub addr: String,
+    pub protocol: &'static str,
+    pub vu_scoped: bool,
+    pub fingerprint: u64,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Connection for RawConn {
+    fn label(&self) -> &str {
+        &self.addr
     }
 }
 
@@ -281,6 +302,8 @@ pub(crate) struct Resources {
     grpc_streams: ConnectionRegistry<GrpcStream>,
     #[cfg(not(target_arch = "wasm32"))]
     db: ConnectionRegistry<DbConn>,
+    #[cfg(not(target_arch = "wasm32"))]
+    raw: ConnectionRegistry<RawConn>,
     /// Live connections of downstream pro action families (`pro/webrtc-*`,
     /// future `pro/*`), keyed by handle type — see
     /// [`ExtensionRegistries`]. Drained with the built-in families at
@@ -305,6 +328,8 @@ impl Default for Resources {
             grpc_streams: ConnectionRegistry::new("grpcs"),
             #[cfg(not(target_arch = "wasm32"))]
             db: ConnectionRegistry::new("db"),
+            #[cfg(not(target_arch = "wasm32"))]
+            raw: ConnectionRegistry::new("raw"),
             extras: ExtensionRegistries::new(),
             #[cfg(not(target_arch = "wasm32"))]
             reflection_pools: Arc::new(Mutex::new(HashMap::new())),
@@ -407,6 +432,26 @@ impl Resources {
         self.db.put_back(id, conn);
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn insert_raw(&self, conn: RawConn) -> String {
+        self.raw.insert(conn)
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn take_raw(&self, id: &str) -> Option<RawConn> {
+        self.raw.take(id)
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn find_raw(&self, pred: impl Fn(&RawConn) -> bool) -> Option<String> {
+        self.raw.find_id(pred)
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn put_back_raw(&self, id: &str, conn: RawConn) {
+        self.raw.put_back(id, conn);
+    }
+
     /// Extension registries for downstream pro connection families
     /// (`pro/webrtc-*`, …): a pro action parks its live connections here via
     /// `extras.registry::<MyConn>("rtc")` and gets the same
@@ -423,7 +468,7 @@ impl Resources {
     /// last handle; a parked transaction rolls back as it drops. Extension
     /// families (pro/*) are drained with the same abrupt-drop semantics.
     ///
-    /// Exception: DB connections parked with `scope: vu` survive — the
+    /// Exception: DB and raw connections parked with `scope: vu` survive — the
     /// runner calls [`drain_vu`](Self::drain_vu) when the VU exits.
     pub(crate) fn drain(&self) -> usize {
         // The reflection pool cache intentionally survives: it is not
@@ -432,8 +477,8 @@ impl Resources {
     }
 
     /// VU-end drain: everything [`drain`](Self::drain) drops PLUS the
-    /// `scope: vu` DB connections. Called once when a VU task exits, never
-    /// per iteration.
+    /// `scope: vu` DB and raw connections. Called once when a VU task exits,
+    /// never per iteration.
     pub(crate) fn drain_vu(&self) -> usize {
         self.native_drain(true) + self.extras.drain()
     }
@@ -447,7 +492,12 @@ impl Resources {
         } else {
             self.db.drain_matching(|c| !c.vu_scoped)
         };
-        self.ws.drain() + self.grpc.drain() + self.grpc_streams.drain() + db
+        let raw = if vu_end {
+            self.raw.drain()
+        } else {
+            self.raw.drain_matching(|c| !c.vu_scoped)
+        };
+        self.ws.drain() + self.grpc.drain() + self.grpc_streams.drain() + db + raw
     }
 
     /// wasm32: only the WebSocket family exists (host WebSocket).
@@ -462,11 +512,12 @@ impl std::fmt::Debug for Resources {
         #[cfg(not(target_arch = "wasm32"))]
         return write!(
             f,
-            "Resources({} ws + {} grpc + {} streams + {} db + {} ext live)",
+            "Resources({} ws + {} grpc + {} streams + {} db + {} raw + {} ext live)",
             self.ws.len(),
             self.grpc.len(),
             self.grpc_streams.len(),
             self.db.len(),
+            self.raw.len(),
             self.extras.len()
         );
         #[cfg(target_arch = "wasm32")]

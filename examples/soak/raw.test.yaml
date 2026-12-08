@@ -1,0 +1,23 @@
+steps:
+  - use: std/tcp-connect@v1
+    with:
+      address: 127.0.0.1:50052
+      scope: vu
+    outputs: tcp
+  - use: std/tcp-exchange@v1
+    with:
+      id: "${{ tcp.id }}"
+      send: soak
+      expect: soak
+      timeout: 1000
+  - use: std/udp-connect@v1
+    with:
+      address: 127.0.0.1:50052
+      scope: vu
+    outputs: udp
+  - use: std/udp-exchange@v1
+    with:
+      id: "${{ udp.id }}"
+      send: soak
+      expect: soak
+      timeout: 1000
