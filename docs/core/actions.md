@@ -29,6 +29,7 @@ Perform one HTTP request per iteration. Timing feeds the run's metrics.
 |---|---|---|---|
 | `url` | string | **required** | Absolute URL |
 | `method` | string | `GET` | Any HTTP method, including extension methods like `QUERY` (safe method with a body, [draft-ietf-httpbis-safe-method-w-body](https://datatracker.ietf.org/doc/draft-ietf-httpbis-safe-method-w-body/)) |
+| `version` | string | `http1` | `http1` / `http1.1`, `http2` (TLS ALPN), or `http2-prior` (plaintext HTTP/2 prior knowledge). HTTP/2 clients reuse their own pools and compose with `pool` and `source_ips` |
 | `headers` | object | — | `{ "Name": "Value" }`, string values only |
 | `body` | string \| object | — | String → `text/plain`; object → serialized JSON with `application/json`. Mutually exclusive with `multipart` |
 | `multipart` | array | — | Send `multipart/form-data` — see [Multipart uploads](#multipart-uploads). Mutually exclusive with `body` |
@@ -87,7 +88,7 @@ with:
 Semantics and costs:
 
 - Each VU's client lives in a run-scoped registry keyed
-  `(vu_id, insecure, source_ip)` and is dropped when the VU exits (fixed,
+  `(vu_id, insecure, source_ip, version)` and is dropped when the VU exits (fixed,
   staged ramp-down, and arrival-rate workers alike) — connections close at
   VU exit, not at iteration end and not at process exit.
 - Composes with `source_ips`: the VU's client is bound to its pinned source

@@ -31,6 +31,7 @@
 |---|---|---|---|
 | `url` | string | **обязателен** | Абсолютный URL |
 | `method` | string | `GET` | Любой HTTP-метод, включая расширенные методы вроде `QUERY` (безопасный метод с телом, [draft-ietf-httpbis-safe-method-w-body](https://datatracker.ietf.org/doc/draft-ietf-httpbis-safe-method-w-body/)) |
+| `version` | string | `http1` | `http1` / `http1.1`, `http2` (TLS ALPN) или `http2-prior` (plaintext HTTP/2 prior knowledge). HTTP/2-клиенты используют отдельные пулы и совместимы с `pool` и `source_ips` |
 | `headers` | object | — | `{ "Name": "Value" }`, значения — только строки |
 | `body` | string \| object | — | Строка → `text/plain`; объект → сериализованный JSON с `application/json`. Взаимоисключающий с `multipart` |
 | `multipart` | array | — | Отправка `multipart/form-data` — см. [Multipart-загрузки](#multipart-загрузки). Взаимоисключающий с `body` |
@@ -92,7 +93,7 @@ with:
 Семантика и стоимость:
 
 - Клиент каждого VU хранится в реестре прогона с ключом
-  `(vu_id, insecure, source_ip)` и удаляется при выходе VU (фиксированные,
+  `(vu_id, insecure, source_ip, version)` и удаляется при выходе VU (фиксированные,
   staged ramp-down и arrival-rate воркеры одинаково) — соединения закрываются
   при выходе VU, а не в конце итерации и не при выходе процесса.
 - Совместим с `source_ips`: клиент VU привязан к его закреплённому исходному

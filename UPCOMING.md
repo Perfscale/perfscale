@@ -20,4 +20,9 @@ Release notes for the next release, written as features land.
 
 - **Scheduled soak coverage**: a daily workflow runs independent raw TCP/UDP,
   TLS, Basic auth, and Bearer auth YAML scenarios with SLO thresholds and
-  downloadable JSON results.
+  downloadable JSON results. HTTP/2 prior-knowledge soak coverage is included.
+
+- **HTTP/2 for ordinary HTTP steps**: `std/http@v1` now accepts
+  `version: http2` for TLS ALPN and `version: http2-prior` for plaintext
+  prior-knowledge connections. Dedicated HTTP/2 client pools preserve VU and
+  source-IP pinning; the daily benchmark compares HTTP/1.1 with HTTP/2.
