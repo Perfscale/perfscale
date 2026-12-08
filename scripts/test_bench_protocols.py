@@ -1,6 +1,6 @@
 import unittest
 
-from bench_metrics import parse_grpc_stream_text, parse_tpc_text
+from bench_metrics import parse_grpc_stream_text, parse_llm_text, parse_tpc_text
 
 
 class ProtocolMetricTests(unittest.TestCase):
@@ -25,6 +25,20 @@ class ProtocolMetricTests(unittest.TestCase):
         self.assertEqual(parsed["rps"], 9.5)
         self.assertAlmostEqual(parsed["err_pct"], 100 / 30)
         self.assertEqual(parsed["p95_ms"], 4.0)
+
+    def test_llm_extracts_ttft_tokens_and_failures(self):
+        parsed, extra = parse_llm_text(
+            "iterations.............: 40 4.0/s\n"
+            "llm....................: reqs=40 4.0/s failed=2 tokens_out=640\n"
+            "llm_ttft_ms............: avg=3ms p(50)=2ms p(95)=8ms\n"
+            "llm_tokens_per_sec.....: avg=120.5 p(50)=119.0 p(95)=150.0\n"
+            "llm_completion_tokens..: 640 64.0/s\n"
+        )
+        self.assertEqual(parsed["requests"], 40)
+        self.assertEqual(parsed["err_pct"], 5.0)
+        self.assertEqual(extra["ttft_p95_ms"], 8.0)
+        self.assertEqual(extra["token_avg"], 120.5)
+        self.assertEqual(extra["output_tokens"], 640)
 
 
 if __name__ == "__main__":

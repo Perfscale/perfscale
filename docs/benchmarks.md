@@ -51,6 +51,7 @@ is perfscale's wrapping overhead — not the underlying tool. The standalone
 | `sharedvars` | Cross-VU shared state — the create → update → delete hand-off. Every engine runs the same loop through its own mechanism, no network I/O: **churn** (append → pop → increment) and **drain** (queue prefilled with `SV_PREFILL` items, pop → increment). Besides iterations/s it checks correctness: **Lost** = iterations − final counter, **Queue Δ** = items left − expected (up to VUS of either is a deadline-cut iteration, more is a race). perfscale `shared_variables` (memory driver, atomic ops); **k6 via a custom xk6-kv binary** (`K6_KV_BIN`; xk6-kv has no atomic pop/increment, so the claim is `list`+`delete` and the counter `get`+`set`); locust (module-level deque — one process, cooperative greenlets); JMeter (`props` with a `ConcurrentLinkedQueue` + `AtomicLong` from JSR223 Groovy) |
 | `sourceips` | Does `source_ips` lift the per-endpoint connection wall? `SRC_VUS` (default 6000) VUs each hold one keep-alive connection (`pool: dedicated` + 1s think time) against an ephemeral port range narrowed to `SRC_PORT_RANGE` (default `50000 53999` — 4000 ports; machine-wide sysctl, restored after), once from one source IP and once over `SRC_IPS_COUNT` (default 4) loopback addresses. Reports peak established connections (`ss`), connect errors, RPS. Linux + passwordless sudo (the CI runner); skipped elsewhere |
 | `pubsub` | Pub/sub: publish throughput and pub/sub roundtrip e2e latency (`std/pubsub@v1`) against a NATS broker (`BENCH_NATS_URL` — every row drives the same real broker) in `scope: exchange` (connect per iteration) and `scope: vu` (one connection per VU, with a fire-and-forget `flush: none` twin) postures, plus k6 rows via a **custom binary** built with the xk6-nats extension (stock k6 has no NATS module), in warm (connection per VU) and cold (connect per iteration — the fair twin of `scope: exchange`) postures |
+| `llm` | OpenAI streaming/non-streaming and Anthropic streaming completions against the self-contained `examples/llm-mock.py`: request throughput, TTFT, per-request token rate, output token counts, CPU and RSS. Real JSON/SSE and usage decoding without a GPU, API key or external network |
 | `specjbb` | **Opt-in** (never in the default suite list): [SPECjbb2015](https://www.spec.org/jbb2015/), a separate commercial Java benchmark — not an HTTP target and not a load-generator competitor. Reports the native max-jOPS / critical-jOPS (Java operations/s — **not** HTTP RPS) plus mode, duration, CPU and peak RSS |
 | `renaissance` | [Renaissance](https://renaissance.dev/) MIT suite (JVM workloads; default `finagle-http`): benchmark operation throughput (ops/s — **not** HTTP RPS) and per-operation time, plus duration, CPU and peak RSS. Runs in the daily CI default from the pinned, checksum-verified release jar |
 
@@ -154,6 +155,14 @@ the VU's JS runtime and intermittently panicking the k6 process under load —
 k6 e2e is not measurable with this extension, so e2e latency is native-only.
 k6 latencies are `Date.now()`-grained (1ms), so sub-millisecond publish
 samples read as 0 — compare Msg/s there, and the native rows for latency.
+
+The `llm` suite starts `examples/llm-mock.py` on `LLM_PORT` (default 18088)
+with 2ms TTFT and 2000 token/s pacing. OpenAI streaming, OpenAI non-streaming
+and Anthropic streaming rows exercise the real request bodies, SSE decoding
+and usage accounting. This is a client/scheduler regression benchmark, not a
+model or GPU benchmark: no API key, GPU or external network is needed. The
+mock target's own CPU/RSS is deliberately excluded from the load-generator
+resource columns. `LLM_DURATION` and `LLM_MAX_TOKENS` shape the runs.
 
 SyTester rows drive SyTester over its REST API: each row boots the JVM
 (`SYTESTER_JAVA`, Java 21+) from the release jar (`SYTESTER_JAR`, default
@@ -310,6 +319,7 @@ OUTPUT=report.md RESULTS=results.json ./scripts/bench.sh
 | `PUBSUB_DURATION` / `PUBSUB_PAYLOAD_BYTES` | `10s` / `256` | pubsub-suite per-scenario length / message payload size in bytes |
 | `BENCH_NATS_URL` | `nats://127.0.0.1:4222` | NATS broker URL for the pubsub suite's nats rows |
 | `K6_NATS_BIN` | `target/xk6-nats/k6` | Custom k6 with the xk6-nats extension for the pubsub-suite k6 rows (built by the bench workflow) |
+| `LLM_DURATION` / `LLM_MAX_TOKENS` / `LLM_PORT` | `10s` / `16` / `18088` | llm-suite run length / completion tokens per request / local mock port |
 | `SYT_RATE` / `SYT_WARMUP` / `SYT_MAX_VUS` | `10000` / `5s` / `256` | TPS the SyTester rows offer / its warm-up length / its gRPC sender pool |
 | `SYTESTER_JAR` / `SYTESTER_JAVA` / `SYT_PORT` | `target/sytester/SyTester.jar` / `java` / `18997` | SyTester release jar / Java 21+ binary / its REST port |
 | `SPECJBB_HOME` / `SPECJBB_JAR` | unset | SPECjbb2015 kit root / direct jar path — required for the opt-in `specjbb` suite (not bundled or downloaded) |

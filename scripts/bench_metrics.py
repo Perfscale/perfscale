@@ -4,7 +4,7 @@
 Subcommands:
   parse <kind> <file>            kind: text | locust-csv | ws-text |
                                  grpc-text | grpc-stream-text | db-text |
-                                 pubsub-text | tpc-text | jmeter-summary | jmeter-jtl | sytester-json |
+                                 pubsub-text | llm-text | tpc-text | jmeter-summary | jmeter-jtl | sytester-json |
                                  sharedvars-text | gcannon-json | zrk-json |
                                  arrival-text | specjbb-text | renaissance-text
                                  prints shell-evalable `key=value` lines
@@ -630,6 +630,37 @@ def parse_locust_csv(path):
     return out
 
 
+def parse_llm_text(content):
+    """Parse native std/llm runs: requests, TTFT, output rate and token counts."""
+    out = zeroed()
+    m = re.search(r"iterations[.\s]*:\s*(\d+)\s+([\d.]+)/s", content)
+    if m:
+        out["requests"] = int(m.group(1))
+        out["rps"] = float(m.group(2))
+    m = re.search(r"llm_ttft_ms[.\s]*:(.*)", content)
+    if m:
+        _trend_stats(out, m.group(1))
+    token_avg = token_p95 = 0.0
+    m = re.search(r"llm_tokens_per_sec[.\s]*:(.*)", content)
+    if m:
+        stats = dict(re.findall(r"(avg|p\(95\))=([\d.]+)", m.group(1)))
+        token_avg = float(stats.get("avg", 0))
+        token_p95 = float(stats.get("p(95)", 0))
+    m = re.search(r"llm_completion_tokens[.\s]*:\s*(\d+)", content)
+    output_tokens = int(m.group(1)) if m else 0
+    m = re.search(r"^llm[.\s]*:.*\bfailed=(\d+)", content, re.MULTILINE)
+    failed = int(m.group(1)) if m else 0
+    if out["requests"]:
+        out["err_pct"] = failed / out["requests"] * 100
+    out["parse_ok"] = 1 if out["requests"] and output_tokens else 0
+    return out, {
+        "ttft_p95_ms": out["p95_ms"],
+        "token_avg": token_avg,
+        "token_p95": token_p95,
+        "output_tokens": output_tokens,
+    }
+
+
 def cmd_parse(kind, path):
     extra = {}
     try:
@@ -653,6 +684,9 @@ def cmd_parse(kind, path):
         elif kind == "pubsub-text":
             with open(path, encoding="utf-8", errors="replace") as f:
                 metrics, extra = parse_pubsub_text(f.read())
+        elif kind == "llm-text":
+            with open(path, encoding="utf-8", errors="replace") as f:
+                metrics, extra = parse_llm_text(f.read())
         elif kind == "sytester-json":
             with open(path, encoding="utf-8", errors="replace") as f:
                 metrics, extra = parse_sytester_json(f.read())
