@@ -1,0 +1,83 @@
+name: soak
+
+on:
+  workflow_dispatch:
+    inputs:
+      vus:
+        description: "Virtual users per scenario"
+        default: "25"
+      duration:
+        description: "Duration per scenario"
+        default: "30m"
+  schedule:
+    - cron: "17 2 * * *"
+
+permissions:
+  contents: read
+
+jobs:
+  soak:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [raw, tls, auth]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.99.0
+      - uses: Swatinem/rust-cache@v2
+      - name: Build perfscale and fixtures
+        run: cargo build --release -p perfscale-cli --example raw_echo_server
+      - name: Start raw TCP/UDP echo
+        if: matrix.scenario == 'raw'
+        run: |
+          target/release/examples/raw_echo_server &
+          echo $! > /tmp/perfscale-soak-target.pid
+      - name: Start TLS/auth target
+        if: matrix.scenario != 'raw'
+        run: |
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
+            -keyout /tmp/perfscale-soak-key.pem \
+            -out /tmp/perfscale-soak-cert.pem \
+            -subj "/CN=localhost"
+          python3 examples/soak/https_server.py \
+            --cert /tmp/perfscale-soak-cert.pem --key /tmp/perfscale-soak-key.pem &
+          echo $! > /tmp/perfscale-soak-target.pid
+      - name: Wait for target
+        shell: bash
+        run: |
+          for i in $(seq 1 30); do
+            if [ "${{ matrix.scenario }}" = raw ]; then
+              nc -z 127.0.0.1 50052 && exit 0
+            else
+              curl -ks https://127.0.0.1:5443/tls && exit 0
+            fi
+            sleep 1
+          done
+          exit 1
+      - name: Run ${{ matrix.scenario }} soak
+        run: |
+          sed -e 's/^vus: .*/vus: ${{ inputs.vus || 25 }}/' \
+            -e "s/^duration: .*/duration: ${{ inputs.duration || '30m' }}/" \
+            examples/soak/config.yaml > /tmp/perfscale-soak-config.yaml
+          target/release/perfscale run \
+            -c /tmp/perfscale-soak-config.yaml \
+            -f "examples/soak/${{ matrix.scenario }}.test.yaml" \
+            --summary-export "soak-${{ matrix.scenario }}.json"
+      - name: Upload result
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: soak-${{ matrix.scenario }}-${{ github.run_id }}
+          path: soak-${{ matrix.scenario }}.json
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Stop target
+        if: always()
+        run: |
+          if [ -f /tmp/perfscale-soak-target.pid ]; then
+            kill "$(cat /tmp/perfscale-soak-target.pid)" || true
+          fi

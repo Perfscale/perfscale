@@ -1,0 +1,17 @@
+steps:
+  - use: std/http@v1
+    with:
+      url: https://127.0.0.1:5443/basic
+      insecure: true
+      headers:
+        Authorization: Basic c29hazpzZWNyZXQ=
+    check:
+      status: 200
+  - use: std/http@v1
+    with:
+      url: https://127.0.0.1:5443/bearer
+      insecure: true
+      headers:
+        Authorization: Bearer soak-token
+    check:
+      status: 200

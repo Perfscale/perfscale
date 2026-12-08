@@ -51,6 +51,8 @@ pub mod process;
 pub mod process;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod pubsub;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod raw;
 pub(crate) mod resources;
 pub mod runner;
 pub mod schedule;

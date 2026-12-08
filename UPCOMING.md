@@ -11,3 +11,13 @@ Release notes for the next release, written as features land.
 - If this file has no entries at tag time, the release falls back to
   auto-generated notes and the workflow prints a warning.
 -->
+
+- **Persistent raw TCP/UDP sessions**: new `std/tcp-connect@v1`,
+  `std/tcp-send@v1`, `std/tcp-recv@v1`, `std/tcp-close@v1` and matching UDP
+  actions support multi-exchange scenarios. `scope: vu` reuses sockets across
+  iterations, preserving TCP connections and UDP source ports for realistic
+  warm-load and soak testing.
+
+- **Scheduled soak coverage**: a daily workflow runs independent raw TCP/UDP,
+  TLS, Basic auth, and Bearer auth YAML scenarios with SLO thresholds and
+  downloadable JSON results.

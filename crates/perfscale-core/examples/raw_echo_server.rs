@@ -3,8 +3,13 @@ use tokio::net::{TcpListener, TcpStream, UdpSocket};
 
 async fn tcp_echo(mut stream: TcpStream) -> std::io::Result<()> {
     let mut buf = vec![0; 64 * 1024];
-    let n = stream.read(&mut buf).await?;
-    stream.write_all(&buf[..n]).await
+    loop {
+        let n = stream.read(&mut buf).await?;
+        if n == 0 {
+            return Ok(());
+        }
+        stream.write_all(&buf[..n]).await?;
+    }
 }
 
 #[tokio::main]

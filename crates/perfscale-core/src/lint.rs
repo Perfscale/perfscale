@@ -568,6 +568,11 @@ const GRAPHQL_WITH_FIELDS: [&str; 12] = [
     "schema_file",
     "pool",
 ];
+const RAW_CONNECT_WITH_FIELDS: [&str; 5] = ["host", "port", "address", "timeout", "scope"];
+const RAW_SEND_WITH_FIELDS: [&str; 4] = ["id", "send", "send_base64", "timeout"];
+const RAW_RECV_WITH_FIELDS: [&str; 4] = ["id", "read_bytes", "expect", "timeout"];
+const RAW_CLOSE_WITH_FIELDS: [&str; 1] = ["id"];
+
 // TCP and UDP share the same `with` fields; `read`/`expect` gate the reply.
 const RAW_NET_WITH_FIELDS: [&str; 9] = [
     "host",
@@ -791,6 +796,14 @@ fn lint_step(step: &Value, loc: &str, issues: &mut Vec<LintIssue>) {
                     "std/graphql@v1",
                     "std/tcp@v1",
                     "std/udp@v1",
+                    "std/tcp-connect@v1",
+                    "std/tcp-send@v1",
+                    "std/tcp-recv@v1",
+                    "std/tcp-close@v1",
+                    "std/udp-connect@v1",
+                    "std/udp-send@v1",
+                    "std/udp-recv@v1",
+                    "std/udp-close@v1",
                     "std/pubsub@v1",
                     "std/llm@v1",
                     "std/ws@v1",
@@ -848,6 +861,18 @@ fn lint_step(step: &Value, loc: &str, issues: &mut Vec<LintIssue>) {
             "std/http@v1" | "http" => Some(&HTTP_WITH_FIELDS),
             "std/graphql@v1" | "graphql" => Some(&GRAPHQL_WITH_FIELDS),
             "std/tcp@v1" | "tcp" | "std/udp@v1" | "udp" => Some(&RAW_NET_WITH_FIELDS),
+            "std/tcp-connect@v1" | "tcp-connect" | "std/udp-connect@v1" | "udp-connect" => {
+                Some(&RAW_CONNECT_WITH_FIELDS)
+            }
+            "std/tcp-send@v1" | "tcp-send" | "std/udp-send@v1" | "udp-send" => {
+                Some(&RAW_SEND_WITH_FIELDS)
+            }
+            "std/tcp-recv@v1" | "tcp-recv" | "std/udp-recv@v1" | "udp-recv" => {
+                Some(&RAW_RECV_WITH_FIELDS)
+            }
+            "std/tcp-close@v1" | "tcp-close" | "std/udp-close@v1" | "udp-close" => {
+                Some(&RAW_CLOSE_WITH_FIELDS)
+            }
             "std/pubsub@v1" | "pubsub" => Some(&PUBSUB_WITH_FIELDS),
             "std/llm@v1" | "llm" => Some(&LLM_WITH_FIELDS),
             "std/ws@v1" | "ws" => Some(&WS_SESSION_WITH_FIELDS),
@@ -1838,6 +1863,22 @@ fn is_known_action(action: &str) -> bool {
             | "tcp"
             | "std/udp@v1"
             | "udp"
+            | "std/tcp-connect@v1"
+            | "tcp-connect"
+            | "std/tcp-send@v1"
+            | "tcp-send"
+            | "std/tcp-recv@v1"
+            | "tcp-recv"
+            | "std/tcp-close@v1"
+            | "tcp-close"
+            | "std/udp-connect@v1"
+            | "udp-connect"
+            | "std/udp-send@v1"
+            | "udp-send"
+            | "std/udp-recv@v1"
+            | "udp-recv"
+            | "std/udp-close@v1"
+            | "udp-close"
             | "std/pubsub@v1"
             | "pubsub"
             | "std/llm@v1"

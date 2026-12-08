@@ -1,0 +1,8 @@
+steps:
+  - use: std/http@v1
+    with:
+      url: https://127.0.0.1:5443/tls
+      insecure: true
+    check:
+      status: 200
+      body_contains: '"ok":true'
