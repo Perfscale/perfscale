@@ -19,6 +19,7 @@ jobs:
         file:
           - crates/perfscale-core/src/step/mod.rs
           - crates/perfscale-core/src/step/db/tpc.rs
+        shard: [1/4, 2/4, 3/4, 4/4]
     steps:
       - uses: actions/checkout@v5
         with:
@@ -27,10 +28,12 @@ jobs:
         with:
           toolchain: 1.99.0
       - uses: Swatinem/rust-cache@v2
+        env:
+          CACHE_ON_FAILURE: "true"
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-mutants
-      - name: Test mutants in ${{ matrix.file }}
+      - name: Test mutants in ${{ matrix.file }} shard ${{ matrix.shard }}
         env:
           CARGO_BUILD_JOBS: "2"
-        run: cargo mutants -p perfscale-core --file "${{ matrix.file }}" --timeout 120 --no-times
+        run: cargo mutants -p perfscale-core --file "${{ matrix.file }}" --shard "${{ matrix.shard }}" --timeout 120 --no-times -- --lib

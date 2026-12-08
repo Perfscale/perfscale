@@ -460,7 +460,9 @@ fn scan_duration_ms(s: &str, strict: bool) -> Option<u64> {
         let start = i;
         let mut dot = false;
         while i < chars.len() && (chars[i].is_ascii_digit() || (chars[i] == '.' && !dot)) {
-            dot |= chars[i] == '.';
+            if chars[i] == '.' {
+                dot = true;
+            }
             i += 1;
         }
         let num: f64 = if start == i {

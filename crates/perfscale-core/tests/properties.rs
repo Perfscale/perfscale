@@ -46,9 +46,9 @@ fn run_config_json_contract_roundtrips_generated_valid_configs() {
         let config: RunConfig = serde_json::from_value(json!({
             "vus": next_random(&mut state) % 1_024 + 1,
             "duration": format!("{}s", next_random(&mut state) % 3_600 + 1),
-            "allow_file_actions": next_random(&mut state) % 2 == 0,
-            "allow_process_actions": next_random(&mut state) % 2 == 0,
-            "allow_library_capabilities": next_random(&mut state) % 2 == 0,
+            "allow_file_actions": next_random(&mut state).is_multiple_of(2),
+            "allow_process_actions": next_random(&mut state).is_multiple_of(2),
+            "allow_library_capabilities": next_random(&mut state).is_multiple_of(2),
             "seed": next_random(&mut state),
             "max_response_body_bytes": next_random(&mut state) % 1_000_000 + 1,
         }))

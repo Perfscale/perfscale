@@ -768,6 +768,59 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn sqlite_tpcab_initializes_every_row_across_insert_batches() {
+        let ctx = Context::new();
+        let connected = execute_action(
+            "std/db-connect@v1",
+            &json!({ "driver": "sqlite", "dsn": "sqlite::memory:" }),
+            &ctx,
+            "connect",
+        )
+        .await;
+        assert!(connected.success, "{:?}", connected.logs);
+        let id = connected.value["id"].as_str().unwrap();
+        let accounts = INSERT_BATCH + 3;
+        let tellers = INSERT_BATCH + 2;
+        let initialized = execute_action(
+            "std/db-tpcab-init@v1",
+            &json!({
+                "id": id,
+                "branches": 2,
+                "accounts_per_branch": accounts,
+                "tellers_per_branch": tellers,
+            }),
+            &ctx,
+            "init",
+        )
+        .await;
+        assert!(initialized.success, "{:?}", initialized.logs);
+
+        for (table, id_column, per_branch) in [
+            ("tpc_account", "aid", accounts),
+            ("tpc_teller", "tid", tellers),
+        ] {
+            let output = execute_action(
+                "std/db-query@v1",
+                &json!({
+                    "id": id,
+                    "query": format!(
+                        "SELECT COUNT(*) AS rows, COUNT(DISTINCT {id_column}) AS ids, MIN({id_column}) AS first, MAX({id_column}) AS last FROM {table}"
+                    ),
+                }),
+                &ctx,
+                "verify batches",
+            )
+            .await;
+            assert!(output.success, "{table}: {:?}", output.logs);
+            let expected = per_branch * 2;
+            assert_eq!(output.value["data"][0]["rows"], expected, "{table}");
+            assert_eq!(output.value["data"][0]["ids"], expected, "{table}");
+            assert_eq!(output.value["data"][0]["first"], 1, "{table}");
+            assert_eq!(output.value["data"][0]["last"], expected, "{table}");
+        }
+    }
+
     #[test]
     fn timeout_defaults_and_overrides_are_preserved() {
         assert_eq!(timeout(&json!({}), DEFAULT_TX_TIMEOUT_MS), 30_000);
