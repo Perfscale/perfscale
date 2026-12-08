@@ -292,12 +292,12 @@ pub(crate) async fn tpcab_init_action(
         Ok(pair) => pair,
         Err(msg) => return err(step_name, &msg),
     };
-    if conn.per_query || conn.tx.is_some() {
-        let why = if conn.per_query {
-            "TPC-A/B initialization requires a persistent connection"
-        } else {
-            "TPC-A/B initialization cannot run inside an open transaction"
-        };
+    let rejection = match (conn.per_query, conn.tx.is_some()) {
+        (true, _) => Some("TPC-A/B initialization requires a persistent connection"),
+        (false, true) => Some("TPC-A/B initialization cannot run inside an open transaction"),
+        (false, false) => None,
+    };
+    if let Some(why) = rejection {
         ctx.resources.put_back_db(id, conn);
         return err(step_name, why);
     }
@@ -675,6 +675,13 @@ mod tests {
     use super::*;
     use crate::step::actions::execute_action;
 
+    fn assert_duration_matches_wall(value: &Value, started: Instant) {
+        let reported = value["duration_ms"].as_f64().unwrap();
+        let outer_ms = started.elapsed().as_secs_f64() * 1000.0;
+        assert!(reported >= 0.0 && reported <= outer_ms, "{value}");
+        assert!(reported >= outer_ms / 10.0, "{value}, outer={outer_ms}ms");
+    }
+
     #[test]
     fn shape_validation_rejects_empty_id_spaces() {
         for (field, value) in [
@@ -717,6 +724,7 @@ mod tests {
         assert_eq!(initialized.value["tellers"], 6);
 
         for _ in 0..25 {
+            let started = Instant::now();
             let output = execute_action(
                 "std/db-tpcab@v1",
                 &json!({
@@ -732,6 +740,12 @@ mod tests {
             assert!(output.success, "{:?}", output.logs);
             assert_eq!(output.value["metrics"]["db_tpcab_transactions"], 1);
             assert_eq!(output.value["rows_affected"], 4);
+            assert_duration_matches_wall(&output.value, started);
+            assert!(output.value["duration_ms"].as_f64().unwrap() > 0.0);
+            assert_eq!(
+                output.value["metrics"]["db_tpcab_duration"][0],
+                output.value["duration_ms"]
+            );
         }
 
         let history = execute_action(
@@ -765,6 +779,128 @@ mod tests {
                 output.value["data"][0]["total"], history.value["data"][0]["total"],
                 "{table} must equal the history sum"
             );
+        }
+    }
+
+    #[tokio::test]
+    async fn sqlite_tpcab_initializes_every_row_across_insert_batches() {
+        let ctx = Context::new();
+        let connected = execute_action(
+            "std/db-connect@v1",
+            &json!({ "driver": "sqlite", "dsn": "sqlite::memory:" }),
+            &ctx,
+            "connect",
+        )
+        .await;
+        assert!(connected.success, "{:?}", connected.logs);
+        let id = connected.value["id"].as_str().unwrap();
+        let accounts = INSERT_BATCH + 3;
+        let tellers = INSERT_BATCH + 2;
+        let started = Instant::now();
+        let initialized = execute_action(
+            "std/db-tpcab-init@v1",
+            &json!({
+                "id": id,
+                "branches": 2,
+                "accounts_per_branch": accounts,
+                "tellers_per_branch": tellers,
+            }),
+            &ctx,
+            "init",
+        )
+        .await;
+        assert!(initialized.success, "{:?}", initialized.logs);
+        assert_duration_matches_wall(&initialized.value, started);
+        assert!(initialized.value["duration_ms"].as_f64().unwrap() > 0.0);
+        assert_eq!(
+            initialized.value["metrics"]["db_tpcab_init_duration"][0],
+            initialized.value["duration_ms"]
+        );
+
+        for (table, id_column, per_branch) in [
+            ("tpc_account", "aid", accounts),
+            ("tpc_teller", "tid", tellers),
+        ] {
+            let output = execute_action(
+                "std/db-query@v1",
+                &json!({
+                    "id": id,
+                    "query": format!(
+                        "SELECT COUNT(*) AS rows, COUNT(DISTINCT {id_column}) AS ids, MIN({id_column}) AS first, MAX({id_column}) AS last FROM {table}"
+                    ),
+                }),
+                &ctx,
+                "verify batches",
+            )
+            .await;
+            assert!(output.success, "{table}: {:?}", output.logs);
+            let expected = per_branch * 2;
+            assert_eq!(output.value["data"][0]["rows"], expected, "{table}");
+            assert_eq!(output.value["data"][0]["ids"], expected, "{table}");
+            assert_eq!(output.value["data"][0]["first"], 1, "{table}");
+            assert_eq!(output.value["data"][0]["last"], expected, "{table}");
+        }
+    }
+
+    #[test]
+    fn timeout_defaults_and_overrides_are_preserved() {
+        assert_eq!(timeout(&json!({}), DEFAULT_TX_TIMEOUT_MS), 30_000);
+        assert_eq!(timeout(&json!({}), DEFAULT_INIT_TIMEOUT_MS), 300_000);
+        assert_eq!(timeout(&json!({ "timeout_ms": 42 }), 30_000), 42);
+        assert_eq!(timeout(&json!({ "timeout_ms": "84" }), 30_000), 84);
+    }
+
+    #[test]
+    fn generated_shapes_and_insert_batches_stay_in_range() {
+        let mut state = 0x51a7e_u64;
+        for _ in 0..1_000 {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            let shape = TpcShape {
+                branches: state % 7 + 1,
+                accounts_per_branch: state % 31 + 1,
+                tellers_per_branch: state % 11 + 1,
+            };
+            let parsed = parse_shape(&json!({
+                "branches": shape.branches,
+                "accounts_per_branch": shape.accounts_per_branch,
+                "tellers_per_branch": shape.tellers_per_branch,
+            }))
+            .unwrap();
+            assert!(parsed.branches * parsed.accounts_per_branch <= i64::MAX as u64);
+            assert!(parsed.branches * parsed.tellers_per_branch <= i64::MAX as u64);
+            let ids = random_ids(&Context::new(), parsed).unwrap();
+            assert!(ids.aid > 0 && ids.bid > 0 && ids.tid > 0);
+            assert!(ids.delta >= 1 && ids.delta <= 1_000);
+            assert!(ids.bid as u64 <= parsed.branches);
+            assert!(ids.aid as u64 <= parsed.branches * parsed.accounts_per_branch);
+            assert!(ids.tid as u64 <= parsed.branches * parsed.tellers_per_branch);
+            assert_eq!(
+                (ids.aid - 1) / parsed.accounts_per_branch as i64,
+                ids.bid - 1
+            );
+            assert_eq!(
+                (ids.tid - 1) / parsed.tellers_per_branch as i64,
+                ids.bid - 1
+            );
+        }
+
+        for (rows, columns) in [(1, 3), (2, 4), (1_000, 4)] {
+            let sql = insert_sql(
+                "INSERT INTO tpc_account VALUES",
+                rows,
+                columns,
+                pg_placeholder,
+            );
+            let expected = (1..=(rows as usize) * columns)
+                .map(|index| format!("${index}"))
+                .collect::<Vec<_>>();
+            for placeholder in expected {
+                assert!(sql.contains(&placeholder), "missing {placeholder}: {sql}");
+            }
+            assert!(!sql.ends_with(','));
+            assert!(insert_sql("INSERT", rows, columns, question_placeholder).contains('?'));
         }
     }
 
@@ -825,6 +961,43 @@ mod tests {
             return;
         };
         server_tpcab_flow("mysql", &dsn).await;
+    }
+
+    #[test]
+    fn random_ids_prefer_the_vu_home_branch() {
+        let mut ctx = Context::new();
+        ctx.run_seed = Some(0x85);
+        ctx.set_vu_id(2);
+        let shape = TpcShape {
+            branches: 3,
+            accounts_per_branch: 30,
+            tellers_per_branch: 10,
+        };
+        let home = (0..500)
+            .filter(|_| random_ids(&ctx, shape).unwrap().bid == 2)
+            .count();
+        assert!(home > 350, "85% home-branch choice regressed: {home}/500");
+        assert!(home < 490, "remote branch choice disappeared: {home}/500");
+    }
+
+    #[tokio::test]
+    async fn tpcab_init_rejects_an_open_transaction() {
+        let ctx = Context::new();
+        let connected = execute_action(
+            "std/db-connect@v1",
+            &json!({ "driver": "sqlite", "dsn": "sqlite::memory:" }),
+            &ctx,
+            "connect",
+        )
+        .await;
+        assert!(connected.success, "{:?}", connected.logs);
+        let id = connected.value["id"].as_str().unwrap();
+        let begun = execute_action("std/db-tx-begin@v1", &json!({ "id": id }), &ctx, "begin").await;
+        assert!(begun.success, "{:?}", begun.logs);
+        let initialized =
+            execute_action("std/db-tpcab-init@v1", &json!({ "id": id }), &ctx, "init").await;
+        assert!(!initialized.success);
+        assert!(initialized.logs[0].1.contains("open transaction"));
     }
 
     #[tokio::test]
