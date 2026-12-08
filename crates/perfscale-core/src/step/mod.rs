@@ -489,12 +489,15 @@ fn scan_duration_ms(s: &str, strict: bool) -> Option<u64> {
             };
             i += 1;
             u
-        } else {
+        } else if strict {
             // Bare number = seconds, but only as the final token — a stray
             // letter after it ("1h30x") is a typo, not a unit.
-            if strict && i < chars.len() {
+            if i != chars.len() {
                 return None;
             }
+            total += num * 1_000.0;
+            break;
+        } else {
             1_000.0
         };
         total += num * unit_ms;

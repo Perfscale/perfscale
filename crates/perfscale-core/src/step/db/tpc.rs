@@ -732,6 +732,11 @@ mod tests {
             assert!(output.success, "{:?}", output.logs);
             assert_eq!(output.value["metrics"]["db_tpcab_transactions"], 1);
             assert_eq!(output.value["rows_affected"], 4);
+            assert!(output.value["duration_ms"].as_f64().unwrap() > 0.0);
+            assert_eq!(
+                output.value["metrics"]["db_tpcab_duration"][0],
+                output.value["duration_ms"]
+            );
         }
 
         let history = execute_action(
@@ -795,6 +800,11 @@ mod tests {
         )
         .await;
         assert!(initialized.success, "{:?}", initialized.logs);
+        assert!(initialized.value["duration_ms"].as_f64().unwrap() > 0.0);
+        assert_eq!(
+            initialized.value["metrics"]["db_tpcab_init_duration"][0],
+            initialized.value["duration_ms"]
+        );
 
         for (table, id_column, per_branch) in [
             ("tpc_account", "aid", accounts),
@@ -855,6 +865,8 @@ mod tests {
             assert!(ids.bid as u64 <= parsed.branches);
             assert!(ids.aid as u64 <= parsed.branches * parsed.accounts_per_branch);
             assert!(ids.tid as u64 <= parsed.branches * parsed.tellers_per_branch);
+            assert_eq!((ids.aid - 1) / parsed.accounts_per_branch as i64, ids.bid - 1);
+            assert_eq!((ids.tid - 1) / parsed.tellers_per_branch as i64, ids.bid - 1);
         }
 
         for (rows, columns) in [(1, 3), (2, 4), (1_000, 4)] {
@@ -932,6 +944,54 @@ mod tests {
             return;
         };
         server_tpcab_flow("mysql", &dsn).await;
+    }
+
+    #[test]
+    fn random_ids_prefer_the_vu_home_branch() {
+        let mut ctx = Context::new();
+        ctx.run_seed = Some(0x85);
+        ctx.set_vu_id(2);
+        let shape = TpcShape {
+            branches: 3,
+            accounts_per_branch: 30,
+            tellers_per_branch: 10,
+        };
+        let home = (0..500)
+            .filter(|_| random_ids(&ctx, shape).unwrap().bid == 2)
+            .count();
+        assert!(home > 350, "85% home-branch choice regressed: {home}/500");
+        assert!(home < 490, "remote branch choice disappeared: {home}/500");
+    }
+
+    #[tokio::test]
+    async fn tpcab_init_rejects_an_open_transaction() {
+        let ctx = Context::new();
+        let connected = execute_action(
+            "std/db-connect@v1",
+            &json!({ "driver": "sqlite", "dsn": "sqlite::memory:" }),
+            &ctx,
+            "connect",
+        )
+        .await;
+        assert!(connected.success, "{:?}", connected.logs);
+        let id = connected.value["id"].as_str().unwrap();
+        let begun = execute_action(
+            "std/db-tx-begin@v1",
+            &json!({ "id": id }),
+            &ctx,
+            "begin",
+        )
+        .await;
+        assert!(begun.success, "{:?}", begun.logs);
+        let initialized = execute_action(
+            "std/db-tpcab-init@v1",
+            &json!({ "id": id }),
+            &ctx,
+            "init",
+        )
+        .await;
+        assert!(!initialized.success);
+        assert!(initialized.logs[0].1.contains("open transaction"));
     }
 
     #[tokio::test]

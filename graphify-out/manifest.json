@@ -4565,8 +4565,8 @@
     "semantic_hash": ""
   },
   "/Users/vitaliharadkou/Documents/git/perfscale-org/.worktrees/perfscale-stability/crates/perfscale-core/src/step/db/tpc.rs": {
-    "mtime": 1796712434.7407215,
-    "ast_hash": "bfff1e24244cb7fbb5929bcd4b1aa006",
+    "mtime": 1796720002.5368173,
+    "ast_hash": "7888d971573f25e1a2a187ed000801d1",
     "semantic_hash": ""
   },
   "/Users/vitaliharadkou/Documents/git/perfscale-org/.worktrees/perfscale-stability/crates/perfscale-core/src/step/graphql.rs": {
@@ -4610,8 +4610,8 @@
     "semantic_hash": ""
   },
   "/Users/vitaliharadkou/Documents/git/perfscale-org/.worktrees/perfscale-stability/crates/perfscale-core/src/step/mod.rs": {
-    "mtime": 1796712416.465775,
-    "ast_hash": "6a4d988aa776cb0f991962d11f8ff45c",
+    "mtime": 1796719803.200011,
+    "ast_hash": "14cc2a1cb17ff0fd2cfa19bc4e85ed4b",
     "semantic_hash": ""
   },
   "/Users/vitaliharadkou/Documents/git/perfscale-org/.worktrees/perfscale-stability/crates/perfscale-core/src/step/params.rs": {
@@ -4809,16 +4809,6 @@
     "ast_hash": "020de67b5b228f6b0e9a9a42ba137c40",
     "semantic_hash": ""
   },
-  "/Users/vitaliharadkou/Documents/git/perfscale-org/.worktrees/perfscale-stability/mutants.out/lock.json": {
-    "mtime": 1796712619.289715,
-    "ast_hash": "c60de4c7d63e701653e0e56550c33bb4",
-    "semantic_hash": ""
-  },
-  "/Users/vitaliharadkou/Documents/git/perfscale-org/.worktrees/perfscale-stability/mutants.out/mutants.json": {
-    "mtime": 1796712619.2934456,
-    "ast_hash": "127730d12caff3e0cd49ad72847c6c19",
-    "semantic_hash": ""
-  },
   "/Users/vitaliharadkou/Documents/git/perfscale-org/.worktrees/perfscale-stability/npm/build-npm-packages.mjs": {
     "mtime": 1796670882.137066,
     "ast_hash": "3234f3ac11d996ea66c7e1f922b7de36",
@@ -4900,8 +4890,8 @@
     "semantic_hash": ""
   },
   "/Users/vitaliharadkou/Documents/git/perfscale-org/.worktrees/perfscale-stability/.github/workflows/mutants.yml": {
-    "mtime": 1796712464.8549914,
-    "ast_hash": "c82a6db75afcfcbea946e0151b024e8c",
+    "mtime": 1796718396.9024189,
+    "ast_hash": "b0b4aba1d826ab481663c5b4f87c3e75",
     "semantic_hash": ""
   },
   "/Users/vitaliharadkou/Documents/git/perfscale-org/.worktrees/perfscale-stability/.github/workflows/publish-wasm-packages.yml": {
@@ -5422,26 +5412,6 @@
   "/Users/vitaliharadkou/Documents/git/perfscale-org/.worktrees/perfscale-stability/examples/with-setup.test.yaml": {
     "mtime": 1796670881.4235456,
     "ast_hash": "e2c3d2ce94e4d261f42ad05352354980",
-    "semantic_hash": ""
-  },
-  "/Users/vitaliharadkou/Documents/git/perfscale-org/.worktrees/perfscale-stability/mutants.out/caught.txt": {
-    "mtime": 1796712619.289905,
-    "ast_hash": "d41d8cd98f00b204e9800998ecf8427e",
-    "semantic_hash": ""
-  },
-  "/Users/vitaliharadkou/Documents/git/perfscale-org/.worktrees/perfscale-stability/mutants.out/missed.txt": {
-    "mtime": 1796712619.2898567,
-    "ast_hash": "d41d8cd98f00b204e9800998ecf8427e",
-    "semantic_hash": ""
-  },
-  "/Users/vitaliharadkou/Documents/git/perfscale-org/.worktrees/perfscale-stability/mutants.out/timeout.txt": {
-    "mtime": 1796712619.2899919,
-    "ast_hash": "d41d8cd98f00b204e9800998ecf8427e",
-    "semantic_hash": ""
-  },
-  "/Users/vitaliharadkou/Documents/git/perfscale-org/.worktrees/perfscale-stability/mutants.out/unviable.txt": {
-    "mtime": 1796712619.2899435,
-    "ast_hash": "d41d8cd98f00b204e9800998ecf8427e",
     "semantic_hash": ""
   },
   "/Users/vitaliharadkou/Documents/git/perfscale-org/.worktrees/perfscale-stability/prompts/perfscale-generate.prompt.md": {
