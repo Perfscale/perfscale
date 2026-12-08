@@ -18,7 +18,7 @@ on:
         default: "5"
       suites:
         description: "Suites to run (see scripts/bench.sh; 'renaissance' runs in the default from the pinned CI jar; 'specjbb' is opt-in — needs a caller-supplied SPECjbb2015 kit via SPECJBB_HOME/SPECJBB_JAR and is never in the default)"
-        default: "overhead throughput startup scaling saturation latency yaml ws boundary tls library grpc raw tpc graphql db pubsub sharedvars sourceips renaissance"
+        default: "overhead throughput startup scaling saturation latency yaml ws boundary tls library grpc raw tpc graphql db pubsub sharedvars sourceips renaissance llm"
       graphql_duration:
         description: "Run duration per GraphQL scenario (e.g. 10s, 30s)"
         default: "10s"
@@ -474,7 +474,7 @@ jobs:
           VUS: ${{ github.event.inputs.vus || '10' }}
           DURATION: ${{ github.event.inputs.duration || '30s' }}
           RUNS: ${{ github.event.inputs.runs || '5' }}
-          SUITES: ${{ github.event.inputs.suites || 'overhead throughput startup scaling saturation latency yaml ws boundary tls library grpc raw tpc graphql db pubsub sharedvars sourceips renaissance' }}
+          SUITES: ${{ github.event.inputs.suites || 'overhead throughput startup scaling saturation latency yaml ws boundary tls library grpc raw tpc graphql db pubsub sharedvars sourceips renaissance llm' }}
           APPS: ${{ github.event.inputs.apps || 'k6 jmeter locust sytester gcannon zrk' }}
           SYTESTER_JAR: ${{ github.workspace }}/target/sytester/SyTester.jar
           SYTESTER_JAVA: /usr/lib/jvm/java-21-openjdk-amd64/bin/java

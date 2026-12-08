@@ -52,6 +52,7 @@ perfscale, а не самого инструмента. Отдельные на�
 | `sharedvars` | Общее изменяемое состояние между VU — передача объектов create → update → delete. Каждый движок крутит одинаковый цикл своим механизмом, без сети: **churn** (append → pop → increment) и **drain** (очередь предзаполнена `SV_PREFILL` элементами, pop → increment). Кроме итераций/с проверяет корректность: **Lost** = итерации − финальный счётчик, **Queue Δ** = остаток − ожидаемое (до VUS — итерации, оборванные дедлайном, больше — гонка). perfscale `shared_variables` (memory-драйвер, атомарные операции); **k6 через кастомный бинарь с xk6-kv** (`K6_KV_BIN`; в xk6-kv нет атомарных pop/increment, поэтому забор — `list`+`delete`, счётчик — `get`+`set`); locust (deque на уровне модуля — один процесс, кооперативные greenlet'ы); JMeter (`props` с `ConcurrentLinkedQueue` + `AtomicLong` из JSR223 Groovy) |
 | `sourceips` | Снимает ли `source_ips` потолок соединений на один эндпоинт? `SRC_VUS` (по умолчанию 6000) VU держат по одному keep-alive соединению (`pool: dedicated` + think time 1s) при диапазоне эфемерных портов, суженном до `SRC_PORT_RANGE` (по умолчанию `50000 53999` — 4000 портов; sysctl на всю машину, восстанавливается после), сначала с одного IP источника, затем с `SRC_IPS_COUNT` (по умолчанию 4) loopback-адресов. Показывает пик установленных соединений (`ss`), ошибки соединения, RPS. Linux + sudo без пароля (CI-раннер); в остальных случаях пропускается |
 | `pubsub` | Pub/sub: пропускная способность publish и e2e-латентность roundtrip pub/sub (`std/pubsub@v1`) против NATS-брокера (`BENCH_NATS_URL` — каждая строка ходит в тот же реальный брокер) в позициях `scope: exchange` (соединение на итерацию) и `scope: vu` (одно соединение на VU, с fire-and-forget двойником `flush: none`), плюс строки k6 через **кастомный бинарь** с расширением xk6-nats (в стоковом k6 NATS-модуля нет) в тёплой (соединение на VU) и холодной (соединение на итерацию — честный двойник `scope: exchange`) позициях |
+| `llm` | OpenAI streaming/non-streaming и Anthropic streaming против автономного `examples/llm-mock.py`: throughput запросов, TTFT, token rate на запрос, output tokens, CPU и RSS. Настоящие JSON/SSE и usage без GPU, API-ключа или внешней сети |
 | `specjbb` | **Только по явному выбору** (никогда не входит в список по умолчанию): [SPECjbb2015](https://www.spec.org/jbb2015/) — отдельный коммерческий Java-бенчмарк, не HTTP-цель и не конкурент генераторам нагрузки. Показывает родные max-jOPS / critical-jOPS (Java-операции/с — **не** HTTP RPS), а также режим, длительность, CPU и пиковый RSS |
 | `renaissance` | Набор [Renaissance](https://renaissance.dev/) (MIT-дистрибутив; JVM-нагрузки; по умолчанию `finagle-http`): пропускная способность операций бенчмарка (ops/s — **не** HTTP RPS) и время операции, а также длительность, CPU и пиковый RSS. Входит в ежедневный CI-прогон из закреплённого, проверенного по sha256 релизного jar |
 
@@ -161,6 +162,14 @@ k6 этим расширением не измеряется, поэтому e2e
 Латентности k6 имеют гранулярность `Date.now()` (1 мс), поэтому
 субмиллисекундные publish-замеры читаются как 0 — там сравнивайте Msg/s, а
 латентность — по нативным строкам.
+
+Набор `llm` запускает `examples/llm-mock.py` на `LLM_PORT` (по умолчанию
+18088) с TTFT 2 мс и генерацией 2000 token/s. Строки OpenAI streaming,
+OpenAI non-streaming и Anthropic streaming проверяют настоящие request body,
+SSE-декодирование и usage. Это регрессионный benchmark клиента и планировщика,
+не модели или GPU: API-ключ, GPU и внешняя сеть не нужны. CPU/RSS самого mock
+не входят в колонки генератора. `LLM_DURATION` и `LLM_MAX_TOKENS` управляют
+длительностью и размером ответа.
 
 Строки SyTester управляют им через REST API: каждая строка поднимает JVM
 (`SYTESTER_JAVA`, Java 21+) из релизного jar (`SYTESTER_JAR`, по умолчанию
@@ -319,6 +328,7 @@ OUTPUT=report.md RESULTS=results.json ./scripts/bench.sh
 | `PUBSUB_DURATION` / `PUBSUB_PAYLOAD_BYTES` | `10s` / `256` | длительность сценария набора pubsub / размер нагрузки сообщения в байтах |
 | `BENCH_NATS_URL` | `nats://127.0.0.1:4222` | URL NATS-брокера для nats-строк набора pubsub |
 | `K6_NATS_BIN` | `target/xk6-nats/k6` | Кастомный k6 с расширением xk6-nats для строк k6 набора pubsub (собирается bench-workflow) |
+| `LLM_DURATION` / `LLM_MAX_TOKENS` / `LLM_PORT` | `10s` / `16` / `18088` | длительность llm-сценария / completion tokens на запрос / порт локального mock |
 | `SYT_RATE` / `SYT_WARMUP` / `SYT_MAX_VUS` | `10000` / `5s` / `256` | TPS, который подают строки SyTester / длительность его прогрева / пул отправителей gRPC |
 | `SYTESTER_JAR` / `SYTESTER_JAVA` / `SYT_PORT` | `target/sytester/SyTester.jar` / `java` / `18997` | релизный jar SyTester / бинарь Java 21+ / его REST-порт |
 | `SPECJBB_HOME` / `SPECJBB_JAR` | не заданы | Корень комплекта SPECjbb2015 / прямой путь к jar — обязательны для набора `specjbb` (не поставляется и не скачивается) |

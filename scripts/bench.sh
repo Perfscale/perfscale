@@ -101,9 +101,10 @@ set -euo pipefail
 #                 selected with an invalid kit path the bench FAILS — no fake
 #                 success.
 #
-# No llm suite: the engine's LLM driver needs a backing endpoint with
-# meaningful semantics, which doesn't fit a bench CI job cleanly. Add it
-# when a self-contained target exists.
+#   llm         – OpenAI and Anthropic streaming plus OpenAI non-streaming
+#                 completions against examples/llm-mock.py. Reports request
+#                 throughput, TTFT, token rate and token counts without a GPU
+#                 or an external API key.
 #
 # JMeter joins only the hyperfine suites (overhead/startup): its non-GUI
 # console summary has no percentiles, so it is not part of the throughput
@@ -135,10 +136,10 @@ PORT="${PORT:-18999}"
 TLS_PORT="${TLS_PORT:-18998}"
 OUTPUT="${OUTPUT:-bench-report.md}"
 RESULTS="${RESULTS:-bench-results.json}"
-KNOWN_SUITES="overhead throughput startup scaling saturation latency yaml ws boundary tls library grpc raw tpc graphql db pubsub sharedvars sourceips renaissance specjbb"
+KNOWN_SUITES="overhead throughput startup scaling saturation latency yaml ws boundary tls library grpc raw tpc graphql db pubsub sharedvars sourceips renaissance llm specjbb"
 # specjbb is deliberately excluded from the default: it is opt-in only (a
 # separate commercial benchmark whose kit the caller must supply).
-DEFAULT_SUITES="overhead throughput startup scaling saturation latency yaml ws boundary tls library grpc raw tpc graphql db pubsub sharedvars sourceips renaissance"
+DEFAULT_SUITES="overhead throughput startup scaling saturation latency yaml ws boundary tls library grpc raw tpc graphql db pubsub sharedvars sourceips renaissance llm"
 SUITES="${SUITES:-$DEFAULT_SUITES}"
 # Competitor engines whose rows join the tables, space-separated (perfscale's
 # own rows always run). k6 also gates its custom xk6-sql / xk6-nats builds.
@@ -174,6 +175,9 @@ GRPC_WARM_CALLS="${GRPC_WARM_CALLS:-10}"
 GRPC_STREAM_MESSAGES="${GRPC_STREAM_MESSAGES:-10}"
 RAW_DURATION="${RAW_DURATION:-10s}"
 RAW_PAYLOAD_BYTES="${RAW_PAYLOAD_BYTES:-256}"
+LLM_DURATION="${LLM_DURATION:-10s}"
+LLM_PORT="${LLM_PORT:-18088}"
+LLM_MAX_TOKENS="${LLM_MAX_TOKENS:-16}"
 TPC_DURATION="${TPC_DURATION:-10s}"
 GQL_DURATION="${GQL_DURATION:-10s}"
 # sourceips suite: standing keep-alive connections (one per VU) against a
@@ -251,6 +255,7 @@ TLS_SERVE_PID=""
 GRPC_SERVE_PID=""
 RAW_SERVE_PID=""
 GQL_SERVE_PID=""
+LLM_SERVE_PID=""
 SRC_ORIG_RANGE=""
 cleanup() {
   # sourceips suite narrows a machine-wide sysctl — always put it back.
@@ -260,6 +265,7 @@ cleanup() {
   [[ -n "$GRPC_SERVE_PID" ]] && kill "$GRPC_SERVE_PID" 2>/dev/null || true
   [[ -n "$RAW_SERVE_PID" ]] && kill "$RAW_SERVE_PID" 2>/dev/null || true
   [[ -n "$GQL_SERVE_PID" ]] && kill "$GQL_SERVE_PID" 2>/dev/null || true
+  [[ -n "$LLM_SERVE_PID" ]] && kill "$LLM_SERVE_PID" 2>/dev/null || true
   rm -rf "$WORKDIR"
 }
 trap cleanup EXIT
@@ -450,6 +456,19 @@ if has_suite graphql; then
     fi
   else
     echo "skipping graphql suite: failed to build graphql_server" >&2
+  fi
+fi
+
+LLM_TARGET="http://127.0.0.1:${LLM_PORT}"
+HAS_LLM=0
+if has_suite llm; then
+  TTFT_MS=2 TOK_S=2000 FAIL_PCT=0 python3 "$ROOT/examples/llm-mock.py" \
+    --port "$LLM_PORT" >"$WORKDIR/llm-serve.log" 2>&1 &
+  LLM_SERVE_PID=$!
+  if wait_for "$LLM_TARGET/health"; then
+    HAS_LLM=1
+  else
+    echo "skipping llm suite: llm-mock.py never came up" >&2
   fi
 fi
 
@@ -1694,6 +1713,31 @@ steps:
         until_contains: "m:\${vu}-\${seq}:"
         timeout_ms: 5000
 EOF
+fi
+
+if [[ "$HAS_LLM" == 1 ]]; then
+  for scenario in openai-stream openai-non-stream anthropic-stream; do
+    endpoint=openai
+    path=/v1/chat/completions
+    stream=true
+    case "$scenario" in
+      openai-non-stream) stream=false ;;
+      anthropic-stream) endpoint=anthropic; path=/v1/messages ;;
+    esac
+    cat >"$WORKDIR/llm-$scenario.yaml" <<EOF
+steps:
+  - name: $scenario
+    use: std/llm@v1
+    with:
+      endpoint: $endpoint
+      url: "$LLM_TARGET$path"
+      model: mock
+      prompt: "Measure sustained token streaming under load"
+      max_tokens: $LLM_MAX_TOKENS
+      stream: $stream
+      timeout_ms: 10000
+EOF
+  done
 fi
 
 # k6 pubsub scenario (custom xk6-nats binary — the rongfengliang fork of
@@ -3690,6 +3734,47 @@ if has_suite pubsub; then
     echo "Metrics share names on both sides (\`pubsub_msgs_published\`,"
     echo "\`pubsub_publish_ms\`, \`pubsub_e2e_ms\`, \`pubsub_errors\`), parsed"
     echo "by one pubsub-text parser._"
+  } >>"$OUTPUT"
+fi
+
+# --- llm ---------------------------------------------------------------------
+
+if has_suite llm && [[ "$HAS_LLM" == 1 ]]; then
+  echo "suite: llm" >&2
+  section "LLM (${VUS} VUs, ${LLM_DURATION} per scenario, ${LLM_MAX_TOKENS} output tokens)"
+  {
+    echo "| Scenario | Requests | Req/s | TTFT p95 ms | Tokens/s avg | Tokens/s p95 | Output tokens | Err | CPU per req | Peak RSS |"
+    echo "|---|---:|---:|---:|---:|---:|---:|---:|---:|---|"
+  } >>"$OUTPUT"
+  for scenario in openai-stream openai-non-stream anthropic-stream; do
+    label="perfscale (llm, $scenario)"
+    echo "  $label" >&2
+    measure "$label" \
+      "$(cmd_yaml "$VUS" "$LLM_DURATION" "$WORKDIR/llm-$scenario.yaml" --quiet)" \
+      llm-text
+    if [[ "$parse_ok" == 1 ]]; then
+      ttft_cell="—"
+      [[ "$ttft_p95_ms" != 0 ]] && ttft_cell="$ttft_p95_ms"
+      $METRICS append "$RESULTS_D/llm.json" "$label" \
+        requests="$requests" rps="$rps" ttft_p95_ms="$ttft_p95_ms" \
+        token_avg="$token_avg" token_p95="$token_p95" output_tokens="$output_tokens" \
+        err_pct="$err_pct" user_s="${T_USER_S:-0}" sys_s="${T_SYS_S:-0}" rss_mib="$T_RSS_MIB"
+      echo "| $label | $requests | $rps | $ttft_cell | $token_avg | $token_p95 | $output_tokens | $err_pct% | $(cpu_per_req "$requests") µs | $T_RSS |" >>"$OUTPUT"
+    else
+      echo "| $label | — | — | — | — | — | — | — | — | — |" >>"$OUTPUT"
+    fi
+  done
+  {
+    echo
+    echo "_The target is the repository's standard-library-only"
+    echo "\`examples/llm-mock.py\` (2ms TTFT, 2000 token/s pacing), not a model"
+    echo "or a GPU benchmark. It implements real OpenAI/Anthropic JSON and SSE"
+    echo "wire formats and token usage, so these rows regression-test the LLM"
+    echo "client, stream decoding and VU scheduler without API keys or external"
+    echo "network traffic. Streaming rows report TTFT; non-streaming has no TTFT"
+    echo "by definition. Tokens/s is per-request output generation rate, not"
+    echo "aggregate cluster throughput. Container/process CPU and RSS cover the"
+    echo "load generator only._"
   } >>"$OUTPUT"
 fi
 
