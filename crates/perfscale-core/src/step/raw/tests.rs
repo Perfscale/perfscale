@@ -121,6 +121,43 @@ async fn udp_connection_reuses_the_bound_ephemeral_port() {
 }
 
 #[tokio::test]
+async fn tcp_exchange_is_one_timed_round_trip() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let mut buffer = [0; 8];
+        socket.read_exact(&mut buffer).await.unwrap();
+        socket.write_all(&buffer).await.unwrap();
+    });
+    let ctx = Context::new();
+    let connected = execute_action(
+        "std/tcp-connect@v1",
+        &json!({"address": addr}),
+        &ctx,
+        "connect",
+    )
+    .await;
+    let output = execute_action(
+        "std/tcp-exchange@v1",
+        &json!({
+            "id": connected.value["id"],
+            "send": "exchange",
+            "expect": "change"
+        }),
+        &ctx,
+        "exchange",
+    )
+    .await;
+    assert!(output.success, "{:?}", output.logs);
+    assert_eq!(output.value["sent"], 8);
+    assert_eq!(output.value["received"], 8);
+    assert_eq!(output.value["response"], "exchange");
+    assert_eq!(ctx.resources.drain(), 1);
+    server.await.unwrap();
+}
+
+#[tokio::test]
 async fn protocol_mismatch_and_invalid_scope_fail_before_io() {
     let ctx = Context::new();
     let invalid = execute_action(

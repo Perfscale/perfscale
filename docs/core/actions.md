@@ -308,7 +308,7 @@ host. Set `read` (or `expect`) to actually validate a response.
 
 ## `std/tcp-connect@v1` / `std/udp-connect@v1`
 
-Open and park a raw socket for multiple exchanges. Use `std/tcp-send@v1`, `std/tcp-recv@v1`, `std/tcp-close@v1` (and the corresponding `udp-*` actions) with the returned `id`. `send` accepts text or `send_base64`; receive accepts `read_bytes`, `expect`, and `timeout`.
+Open and park a raw socket for multiple exchanges. Use `std/tcp-send@v1`, `std/tcp-recv@v1`, `std/tcp-close@v1` (and the corresponding `udp-*` actions) with the returned `id`. `send` accepts text or `send_base64`; receive accepts `read_bytes`, `expect`, and `timeout`. `std/tcp-exchange@v1` and `std/udp-exchange@v1` perform send→receive in one step and one latency sample, the preferred shape for request/response benchmarks.
 
 ```yaml
 - use: std/tcp-connect@v1

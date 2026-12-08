@@ -13,7 +13,7 @@ Release notes for the next release, written as features land.
 -->
 
 - **Persistent raw TCP/UDP sessions**: new `std/tcp-connect@v1`,
-  `std/tcp-send@v1`, `std/tcp-recv@v1`, `std/tcp-close@v1` and matching UDP
+  `std/tcp-send@v1`, `std/tcp-exchange@v1`, `std/tcp-recv@v1`, `std/tcp-close@v1` and matching UDP
   actions support multi-exchange scenarios. `scope: vu` reuses sockets across
   iterations, preserving TCP connections and UDP source ports for realistic
   warm-load and soak testing.

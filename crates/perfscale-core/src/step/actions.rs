@@ -28,8 +28,8 @@
 //! | `std/tcp@v1`     | Raw TCP connect / send / receive with timing     |
 //! | `std/udp@v1`     | Raw UDP send / receive with timing               |
 //! | `std/tcp-connect@v1` / `std/udp-connect@v1` | Park a persistent raw socket |
-//! | `std/tcp-send@v1` / `std/tcp-recv@v1` / `std/tcp-close@v1` | Exchange on a live TCP socket |
-//! | `std/udp-send@v1` / `std/udp-recv@v1` / `std/udp-close@v1` | Exchange on a live UDP socket |
+//! | `std/tcp-send@v1` / `std/tcp-exchange@v1` / `std/tcp-recv@v1` / `std/tcp-close@v1` | Exchange on a live TCP socket |
+//! | `std/udp-send@v1` / `std/udp-exchange@v1` / `std/udp-recv@v1` / `std/udp-close@v1` | Exchange on a live UDP socket |
 //! | `std/pubsub@v1`  | Pub/sub publish + subscribe with e2e latency (drivers: memory, nats) |
 //! | `std/llm@v1`     | LLM chat completion (openai/anthropic/generic) with TTFT + tokens/sec |
 //! | `std/ws@v1`      | WebSocket one-shot session (connect→msgs→close)  |
@@ -147,8 +147,10 @@ fn wasm_unavailable(action_id: &str) -> Option<&'static str> {
     let id = action_id.strip_prefix("std/").unwrap_or(action_id);
     let id = id.split('@').next().unwrap_or(id);
     Some(match id {
-        "tcp" | "udp" | "tcp-connect" | "tcp-send" | "tcp-recv" | "tcp-close" | "udp-connect"
-        | "udp-send" | "udp-recv" | "udp-close" => "the host exposes no raw sockets",
+        "tcp" | "udp" | "tcp-connect" | "tcp-send" | "tcp-exchange" | "tcp-recv" | "tcp-close"
+        | "udp-connect" | "udp-send" | "udp-exchange" | "udp-recv" | "udp-close" => {
+            "the host exposes no raw sockets"
+        }
         "pubsub" => "the NATS client needs raw TCP sockets",
         "grpc" | "grpc-connect" | "grpc-call" | "grpc-stream-open" | "grpc-stream-send"
         | "grpc-stream-recv" | "grpc-stream-close" => "gRPC needs HTTP/2 over raw TCP",
@@ -218,6 +220,10 @@ pub async fn execute_action(
         #[cfg(not(target_arch = "wasm32"))]
         "std/tcp-send@v1" | "tcp-send" => super::raw::tcp_send(&resolved, ctx, step_name).await,
         #[cfg(not(target_arch = "wasm32"))]
+        "std/tcp-exchange@v1" | "tcp-exchange" => {
+            super::raw::tcp_exchange(&resolved, ctx, step_name).await
+        }
+        #[cfg(not(target_arch = "wasm32"))]
         "std/tcp-recv@v1" | "tcp-recv" => super::raw::tcp_recv(&resolved, ctx, step_name).await,
         #[cfg(not(target_arch = "wasm32"))]
         "std/tcp-close@v1" | "tcp-close" => super::raw::close(&resolved, ctx, step_name, "TCP"),
@@ -227,6 +233,10 @@ pub async fn execute_action(
         }
         #[cfg(not(target_arch = "wasm32"))]
         "std/udp-send@v1" | "udp-send" => super::raw::udp_send(&resolved, ctx, step_name).await,
+        #[cfg(not(target_arch = "wasm32"))]
+        "std/udp-exchange@v1" | "udp-exchange" => {
+            super::raw::udp_exchange(&resolved, ctx, step_name).await
+        }
         #[cfg(not(target_arch = "wasm32"))]
         "std/udp-recv@v1" | "udp-recv" => super::raw::udp_recv(&resolved, ctx, step_name).await,
         #[cfg(not(target_arch = "wasm32"))]

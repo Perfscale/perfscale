@@ -4,13 +4,10 @@ steps:
       address: 127.0.0.1:50052
       scope: vu
     outputs: tcp
-  - use: std/tcp-send@v1
+  - use: std/tcp-exchange@v1
     with:
       id: "${{ tcp.id }}"
       send: soak
-  - use: std/tcp-recv@v1
-    with:
-      id: "${{ tcp.id }}"
       expect: soak
       timeout: 1000
   - use: std/udp-connect@v1
@@ -18,12 +15,9 @@ steps:
       address: 127.0.0.1:50052
       scope: vu
     outputs: udp
-  - use: std/udp-send@v1
+  - use: std/udp-exchange@v1
     with:
       id: "${{ udp.id }}"
       send: soak
-  - use: std/udp-recv@v1
-    with:
-      id: "${{ udp.id }}"
       expect: soak
       timeout: 1000

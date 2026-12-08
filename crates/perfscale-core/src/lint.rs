@@ -571,6 +571,14 @@ const GRAPHQL_WITH_FIELDS: [&str; 12] = [
 const RAW_CONNECT_WITH_FIELDS: [&str; 5] = ["host", "port", "address", "timeout", "scope"];
 const RAW_SEND_WITH_FIELDS: [&str; 4] = ["id", "send", "send_base64", "timeout"];
 const RAW_RECV_WITH_FIELDS: [&str; 4] = ["id", "read_bytes", "expect", "timeout"];
+const RAW_EXCHANGE_WITH_FIELDS: [&str; 6] = [
+    "id",
+    "send",
+    "send_base64",
+    "read_bytes",
+    "expect",
+    "timeout",
+];
 const RAW_CLOSE_WITH_FIELDS: [&str; 1] = ["id"];
 
 // TCP and UDP share the same `with` fields; `read`/`expect` gate the reply.
@@ -798,10 +806,12 @@ fn lint_step(step: &Value, loc: &str, issues: &mut Vec<LintIssue>) {
                     "std/udp@v1",
                     "std/tcp-connect@v1",
                     "std/tcp-send@v1",
+                    "std/tcp-exchange@v1",
                     "std/tcp-recv@v1",
                     "std/tcp-close@v1",
                     "std/udp-connect@v1",
                     "std/udp-send@v1",
+                    "std/udp-exchange@v1",
                     "std/udp-recv@v1",
                     "std/udp-close@v1",
                     "std/pubsub@v1",
@@ -866,6 +876,9 @@ fn lint_step(step: &Value, loc: &str, issues: &mut Vec<LintIssue>) {
             }
             "std/tcp-send@v1" | "tcp-send" | "std/udp-send@v1" | "udp-send" => {
                 Some(&RAW_SEND_WITH_FIELDS)
+            }
+            "std/tcp-exchange@v1" | "tcp-exchange" | "std/udp-exchange@v1" | "udp-exchange" => {
+                Some(&RAW_EXCHANGE_WITH_FIELDS)
             }
             "std/tcp-recv@v1" | "tcp-recv" | "std/udp-recv@v1" | "udp-recv" => {
                 Some(&RAW_RECV_WITH_FIELDS)
@@ -1867,6 +1880,8 @@ fn is_known_action(action: &str) -> bool {
             | "tcp-connect"
             | "std/tcp-send@v1"
             | "tcp-send"
+            | "std/tcp-exchange@v1"
+            | "tcp-exchange"
             | "std/tcp-recv@v1"
             | "tcp-recv"
             | "std/tcp-close@v1"
@@ -1875,6 +1890,8 @@ fn is_known_action(action: &str) -> bool {
             | "udp-connect"
             | "std/udp-send@v1"
             | "udp-send"
+            | "std/udp-exchange@v1"
+            | "udp-exchange"
             | "std/udp-recv@v1"
             | "udp-recv"
             | "std/udp-close@v1"
