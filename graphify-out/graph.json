@@ -3470,7 +3470,7 @@
       "source_file": "crates/perfscale-cli/src/commands/run.rs",
       "source_location": "L1004",
       "id": "commands_run_streamingwiring",
-      "community": 112,
+      "community": 182,
       "norm_label": "streamingwiring"
     },
     {
@@ -3479,7 +3479,7 @@
       "source_file": "crates/perfscale-cli/src/commands/run.rs",
       "source_location": "L1005",
       "id": "crates_perfscale_cli_src_commands_run_rs_joinhandle",
-      "community": 112,
+      "community": 182,
       "norm_label": "joinhandle"
     },
     {
@@ -3488,7 +3488,7 @@
       "source_file": "crates/perfscale-cli/src/commands/run.rs",
       "source_location": "L1006",
       "id": "crates_perfscale_cli_src_commands_run_rs_arc",
-      "community": 112,
+      "community": 182,
       "norm_label": "arc"
     },
     {
@@ -3497,7 +3497,7 @@
       "source_file": "crates/perfscale-cli/src/commands/run.rs",
       "source_location": "L1006",
       "id": "crates_perfscale_cli_src_commands_run_rs_reportercounters",
-      "community": 112,
+      "community": 182,
       "norm_label": "reportercounters"
     },
     {
@@ -3560,7 +3560,7 @@
       "source_file": "crates/perfscale-cli/src/commands/run.rs",
       "source_location": "L1116",
       "id": "commands_run_fold_reporter_counters",
-      "community": 112,
+      "community": 182,
       "norm_label": "fold_reporter_counters()"
     },
     {
@@ -10768,7 +10768,7 @@
       "source_file": "crates/perfscale-core/src/generate.rs",
       "source_location": "L72",
       "id": "crates_perfscale_core_src_generate_rs_vec",
-      "community": 255,
+      "community": 294,
       "norm_label": "vec"
     },
     {
@@ -10786,7 +10786,7 @@
       "source_file": "crates/perfscale-core/src/generate.rs",
       "source_location": "L82",
       "id": "crates_perfscale_core_src_generate_rs_option",
-      "community": 255,
+      "community": 275,
       "norm_label": "option"
     },
     {
@@ -10894,7 +10894,7 @@
       "source_file": "crates/perfscale-core/src/generate.rs",
       "source_location": "L126",
       "id": "src_generate_sharedlibentry_fmt",
-      "community": 294,
+      "community": 255,
       "norm_label": ".fmt()"
     },
     {
@@ -10903,7 +10903,7 @@
       "source_file": "crates/perfscale-core/src/generate.rs",
       "source_location": "L126",
       "id": "crates_perfscale_core_src_generate_rs_formatter",
-      "community": 294,
+      "community": 255,
       "norm_label": "formatter"
     },
     {
@@ -10939,7 +10939,7 @@
       "source_file": "crates/perfscale-core/src/generate.rs",
       "source_location": "L153",
       "id": "src_generate_gen_with_vu",
-      "community": 4,
+      "community": 275,
       "norm_label": ".with_vu()"
     },
     {
@@ -11083,7 +11083,7 @@
       "source_file": "crates/perfscale-core/src/generate.rs",
       "source_location": "L319",
       "id": "src_generate_gen_eval_into",
-      "community": 255,
+      "community": 275,
       "norm_label": ".eval_into()"
     },
     {
@@ -11119,7 +11119,7 @@
       "source_file": "crates/perfscale-core/src/generate.rs",
       "source_location": "L435",
       "id": "src_generate_gen_call_library",
-      "community": 255,
+      "community": 200,
       "norm_label": ".call_library()"
     },
     {
@@ -11191,7 +11191,7 @@
       "source_file": "crates/perfscale-core/src/generate.rs",
       "source_location": "L647",
       "id": "src_generate_find_placeholder_open",
-      "community": 255,
+      "community": 275,
       "norm_label": "find_placeholder_open()"
     },
     {
@@ -11200,7 +11200,7 @@
       "source_file": "crates/perfscale-core/src/generate.rs",
       "source_location": "L653",
       "id": "src_generate_find_placeholder_close",
-      "community": 255,
+      "community": 275,
       "norm_label": "find_placeholder_close()"
     },
     {
@@ -11209,7 +11209,7 @@
       "source_file": "crates/perfscale-core/src/generate.rs",
       "source_location": "L657",
       "id": "src_generate_now_unix_millis",
-      "community": 255,
+      "community": 4,
       "norm_label": "now_unix_millis()"
     },
     {
@@ -11218,7 +11218,7 @@
       "source_file": "crates/perfscale-core/src/generate.rs",
       "source_location": "L667",
       "id": "src_generate_civil_from_millis",
-      "community": 255,
+      "community": 4,
       "norm_label": "civil_from_millis()"
     },
     {
@@ -11227,7 +11227,7 @@
       "source_file": "crates/perfscale-core/src/generate.rs",
       "source_location": "L688",
       "id": "src_generate_now_fix",
-      "community": 255,
+      "community": 4,
       "norm_label": "now_fix()"
     },
     {
@@ -11236,7 +11236,7 @@
       "source_file": "crates/perfscale-core/src/generate.rs",
       "source_location": "L694",
       "id": "src_generate_now_iso",
-      "community": 255,
+      "community": 4,
       "norm_label": "now_iso()"
     },
     {
@@ -11245,7 +11245,7 @@
       "source_file": "crates/perfscale-core/src/generate.rs",
       "source_location": "L702",
       "id": "src_generate_days_from_civil",
-      "community": 255,
+      "community": 4,
       "norm_label": "days_from_civil()"
     },
     {
@@ -11254,7 +11254,7 @@
       "source_file": "crates/perfscale-core/src/generate.rs",
       "source_location": "L714",
       "id": "src_generate_is_fn_name",
-      "community": 255,
+      "community": 200,
       "norm_label": "is_fn_name()"
     },
     {
@@ -11263,7 +11263,7 @@
       "source_file": "crates/perfscale-core/src/generate.rs",
       "source_location": "L725",
       "id": "src_generate_parse_call",
-      "community": 255,
+      "community": 275,
       "norm_label": "parse_call()"
     },
     {
@@ -11272,7 +11272,7 @@
       "source_file": "crates/perfscale-core/src/generate.rs",
       "source_location": "L733",
       "id": "src_generate_two_ints",
-      "community": 255,
+      "community": 275,
       "norm_label": "two_ints()"
     },
     {
@@ -11281,7 +11281,7 @@
       "source_file": "crates/perfscale-core/src/generate.rs",
       "source_location": "L743",
       "id": "src_generate_parse_library_call",
-      "community": 255,
+      "community": 294,
       "norm_label": "parse_library_call()"
     },
     {
@@ -11290,7 +11290,7 @@
       "source_file": "crates/perfscale-core/src/generate.rs",
       "source_location": "L764",
       "id": "src_generate_split_args",
-      "community": 255,
+      "community": 294,
       "norm_label": "split_args()"
     },
     {
@@ -11299,7 +11299,7 @@
       "source_file": "crates/perfscale-core/src/generate.rs",
       "source_location": "L784",
       "id": "src_generate_arg_to_json",
-      "community": 255,
+      "community": 200,
       "norm_label": "arg_to_json()"
     },
     {
@@ -11335,7 +11335,7 @@
       "source_file": "crates/perfscale-core/src/generate.rs",
       "source_location": "L833",
       "id": "src_generate_in_place_json_expansion_matches_owned_api",
-      "community": 4,
+      "community": 255,
       "norm_label": "in_place_json_expansion_matches_owned_api()"
     },
     {
@@ -11425,7 +11425,7 @@
       "source_file": "crates/perfscale-core/src/generate.rs",
       "source_location": "L947",
       "id": "src_generate_days_from_civil_round_trips_through_civil_from_millis",
-      "community": 255,
+      "community": 4,
       "norm_label": "days_from_civil_round_trips_through_civil_from_millis()"
     },
     {
@@ -11506,7 +11506,7 @@
       "source_file": "crates/perfscale-core/src/generate.rs",
       "source_location": "L1045",
       "id": "src_generate_args_mapping_contract",
-      "community": 255,
+      "community": 294,
       "norm_label": "args_mapping_contract()"
     },
     {
@@ -11515,7 +11515,7 @@
       "source_file": "crates/perfscale-core/src/generate.rs",
       "source_location": "L1079",
       "id": "src_generate_library_calls_feed_the_shared_metrics_recorder",
-      "community": 4,
+      "community": 275,
       "norm_label": "library_calls_feed_the_shared_metrics_recorder()"
     },
     {
@@ -11641,7 +11641,7 @@
       "source_file": "crates/perfscale-core/src/generate.rs",
       "source_location": "L1283",
       "id": "src_generate_library_calls_receive_the_frozen_settings_json",
-      "community": 4,
+      "community": 275,
       "norm_label": "library_calls_receive_the_frozen_settings_json()"
     },
     {
@@ -11668,7 +11668,7 @@
       "source_file": "crates/perfscale-core/src/generate.rs",
       "source_location": "L1328",
       "id": "src_generate_echo_gen",
-      "community": 4,
+      "community": 200,
       "norm_label": "echo_gen()"
     },
     {
@@ -11677,7 +11677,7 @@
       "source_file": "crates/perfscale-core/src/generate.rs",
       "source_location": "L1341",
       "id": "src_generate_call_library_prepends_extra_args_and_maps_token_args",
-      "community": 4,
+      "community": 200,
       "norm_label": "call_library_prepends_extra_args_and_maps_token_args()"
     },
     {
@@ -11686,7 +11686,7 @@
       "source_file": "crates/perfscale-core/src/generate.rs",
       "source_location": "L1356",
       "id": "src_generate_call_library_expands_tokens_inside_args",
-      "community": 4,
+      "community": 200,
       "norm_label": "call_library_expands_tokens_inside_args()"
     },
     {
@@ -11695,7 +11695,7 @@
       "source_file": "crates/perfscale-core/src/generate.rs",
       "source_location": "L1365",
       "id": "src_generate_call_library_rejects_malformed_tokens_and_unknown_aliases",
-      "community": 4,
+      "community": 200,
       "norm_label": "call_library_rejects_malformed_tokens_and_unknown_aliases()"
     },
     {
@@ -11704,7 +11704,7 @@
       "source_file": "crates/perfscale-core/src/generate.rs",
       "source_location": "L1386",
       "id": "src_generate_call_library_enforces_the_entry_call_policy",
-      "community": 4,
+      "community": 200,
       "norm_label": "call_library_enforces_the_entry_call_policy()"
     },
     {
@@ -11713,7 +11713,7 @@
       "source_file": "crates/perfscale-core/src/generate.rs",
       "source_location": "L1399",
       "id": "src_generate_vu_token_expands_to_the_vu_id",
-      "community": 4,
+      "community": 275,
       "norm_label": "vu_token_expands_to_the_vu_id()"
     },
     {
@@ -38324,7 +38324,7 @@
       "label": "parse_duration_ms()",
       "file_type": "code",
       "source_file": "crates/perfscale-core/src/step/mod.rs",
-      "source_location": "L522",
+      "source_location": "L515",
       "id": "step_mod_parse_duration_ms",
       "community": 33,
       "norm_label": "parse_duration_ms()"
@@ -38333,7 +38333,7 @@
       "label": "parse_duration_secs()",
       "file_type": "code",
       "source_file": "crates/perfscale-core/src/step/mod.rs",
-      "source_location": "L533",
+      "source_location": "L526",
       "id": "step_mod_parse_duration_secs",
       "community": 33,
       "norm_label": "parse_duration_secs()"
@@ -38342,7 +38342,7 @@
       "label": "parse_duration_ms_strict()",
       "file_type": "code",
       "source_file": "crates/perfscale-core/src/step/mod.rs",
-      "source_location": "L541",
+      "source_location": "L534",
       "id": "step_mod_parse_duration_ms_strict",
       "community": 79,
       "norm_label": "parse_duration_ms_strict()"
@@ -38351,7 +38351,7 @@
       "label": "Result",
       "file_type": "code",
       "source_file": "crates/perfscale-core/src/step/mod.rs",
-      "source_location": "L541",
+      "source_location": "L534",
       "id": "crates_perfscale_core_src_step_mod_rs_result",
       "community": 33,
       "norm_label": "result"
@@ -38360,7 +38360,7 @@
       "label": "parse_duration_secs_strict()",
       "file_type": "code",
       "source_file": "crates/perfscale-core/src/step/mod.rs",
-      "source_location": "L559",
+      "source_location": "L552",
       "id": "step_mod_parse_duration_secs_strict",
       "community": 33,
       "norm_label": "parse_duration_secs_strict()"
@@ -38369,7 +38369,7 @@
       "label": "preset_config()",
       "file_type": "code",
       "source_file": "crates/perfscale-core/src/step/mod.rs",
-      "source_location": "L564",
+      "source_location": "L557",
       "id": "step_mod_preset_config",
       "community": 33,
       "norm_label": "preset_config()"
@@ -38378,7 +38378,7 @@
       "label": "parse_duration_variants()",
       "file_type": "code",
       "source_file": "crates/perfscale-core/src/step/mod.rs",
-      "source_location": "L586",
+      "source_location": "L579",
       "id": "step_mod_parse_duration_variants",
       "community": 33,
       "norm_label": "parse_duration_variants()"
@@ -38387,7 +38387,7 @@
       "label": "parse_duration_bare_number_is_seconds()",
       "file_type": "code",
       "source_file": "crates/perfscale-core/src/step/mod.rs",
-      "source_location": "L596",
+      "source_location": "L589",
       "id": "step_mod_parse_duration_bare_number_is_seconds",
       "community": 33,
       "norm_label": "parse_duration_bare_number_is_seconds()"
@@ -38396,7 +38396,7 @@
       "label": "parse_duration_garbage_is_minimum()",
       "file_type": "code",
       "source_file": "crates/perfscale-core/src/step/mod.rs",
-      "source_location": "L601",
+      "source_location": "L594",
       "id": "step_mod_parse_duration_garbage_is_minimum",
       "community": 33,
       "norm_label": "parse_duration_garbage_is_minimum()"
@@ -38405,7 +38405,7 @@
       "label": "parse_duration_ms_subsecond_and_fractional()",
       "file_type": "code",
       "source_file": "crates/perfscale-core/src/step/mod.rs",
-      "source_location": "L607",
+      "source_location": "L600",
       "id": "step_mod_parse_duration_ms_subsecond_and_fractional",
       "community": 33,
       "norm_label": "parse_duration_ms_subsecond_and_fractional()"
@@ -38414,7 +38414,7 @@
       "label": "parse_duration_ms_keeps_the_lenient_1s_floor()",
       "file_type": "code",
       "source_file": "crates/perfscale-core/src/step/mod.rs",
-      "source_location": "L619",
+      "source_location": "L614",
       "id": "step_mod_parse_duration_ms_keeps_the_lenient_1s_floor",
       "community": 33,
       "norm_label": "parse_duration_ms_keeps_the_lenient_1s_floor()"
@@ -38423,7 +38423,7 @@
       "label": "parse_duration_secs_truncates_subsecond_to_the_1s_minimum()",
       "file_type": "code",
       "source_file": "crates/perfscale-core/src/step/mod.rs",
-      "source_location": "L627",
+      "source_location": "L622",
       "id": "step_mod_parse_duration_secs_truncates_subsecond_to_the_1s_minimum",
       "community": 33,
       "norm_label": "parse_duration_secs_truncates_subsecond_to_the_1s_minimum()"
@@ -38432,7 +38432,7 @@
       "label": "strict_ms_parser_accepts_subsecond_forms()",
       "file_type": "code",
       "source_file": "crates/perfscale-core/src/step/mod.rs",
-      "source_location": "L634",
+      "source_location": "L629",
       "id": "step_mod_strict_ms_parser_accepts_subsecond_forms",
       "community": 33,
       "norm_label": "strict_ms_parser_accepts_subsecond_forms()"
@@ -38441,7 +38441,7 @@
       "label": "strict_ms_parser_rejects_garbage_and_zero()",
       "file_type": "code",
       "source_file": "crates/perfscale-core/src/step/mod.rs",
-      "source_location": "L643",
+      "source_location": "L638",
       "id": "step_mod_strict_ms_parser_rejects_garbage_and_zero",
       "community": 33,
       "norm_label": "strict_ms_parser_rejects_garbage_and_zero()"
@@ -38450,7 +38450,7 @@
       "label": "strict_secs_parser_rounds_subsecond_up()",
       "file_type": "code",
       "source_file": "crates/perfscale-core/src/step/mod.rs",
-      "source_location": "L653",
+      "source_location": "L648",
       "id": "step_mod_strict_secs_parser_rounds_subsecond_up",
       "community": 33,
       "norm_label": "strict_secs_parser_rounds_subsecond_up()"
@@ -38459,7 +38459,7 @@
       "label": "strict_duration_parser_accepts_valid_forms()",
       "file_type": "code",
       "source_file": "crates/perfscale-core/src/step/mod.rs",
-      "source_location": "L659",
+      "source_location": "L654",
       "id": "step_mod_strict_duration_parser_accepts_valid_forms",
       "community": 33,
       "norm_label": "strict_duration_parser_accepts_valid_forms()"
@@ -38468,7 +38468,7 @@
       "label": "strict_duration_parser_rejects_garbage_and_zero()",
       "file_type": "code",
       "source_file": "crates/perfscale-core/src/step/mod.rs",
-      "source_location": "L668",
+      "source_location": "L663",
       "id": "step_mod_strict_duration_parser_rejects_garbage_and_zero",
       "community": 33,
       "norm_label": "strict_duration_parser_rejects_garbage_and_zero()"
@@ -38477,7 +38477,7 @@
       "label": "run_config_default_has_no_load_profile()",
       "file_type": "code",
       "source_file": "crates/perfscale-core/src/step/mod.rs",
-      "source_location": "L678",
+      "source_location": "L673",
       "id": "step_mod_run_config_default_has_no_load_profile",
       "community": 33,
       "norm_label": "run_config_default_has_no_load_profile()"
@@ -38486,7 +38486,7 @@
       "label": "run_config_default_is_one_vu_one_minute()",
       "file_type": "code",
       "source_file": "crates/perfscale-core/src/step/mod.rs",
-      "source_location": "L691",
+      "source_location": "L686",
       "id": "step_mod_run_config_default_is_one_vu_one_minute",
       "community": 33,
       "norm_label": "run_config_default_is_one_vu_one_minute()"
@@ -38495,7 +38495,7 @@
       "label": "run_config_duration_secs_delegates_to_parser()",
       "file_type": "code",
       "source_file": "crates/perfscale-core/src/step/mod.rs",
-      "source_location": "L698",
+      "source_location": "L693",
       "id": "step_mod_run_config_duration_secs_delegates_to_parser",
       "community": 33,
       "norm_label": "run_config_duration_secs_delegates_to_parser()"
@@ -38504,7 +38504,7 @@
       "label": "preset_config_known_ids()",
       "file_type": "code",
       "source_file": "crates/perfscale-core/src/step/mod.rs",
-      "source_location": "L708",
+      "source_location": "L703",
       "id": "step_mod_preset_config_known_ids",
       "community": 33,
       "norm_label": "preset_config_known_ids()"
@@ -38513,7 +38513,7 @@
       "label": "preset_config_unknown_id_is_none()",
       "file_type": "code",
       "source_file": "crates/perfscale-core/src/step/mod.rs",
-      "source_location": "L718",
+      "source_location": "L713",
       "id": "step_mod_preset_config_unknown_id_is_none",
       "community": 33,
       "norm_label": "preset_config_unknown_id_is_none()"
@@ -38522,7 +38522,7 @@
       "label": "run_config_missing_fields_use_defaults_via_serde()",
       "file_type": "code",
       "source_file": "crates/perfscale-core/src/step/mod.rs",
-      "source_location": "L723",
+      "source_location": "L718",
       "id": "step_mod_run_config_missing_fields_use_defaults_via_serde",
       "community": 33,
       "norm_label": "run_config_missing_fields_use_defaults_via_serde()"
@@ -38531,7 +38531,7 @@
       "label": "run_config_fs_root_is_not_deserializable()",
       "file_type": "code",
       "source_file": "crates/perfscale-core/src/step/mod.rs",
-      "source_location": "L735",
+      "source_location": "L730",
       "id": "step_mod_run_config_fs_root_is_not_deserializable",
       "community": 33,
       "norm_label": "run_config_fs_root_is_not_deserializable()"
@@ -38540,7 +38540,7 @@
       "label": "run_config_rejects_unknown_keys()",
       "file_type": "code",
       "source_file": "crates/perfscale-core/src/step/mod.rs",
-      "source_location": "L746",
+      "source_location": "L741",
       "id": "step_mod_run_config_rejects_unknown_keys",
       "community": 33,
       "norm_label": "run_config_rejects_unknown_keys()"
@@ -38549,7 +38549,7 @@
       "label": "step_rejects_unknown_keys()",
       "file_type": "code",
       "source_file": "crates/perfscale-core/src/step/mod.rs",
-      "source_location": "L759",
+      "source_location": "L754",
       "id": "step_mod_step_rejects_unknown_keys",
       "community": 33,
       "norm_label": "step_rejects_unknown_keys()"
@@ -38558,7 +38558,7 @@
       "label": "test_def_rejects_unknown_keys()",
       "file_type": "code",
       "source_file": "crates/perfscale-core/src/step/mod.rs",
-      "source_location": "L772",
+      "source_location": "L767",
       "id": "step_mod_test_def_rejects_unknown_keys",
       "community": 33,
       "norm_label": "test_def_rejects_unknown_keys()"
@@ -38567,7 +38567,7 @@
       "label": "load_profile_stages_reject_unknown_keys()",
       "file_type": "code",
       "source_file": "crates/perfscale-core/src/step/mod.rs",
-      "source_location": "L779",
+      "source_location": "L774",
       "id": "step_mod_load_profile_stages_reject_unknown_keys",
       "community": 33,
       "norm_label": "load_profile_stages_reject_unknown_keys()"
@@ -38576,7 +38576,7 @@
       "label": "step_renames_action_field_to_use()",
       "file_type": "code",
       "source_file": "crates/perfscale-core/src/step/mod.rs",
-      "source_location": "L791",
+      "source_location": "L786",
       "id": "step_mod_step_renames_action_field_to_use",
       "community": 33,
       "norm_label": "step_renames_action_field_to_use()"
@@ -38585,7 +38585,7 @@
       "label": "step_abort_fields_default_off_and_skip_serializing()",
       "file_type": "code",
       "source_file": "crates/perfscale-core/src/step/mod.rs",
-      "source_location": "L803",
+      "source_location": "L798",
       "id": "step_mod_step_abort_fields_default_off_and_skip_serializing",
       "community": 33,
       "norm_label": "step_abort_fields_default_off_and_skip_serializing()"
@@ -38594,7 +38594,7 @@
       "label": "test_def_deserializes_multiple_steps()",
       "file_type": "code",
       "source_file": "crates/perfscale-core/src/step/mod.rs",
-      "source_location": "L825",
+      "source_location": "L820",
       "id": "step_mod_test_def_deserializes_multiple_steps",
       "community": 33,
       "norm_label": "test_def_deserializes_multiple_steps()"
@@ -40882,7 +40882,7 @@
       "source_file": "crates/perfscale-core/src/step/runner.rs",
       "source_location": "L95",
       "id": "crates_perfscale_core_src_step_runner_rs_option",
-      "community": 200,
+      "community": 49,
       "norm_label": "option"
     },
     {
@@ -40945,7 +40945,7 @@
       "source_file": "crates/perfscale-core/src/step/runner.rs",
       "source_location": "L129",
       "id": "crates_perfscale_core_src_step_runner_rs_step",
-      "community": 200,
+      "community": 49,
       "norm_label": "step"
     },
     {
@@ -40990,7 +40990,7 @@
       "source_file": "crates/perfscale-core/src/step/runner.rs",
       "source_location": "L188",
       "id": "crates_perfscale_core_src_step_runner_rs_value",
-      "community": 200,
+      "community": 49,
       "norm_label": "value"
     },
     {
@@ -41152,7 +41152,7 @@
       "source_file": "crates/perfscale-core/src/step/runner.rs",
       "source_location": "L1264",
       "id": "step_runner_progress_snapshot",
-      "community": 200,
+      "community": 49,
       "norm_label": "progress_snapshot()"
     },
     {
@@ -41161,7 +41161,7 @@
       "source_file": "crates/perfscale-core/src/step/runner.rs",
       "source_location": "L1264",
       "id": "crates_perfscale_core_src_step_runner_rs_atomicu64",
-      "community": 200,
+      "community": 49,
       "norm_label": "atomicu64"
     },
     {
@@ -41170,7 +41170,7 @@
       "source_file": "crates/perfscale-core/src/step/runner.rs",
       "source_location": "L1264",
       "id": "schedule",
-      "community": 200,
+      "community": 49,
       "norm_label": "schedule"
     },
     {
@@ -41179,7 +41179,7 @@
       "source_file": "crates/perfscale-core/src/step/runner.rs",
       "source_location": "L1280",
       "id": "step_runner_streamprogress",
-      "community": 200,
+      "community": 49,
       "norm_label": "streamprogress"
     },
     {
@@ -41188,7 +41188,7 @@
       "source_file": "crates/perfscale-core/src/step/runner.rs",
       "source_location": "L1291",
       "id": "step_runner_streamprogress_vus",
-      "community": 200,
+      "community": 49,
       "norm_label": ".vus()"
     },
     {
@@ -41476,7 +41476,7 @@
       "source_file": "crates/perfscale-core/src/step/runner.rs",
       "source_location": "L2485",
       "id": "step_runner_has_dollar_brace",
-      "community": 200,
+      "community": 49,
       "norm_label": "has_dollar_brace()"
     },
     {
@@ -41485,7 +41485,7 @@
       "source_file": "crates/perfscale-core/src/step/runner.rs",
       "source_location": "L2499",
       "id": "step_runner_steps_read_last",
-      "community": 200,
+      "community": 49,
       "norm_label": "steps_read_last()"
     },
     {
@@ -41494,7 +41494,7 @@
       "source_file": "crates/perfscale-core/src/step/runner.rs",
       "source_location": "L2506",
       "id": "step_runner_step_params",
-      "community": 200,
+      "community": 49,
       "norm_label": "step_params()"
     },
     {
@@ -41503,7 +41503,7 @@
       "source_file": "crates/perfscale-core/src/step/runner.rs",
       "source_location": "L2506",
       "id": "crates_perfscale_core_src_step_runner_rs_cow",
-      "community": 200,
+      "community": 49,
       "norm_label": "cow"
     },
     {
@@ -41566,7 +41566,7 @@
       "source_file": "crates/perfscale-core/src/step/runner.rs",
       "source_location": "L2721",
       "id": "step_runner_metrics_histogram_quantiles_within_one_percent",
-      "community": 49,
+      "community": 112,
       "norm_label": "metrics_histogram_quantiles_within_one_percent()"
     },
     {
@@ -41575,7 +41575,7 @@
       "source_file": "crates/perfscale-core/src/step/runner.rs",
       "source_location": "L2756",
       "id": "step_runner_metrics_pubsub_counters_appear_in_summary",
-      "community": 49,
+      "community": 112,
       "norm_label": "metrics_pubsub_counters_appear_in_summary()"
     },
     {
@@ -41584,7 +41584,7 @@
       "source_file": "crates/perfscale-core/src/step/runner.rs",
       "source_location": "L2785",
       "id": "step_runner_metrics_custom_counters_appear_in_summary",
-      "community": 49,
+      "community": 112,
       "norm_label": "metrics_custom_counters_appear_in_summary()"
     },
     {
@@ -41593,7 +41593,7 @@
       "source_file": "crates/perfscale-core/src/step/runner.rs",
       "source_location": "L2804",
       "id": "step_runner_metrics_custom_histograms_appear_in_summary",
-      "community": 49,
+      "community": 112,
       "norm_label": "metrics_custom_histograms_appear_in_summary()"
     },
     {
@@ -41602,7 +41602,7 @@
       "source_file": "crates/perfscale-core/src/step/runner.rs",
       "source_location": "L2831",
       "id": "step_runner_metrics_mixed_counters_and_histograms",
-      "community": 49,
+      "community": 112,
       "norm_label": "metrics_mixed_counters_and_histograms()"
     },
     {
@@ -41611,7 +41611,7 @@
       "source_file": "crates/perfscale-core/src/step/runner.rs",
       "source_location": "L2844",
       "id": "step_runner_metrics_stats_line_reports_window_rate_and_percentiles",
-      "community": 49,
+      "community": 112,
       "norm_label": "metrics_stats_line_reports_window_rate_and_percentiles()"
     },
     {
@@ -41629,7 +41629,7 @@
       "source_file": "crates/perfscale-core/src/step/runner.rs",
       "source_location": "L2876",
       "id": "step_runner_metrics_stats_line_reports_llm_fields_without_http_requests",
-      "community": 49,
+      "community": 112,
       "norm_label": "metrics_stats_line_reports_llm_fields_without_http_requests()"
     },
     {
@@ -41638,7 +41638,7 @@
       "source_file": "crates/perfscale-core/src/step/runner.rs",
       "source_location": "L2900",
       "id": "step_runner_metrics_stats_line_reports_llm_fields_alongside_http",
-      "community": 49,
+      "community": 112,
       "norm_label": "metrics_stats_line_reports_llm_fields_alongside_http()"
     },
     {
@@ -41647,7 +41647,7 @@
       "source_file": "crates/perfscale-core/src/step/runner.rs",
       "source_location": "L2923",
       "id": "step_runner_metrics_histogram_clamps_extreme_durations",
-      "community": 49,
+      "community": 112,
       "norm_label": "metrics_histogram_clamps_extreme_durations()"
     },
     {
@@ -42025,7 +42025,7 @@
       "source_file": "crates/perfscale-core/src/step/runner.rs",
       "source_location": "L4058",
       "id": "step_runner_log_step",
-      "community": 200,
+      "community": 49,
       "norm_label": "log_step()"
     },
     {
@@ -42223,7 +42223,7 @@
       "source_file": "crates/perfscale-core/src/step/runner.rs",
       "source_location": "L4777",
       "id": "step_runner_metrics_rate_lines_and_counter_shadowing",
-      "community": 49,
+      "community": 112,
       "norm_label": "metrics_rate_lines_and_counter_shadowing()"
     },
     {
@@ -42232,7 +42232,7 @@
       "source_file": "crates/perfscale-core/src/step/runner.rs",
       "source_location": "L4804",
       "id": "step_runner_metric_snapshot_covers_samples_counters_and_rates",
-      "community": 49,
+      "community": 112,
       "norm_label": "metric_snapshot_covers_samples_counters_and_rates()"
     },
     {
@@ -42241,7 +42241,7 @@
       "source_file": "crates/perfscale-core/src/step/runner.rs",
       "source_location": "L4840",
       "id": "step_runner_failed_samples_track_invocation_outcomes",
-      "community": 49,
+      "community": 261,
       "norm_label": "failed_samples_track_invocation_outcomes()"
     },
     {
@@ -42259,7 +42259,7 @@
       "source_file": "crates/perfscale-core/src/step/runner.rs",
       "source_location": "L4885",
       "id": "step_runner_thresholds_step",
-      "community": 200,
+      "community": 49,
       "norm_label": "thresholds_step()"
     },
     {
@@ -42340,7 +42340,7 @@
       "source_file": "crates/perfscale-core/src/step/runner.rs",
       "source_location": "L5171",
       "id": "step_runner_abort_gate_step",
-      "community": 200,
+      "community": 49,
       "norm_label": "abort_gate_step()"
     },
     {
@@ -51456,7 +51456,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L368",
       "id": "schema_config_schema_properties_batch_size",
-      "community": 43,
+      "community": 151,
       "norm_label": "batch_size"
     },
     {
@@ -51465,7 +51465,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L369",
       "id": "schema_config_schema_batch_size_default",
-      "community": 43,
+      "community": 151,
       "norm_label": "default"
     },
     {
@@ -51474,7 +51474,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L370",
       "id": "schema_config_schema_batch_size_description",
-      "community": 43,
+      "community": 151,
       "norm_label": "description"
     },
     {
@@ -51483,7 +51483,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L371",
       "id": "schema_config_schema_batch_size_format",
-      "community": 43,
+      "community": 151,
       "norm_label": "format"
     },
     {
@@ -51492,7 +51492,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L372",
       "id": "schema_config_schema_batch_size_minimum",
-      "community": 43,
+      "community": 151,
       "norm_label": "minimum"
     },
     {
@@ -51501,7 +51501,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L373",
       "id": "schema_config_schema_batch_size_type",
-      "community": 43,
+      "community": 151,
       "norm_label": "type"
     },
     {
@@ -51627,7 +51627,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L398",
       "id": "schema_config_schema_properties_max_pending",
-      "community": 151,
+      "community": 43,
       "norm_label": "max_pending"
     },
     {
@@ -51636,7 +51636,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L399",
       "id": "schema_config_schema_max_pending_default",
-      "community": 151,
+      "community": 43,
       "norm_label": "default"
     },
     {
@@ -51645,7 +51645,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L400",
       "id": "schema_config_schema_max_pending_description",
-      "community": 151,
+      "community": 43,
       "norm_label": "description"
     },
     {
@@ -51654,7 +51654,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L401",
       "id": "schema_config_schema_max_pending_format",
-      "community": 151,
+      "community": 43,
       "norm_label": "format"
     },
     {
@@ -51663,7 +51663,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L402",
       "id": "schema_config_schema_max_pending_minimum",
-      "community": 151,
+      "community": 43,
       "norm_label": "minimum"
     },
     {
@@ -51672,7 +51672,7 @@
       "source_file": "schema/config.schema.json",
       "source_location": "L403",
       "id": "schema_config_schema_max_pending_type",
-      "community": 151,
+      "community": 43,
       "norm_label": "type"
     },
     {
@@ -67096,7 +67096,7 @@
       "file_type": "code",
       "source_file": "crates/perfscale-core/src/step/runner.rs",
       "source_location": "L2707",
-      "community": 49,
+      "community": 112,
       "norm_label": "metrics_stats_line_without_requests_omits_percentiles()",
       "id": "step_runner_metrics_stats_line_without_requests_omits_percentiles"
     },
@@ -76871,7 +76871,7 @@
       "file_type": "code",
       "source_file": "crates/perfscale-core/src/step/runner.rs",
       "source_location": "L107",
-      "community": 49,
+      "community": 261,
       "norm_label": "btreemap",
       "id": "crates_perfscale_core_src_step_runner_rs_btreemap"
     },
@@ -76898,7 +76898,7 @@
       "file_type": "code",
       "source_file": "crates/perfscale-core/src/step/runner.rs",
       "source_location": "L147",
-      "community": 49,
+      "community": 112,
       "norm_label": ".record()",
       "id": "step_runner_metrics_record"
     },
@@ -76907,7 +76907,7 @@
       "file_type": "code",
       "source_file": "crates/perfscale-core/src/step/runner.rs",
       "source_location": "L147",
-      "community": 49,
+      "community": 112,
       "norm_label": "httpsample",
       "id": "crates_perfscale_core_src_step_runner_rs_httpsample"
     },
@@ -76916,7 +76916,7 @@
       "file_type": "code",
       "source_file": "crates/perfscale-core/src/step/runner.rs",
       "source_location": "L163",
-      "community": 49,
+      "community": 112,
       "norm_label": ".add_counters()",
       "id": "step_runner_metrics_add_counters"
     },
@@ -76925,7 +76925,7 @@
       "file_type": "code",
       "source_file": "crates/perfscale-core/src/step/runner.rs",
       "source_location": "L192",
-      "community": 49,
+      "community": 112,
       "norm_label": ".record_rate()",
       "id": "step_runner_metrics_record_rate"
     },
@@ -76952,7 +76952,7 @@
       "file_type": "code",
       "source_file": "crates/perfscale-core/src/step/runner.rs",
       "source_location": "L220",
-      "community": 49,
+      "community": 261,
       "norm_label": ".metric_snapshot()",
       "id": "step_runner_metrics_metric_snapshot"
     },
@@ -76961,7 +76961,7 @@
       "file_type": "code",
       "source_file": "crates/perfscale-core/src/step/runner.rs",
       "source_location": "L220",
-      "community": 49,
+      "community": 261,
       "norm_label": "metricagg",
       "id": "crates_perfscale_core_src_step_runner_rs_metricagg"
     },
@@ -76970,7 +76970,7 @@
       "file_type": "code",
       "source_file": "crates/perfscale-core/src/step/runner.rs",
       "source_location": "L256",
-      "community": 49,
+      "community": 112,
       "norm_label": ".summary_lines()",
       "id": "step_runner_metrics_summary_lines"
     },
@@ -77006,7 +77006,7 @@
       "file_type": "code",
       "source_file": "crates/perfscale-core/src/step/runner.rs",
       "source_location": "L384",
-      "community": 49,
+      "community": 112,
       "norm_label": ".stats_line()",
       "id": "step_runner_metrics_stats_line"
     },
@@ -78203,7 +78203,7 @@
       "file_type": "code",
       "source_file": "crates/perfscale-core/src/step/runner.rs",
       "source_location": "L936",
-      "community": 200,
+      "community": 49,
       "norm_label": "cow",
       "id": "cow"
     },
@@ -78293,7 +78293,7 @@
       "file_type": "code",
       "source_file": "crates/perfscale-core/src/step/runner.rs",
       "source_location": "L65",
-      "community": 49,
+      "community": 261,
       "norm_label": "btreemap",
       "id": "btreemap"
     },
@@ -315613,5 +315613,5 @@
       "source_file": "UPCOMING.md"
     }
   ],
-  "built_at_commit": "32e3a99716a91fa615c7bea33fe997208f9ab735"
+  "built_at_commit": "778df72f7688c6c10b6c5d36dc2e5c0c4f6ff23d"
 }

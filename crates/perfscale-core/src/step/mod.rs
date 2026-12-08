@@ -479,33 +479,26 @@ fn scan_duration_ms(s: &str, strict: bool) -> Option<u64> {
             number.parse().ok()?
         };
         // Unit: `ms` (two chars) wins over `m`; no unit = bare seconds.
-        let unit_ms = match chars.peek() {
-            Some('m') => {
-                chars.next();
-                if chars.next_if_eq(&'s').is_some() {
-                    1.0
-                } else {
-                    60_000.0
-                }
+        let unit_ms = if chars.next_if_eq(&'m').is_some() {
+            if chars.next_if_eq(&'s').is_some() {
+                1.0
+            } else {
+                60_000.0
             }
-            Some('h') => {
-                chars.next();
-                3_600_000.0
+        } else if chars.next_if_eq(&'h').is_some() {
+            3_600_000.0
+        } else if chars.next_if_eq(&'s').is_some() {
+            1_000.0
+        } else if strict {
+            // Bare number = seconds, but only as the final token — a stray
+            // letter after it ("1h30x") is a typo, not a unit.
+            if chars.peek().is_some() {
+                return None;
             }
-            Some('s') => {
-                chars.next();
-                1_000.0
-            }
-            _ if strict => {
-                // Bare number = seconds, but only as the final token — a stray
-                // letter after it ("1h30x") is a typo, not a unit.
-                if chars.peek().is_some() {
-                    return None;
-                }
-                total += num * 1_000.0;
-                break;
-            }
-            _ => 1_000.0,
+            total += num * 1_000.0;
+            break;
+        } else {
+            1_000.0
         };
         total += num * unit_ms;
     }
@@ -613,6 +606,8 @@ mod tests {
         assert_eq!(parse_duration_ms("30s"), 30_000);
         assert_eq!(parse_duration_ms("1m30s"), 90_000);
         assert_eq!(parse_duration_ms("45"), 45_000);
+        assert_eq!(parse_duration_ms("1x"), 1000);
+        assert_eq!(parse_duration_ms("1.2.3s"), 1500);
     }
 
     #[test]
