@@ -58,6 +58,7 @@ pub mod runner;
 pub mod schedule;
 pub mod shared_variable;
 pub mod thresholds;
+pub(crate) mod transport;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod vu_pool;
 #[cfg(target_arch = "wasm32")]

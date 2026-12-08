@@ -45,25 +45,7 @@ use super::params::{bool_param, u64_param};
 /// any iteration cadence below a minute keeps its warm connection (a slower
 /// cadence doesn't care about keep-alive anyway); 64 idle per host per
 /// shard — enough for a burst within one shard, far below VU×host fan-out.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) enum HttpVersion {
-    Http1,
-    Http2,
-    Http2Prior,
-}
-
-impl HttpVersion {
-    fn from_params(params: &Value) -> Result<Self, String> {
-        match params["version"].as_str().unwrap_or("http1") {
-            "http1" | "http1.1" => Ok(Self::Http1),
-            "http2" => Ok(Self::Http2),
-            "http2-prior" | "http2-prior-knowledge" => Ok(Self::Http2Prior),
-            other => Err(format!(
-                "invalid HTTP version '{other}' — expected http1, http2, or http2-prior"
-            )),
-        }
-    }
-}
+pub(crate) use super::transport::TransportProtocol as HttpVersion;
 
 fn build_client(insecure: bool) -> reqwest::Client {
     build_client_inner(insecure, None, HttpVersion::Http1)
@@ -117,6 +99,9 @@ fn build_client_inner(
             HttpVersion::Http1 => builder.http1_only(),
             HttpVersion::Http2 => builder,
             HttpVersion::Http2Prior => builder.http2_prior_knowledge(),
+            HttpVersion::Tcp | HttpVersion::Udp => {
+                unreachable!("raw protocols have no HTTP client")
+            }
         };
         builder.build().expect("client construction cannot fail")
     }
@@ -1084,7 +1069,7 @@ pub(crate) async fn http_action(params: &Value, step_name: &str, ctx: &Context) 
         Ok(p) => p,
         Err(msg) => return err(step_name, &msg),
     };
-    let version = match HttpVersion::from_params(params) {
+    let version = match HttpVersion::from_http_params(params) {
         Ok(version) => version,
         Err(msg) => return err(step_name, &msg),
     };
@@ -1559,9 +1544,9 @@ mod tests {
 
     #[test]
     fn http_version_validation_is_explicit() {
-        assert!(HttpVersion::from_params(&json!({"version": "http3"})).is_err());
+        assert!(HttpVersion::from_http_params(&json!({"version": "http3"})).is_err());
         assert_eq!(
-            HttpVersion::from_params(&json!({"version": "http2-prior-knowledge"})).unwrap(),
+            HttpVersion::from_http_params(&json!({"version": "http2-prior-knowledge"})).unwrap(),
             HttpVersion::Http2Prior
         );
     }

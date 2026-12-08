@@ -667,16 +667,7 @@ async fn udp_action(params: &Value, step_name: &str, ctx: &Context) -> ActionOut
 /// Build a `host:port` string from either an `address` param or separate
 /// `host` + `port` params.
 pub(crate) fn resolve_address(params: &Value) -> Result<String, String> {
-    if let Some(addr) = params["address"].as_str() {
-        return Ok(addr.to_string());
-    }
-    let host = params["host"]
-        .as_str()
-        .ok_or_else(|| "'host' (with 'port') or 'address' is required".to_string())?;
-    let port = params["port"]
-        .as_u64()
-        .ok_or_else(|| "'port' is required (a number)".to_string())?;
-    Ok(format!("{host}:{port}"))
+    super::transport::resolve_address(params)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -690,29 +681,7 @@ pub(crate) fn resolve_payload(
     step_name: &str,
     ctx: &Context,
 ) -> Result<Option<Vec<u8>>, ActionOutput> {
-    let text = params["send"].as_str();
-    let b64 = params["send_base64"].as_str();
-    match (text, b64) {
-        (Some(_), Some(_)) => Err(err(
-            step_name,
-            "'send' and 'send_base64' are mutually exclusive",
-        )),
-        (Some(s), None) => match ctx.token_expander().expand(s) {
-            Ok(expanded) => Ok(Some(expanded.into_bytes())),
-            Err(msg) => Err(err(step_name, &msg)),
-        },
-        (None, Some(b)) => {
-            use base64::Engine as _;
-            match base64::engine::general_purpose::STANDARD.decode(b) {
-                Ok(bytes) => Ok(Some(bytes)),
-                Err(e) => Err(err(
-                    step_name,
-                    &format!("invalid base64 in 'send_base64': {e}"),
-                )),
-            }
-        }
-        (None, None) => Ok(None),
-    }
+    super::transport::resolve_payload(params, step_name, ctx)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
