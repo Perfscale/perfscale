@@ -1735,7 +1735,7 @@ dependencies = [
 
 [[package]]
 name = "gimli"
-version = "0.34.0"
+version = "0.33.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0bf7f043f89559805f8c7cacc432749b2fa0d0a0a9ee46ce47164ed5ba7f126c"
 dependencies = [
@@ -2866,7 +2866,7 @@ checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
 
 [[package]]
 name = "perfscale-cli"
-version = "0.34.0"
+version = "0.35.0"
 dependencies = [
  "assert_cmd",
  "axum 0.7.9",
@@ -2906,11 +2906,11 @@ dependencies = [
 
 [[package]]
 name = "perfscale-connection"
-version = "0.34.0"
+version = "0.35.0"
 
 [[package]]
 name = "perfscale-core"
-version = "0.34.0"
+version = "0.35.0"
 dependencies = [
  "async-graphql",
  "async-graphql-axum",
@@ -2980,7 +2980,7 @@ dependencies = [
 
 [[package]]
 name = "perfscale-library-sdk"
-version = "0.34.0"
+version = "0.35.0"
 dependencies = [
  "serde_json",
  "wit-bindgen",
@@ -2988,7 +2988,7 @@ dependencies = [
 
 [[package]]
 name = "perfscale-wasm"
-version = "0.34.0"
+version = "0.35.0"
 dependencies = [
  "js-sys",
  "perfscale-core",

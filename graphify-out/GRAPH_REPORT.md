@@ -1,16 +1,16 @@
-# Graph Report - perfscale-protocol-perf  (2026-12-08)
+# Graph Report - perfscale-release-v035  (2026-12-08)
 
 ## Corpus Check
-- 276 files · ~622,923 words
+- 276 files · ~623,029 words
 - Verdict: corpus is large enough that graph structure adds value.
 
 ## Summary
-- 9079 nodes · 22011 edges · 350 communities (322 shown, 28 thin omitted)
+- 9082 nodes · 22032 edges · 354 communities (328 shown, 26 thin omitted)
 - Extraction: 98% EXTRACTED · 2% INFERRED · 0% AMBIGUOUS · INFERRED: 517 edges (avg confidence: 0.81)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `edba01cc`
+- Built from commit: `53f6d1ac`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -255,8 +255,10 @@
 - [[_COMMUNITY_Community 237|Community 237]]
 - [[_COMMUNITY_Community 238|Community 238]]
 - [[_COMMUNITY_Community 239|Community 239]]
+- [[_COMMUNITY_Community 240|Community 240]]
 - [[_COMMUNITY_Community 241|Community 241]]
 - [[_COMMUNITY_Community 242|Community 242]]
+- [[_COMMUNITY_Community 243|Community 243]]
 - [[_COMMUNITY_Community 244|Community 244]]
 - [[_COMMUNITY_Community 245|Community 245]]
 - [[_COMMUNITY_Community 246|Community 246]]
@@ -289,6 +291,7 @@
 - [[_COMMUNITY_Community 273|Community 273]]
 - [[_COMMUNITY_Community 274|Community 274]]
 - [[_COMMUNITY_Community 275|Community 275]]
+- [[_COMMUNITY_Community 276|Community 276]]
 - [[_COMMUNITY_Community 277|Community 277]]
 - [[_COMMUNITY_Community 278|Community 278]]
 - [[_COMMUNITY_Community 279|Community 279]]
@@ -310,6 +313,7 @@
 - [[_COMMUNITY_Community 295|Community 295]]
 - [[_COMMUNITY_Community 296|Community 296]]
 - [[_COMMUNITY_Community 297|Community 297]]
+- [[_COMMUNITY_Community 298|Community 298]]
 - [[_COMMUNITY_Community 299|Community 299]]
 - [[_COMMUNITY_Community 300|Community 300]]
 - [[_COMMUNITY_Community 301|Community 301]]
@@ -327,6 +331,7 @@
 - [[_COMMUNITY_Community 320|Community 320]]
 - [[_COMMUNITY_Community 322|Community 322]]
 - [[_COMMUNITY_Community 326|Community 326]]
+- [[_COMMUNITY_Community 327|Community 327]]
 - [[_COMMUNITY_Community 329|Community 329]]
 - [[_COMMUNITY_Community 330|Community 330]]
 - [[_COMMUNITY_Community 331|Community 331]]
@@ -336,7 +341,6 @@
 - [[_COMMUNITY_Community 336|Community 336]]
 - [[_COMMUNITY_Community 338|Community 338]]
 - [[_COMMUNITY_Community 339|Community 339]]
-- [[_COMMUNITY_Community 340|Community 340]]
 - [[_COMMUNITY_Community 341|Community 341]]
 - [[_COMMUNITY_Community 342|Community 342]]
 - [[_COMMUNITY_Community 343|Community 343]]
@@ -414,19 +418,19 @@
 - **abort_on_fail mid-run threshold monitor feature** — upcoming_abort_on_fail_feature, upcoming_threshold_monitor_250ms, docs_yaml_reference_abort_on_fail, docs_yaml_reference_std_thresholds_v1, ru_yaml_reference_abort_on_fail [INFERRED 0.85]
 - **http_debug masked failure-only diagnostics feature** — upcoming_http_debug_error, docs_yaml_reference_http_debug, docs_yaml_reference_masked_failure_only_diagnostics, docs_yaml_reference_k6_issue_6618, ru_yaml_reference_http_debug [INFERRED 0.85]
 
-## Communities (350 total, 28 thin omitted)
+## Communities (354 total, 26 thin omitted)
 
 ### Community 0 - "Core Runtime Primitives"
-Cohesion: 0.12
-Nodes (36): c_int, Child, Duration, LogLine, Mutex, Option, Result, Sender (+28 more)
+Cohesion: 0.07
+Nodes (26): parse_db_text(), parse_grpc_stream_text(), parse_grpc_text(), parse_tpc_text(), Parse a pure-gRPC native run: `grpc_msgs_sent...: N R/s` (counter) and     `grpc, Parse a pure-gRPC native run: `grpc_msgs_sent...: N R/s` (counter) and     `grpc, Parse a pure-gRPC native run: `grpc_msgs_sent...: N R/s` (counter) and     `grpc, Parse a pure-gRPC native run: `grpc_msgs_sent...: N R/s` (counter) and     `grpc (+18 more)
 
 ### Community 1 - "Dynamic Messages & Codecs"
 Cohesion: 0.07
 Nodes (101): Arc, ConfigFile, Debug, Default, Formatter, Mutex, Option, Path (+93 more)
 
 ### Community 2 - "HTTP Action Context"
-Cohesion: 0.12
-Nodes (28): base_args(), load_env_files_merges_in_order(), parse_input_overrides_repeat_comma_and_escape(), parse_jmeter_properties_splits_on_first_equals(), plan_meta_reports_engine_and_load_shape(), plan_meta_staged_native_run_has_null_vus(), resolve_plan_jmeter_carries_properties_and_threshold_gates(), resolve_plan_jmeter_rejects_native_only_config() (+20 more)
+Cohesion: 0.14
+Nodes (33): base_args(), jmeter_config_gates(), plan_meta_reports_engine_and_load_shape(), plan_meta_staged_native_run_has_null_vus(), resolve_plan(), resolve_plan_jmeter_carries_properties_and_threshold_gates(), resolve_plan_jmeter_folds_report_flags_and_labels(), resolve_plan_jmeter_rejects_native_only_config() (+25 more)
 
 ### Community 3 - "Check Action Assertions"
 Cohesion: 0.13
@@ -434,15 +438,15 @@ Nodes (29): SchemaType, custom_headers_are_forwarded(), get_method_uses_query_pa
 
 ### Community 4 - "Arc"
 Cohesion: 0.11
-Nodes (39): SecretRegistry, allow_blocks_unlisted_calls_and_deny_wins_over_allow(), allow_list_blocks_functions_not_in_it(), call_library_enforces_the_entry_call_policy(), call_library_expands_tokens_inside_args(), call_library_prepends_extra_args_and_maps_token_args(), call_library_rejects_malformed_tokens_and_unknown_aliases(), choice_picks_one_option() (+31 more)
+Nodes (40): SecretRegistry, allow_blocks_unlisted_calls_and_deny_wins_over_allow(), allow_list_blocks_functions_not_in_it(), arg_to_json(), args_mapping_contract(), call_library_enforces_the_entry_call_policy(), call_library_rejects_malformed_tokens_and_unknown_aliases(), choice_picks_one_option() (+32 more)
 
 ### Community 5 - "Run & Serve Commands"
 Cohesion: 0.04
-Nodes (123): Path, ProcessRegistry, check_action_bad_on_path_falls_back_to_last(), check_action_body_contains_pass_and_fail(), check_action_duration_ms_lt_handles_fractional_values(), check_action_duration_ms_lt_pass_and_fail(), check_action_message_contains_any_semantics(), check_action_message_matches_ws_strings_and_fix_objects() (+115 more)
+Nodes (119): Path, ProcessRegistry, check_action_bad_on_path_falls_back_to_last(), check_action_body_contains_pass_and_fail(), check_action_duration_ms_lt_handles_fractional_values(), check_action_duration_ms_lt_pass_and_fail(), check_action_message_contains_any_semantics(), check_action_message_matches_ws_strings_and_fix_objects() (+111 more)
 
 ### Community 6 - "Config & Import Model"
 Cohesion: 0.06
-Nodes (88): ActionOutput, Arc, Context, Instant, Map, Mutex, Option, Response (+80 more)
+Nodes (87): ActionOutput, Arc, Context, Instant, Map, Mutex, Option, Response (+79 more)
 
 ### Community 7 - "Process Spawning Primitives"
 Cohesion: 0.08
@@ -457,24 +461,24 @@ Cohesion: 0.05
 Nodes (87): ActionOutput, Arc, AtomicUsize, Client, Context, Error, FastError, HashMap (+79 more)
 
 ### Community 10 - "Arc"
-Cohesion: 0.06
-Nodes (96): MetricFamilyReport, MetricSeries, StepReport, String, BTreeMap, GpuSummary, HashSet, Histogram (+88 more)
+Cohesion: 0.05
+Nodes (112): bench_graphql(), bench_interpolate(), bench_metrics(), bench_metrics_contended(), bench_metrics_sharded_contended(), bench_pubsub(), bench_ring_buf(), bench_shared_variable() (+104 more)
 
 ### Community 11 - "Config File Handling"
-Cohesion: 0.05
-Nodes (103): ActionFuture, ActionHandler, BTreeMap, Default, ImportSpec, JSONSchema, LibraryRef, Map (+95 more)
+Cohesion: 0.06
+Nodes (95): BTreeMap, Default, ImportSpec, JSONSchema, LibraryRef, Map, Option, ReporterConfig (+87 more)
 
 ### Community 12 - "Serve HTTP Server"
 Cohesion: 0.07
-Nodes (86): Arc, BTreeMap, Client, Duration, Error, Fn, GpuSample, Instant (+78 more)
+Nodes (85): Arc, BTreeMap, Client, Duration, Error, Fn, GpuSample, Instant (+77 more)
 
 ### Community 13 - "gRPC Dynamic Client"
-Cohesion: 0.06
-Nodes (72): Ctx, Error, FunctionInfo, Library, Option, Result, String, Value (+64 more)
+Cohesion: 0.05
+Nodes (83): CloseFrame, Closure, Context, Drop, Error, FnMut, Future, Into (+75 more)
 
 ### Community 14 - "Metrics Collection"
 Cohesion: 0.07
-Nodes (69): Arc, CallCtx, Capability, Component, Error, FunctionInfo, LibraryProvider, Linker (+61 more)
+Nodes (65): Arc, Capability, Component, Context, Error, Option, PathBuf, Poll (+57 more)
 
 ### Community 15 - "Config JSON Schema"
 Cohesion: 0.05
@@ -482,7 +486,7 @@ Nodes (77): BufReader, ChildStdout, Arc, Body, Child, Context, Drop, Error (+69 
 
 ### Community 16 - "PubSub Byte Streaming"
 Cohesion: 0.08
-Nodes (83): Arc, Capability, Debug, FnOnce, Formatter, HashMap, Map, Option (+75 more)
+Nodes (82): Arc, Capability, Debug, FnOnce, Formatter, HashMap, Map, Option (+74 more)
 
 ### Community 17 - "Connection Registry Crate"
 Cohesion: 0.09
@@ -502,7 +506,7 @@ Nodes (70): ActionOutput, Arc, Map, Option, Result, RwLock, Self, Send (+62 more
 
 ### Community 21 - "LogLine Pipeline"
 Cohesion: 0.10
-Nodes (82): LibraryInstance, LibraryRef, Path, Value, assert_settings_once(), burned_load_matches_fresh_compile(), canned_http_server(), config_extensions_validate_against_the_claiming_library() (+74 more)
+Nodes (81): Bytes, CallCtx, LibraryInstance, LibraryRef, Path, assert_settings_once(), burned_load_matches_fresh_compile(), canned_http_server() (+73 more)
 
 ### Community 22 - "DB Error Classification"
 Cohesion: 0.10
@@ -510,11 +514,11 @@ Nodes (59): Box, CallCtx, FnOnce, FunctionInfo, HashMap, LibraryInstance, Librar
 
 ### Community 23 - "Protobuf Descriptors"
 Cohesion: 0.06
-Nodes (68): ActionOutput, Arc, BTreeMap, Context, Fn, Histogram, Metrics, Mutex (+60 more)
+Nodes (67): ActionOutput, Arc, BTreeMap, Context, Fn, Histogram, Metrics, Mutex (+59 more)
 
 ### Community 24 - "CLI Test Harness"
-Cohesion: 0.08
-Nodes (72): RunConfig, RunConfig, after_can_kill_a_process_by_its_outputs_name(), after_runs_even_when_before_fails(), after_steps_run_after_load_with_config_and_vars(), arrival(), arrival_beyond_max_vus_drops_and_counts_iterations(), arrival_bursts_under_capacity_are_not_dropped() (+64 more)
+Cohesion: 0.07
+Nodes (74): Self, MetricSnapshot, RunConfig, after_can_kill_a_process_by_its_outputs_name(), after_runs_even_when_before_fails(), after_steps_run_after_load_with_config_and_vars(), arrival(), arrival_beyond_max_vus_drops_and_counts_iterations() (+66 more)
 
 ### Community 25 - "Graphify Skill Docs"
 Cohesion: 0.05
@@ -530,7 +534,7 @@ Nodes (61): default_man_dir(), default_man_dir_from(), default_man_dir_is_per_us
 
 ### Community 28 - "Step Context Utilities"
 Cohesion: 0.06
-Nodes (47): Dashboard(), Docs(), Header(), MetricCard(), col, MetricsTable(), Sparkline(), ServeData (+39 more)
+Nodes (48): Client, Dashboard(), Docs(), Header(), MetricCard(), col, MetricsTable(), Sparkline() (+40 more)
 
 ### Community 29 - "Code Generation"
 Cohesion: 0.11
@@ -550,11 +554,11 @@ Nodes (23): Arc, HashMap, Mutex, Result, String, Vec, FragmentDefinition, Select
 
 ### Community 33 - "Arrival-Rate Scheduling"
 Cohesion: 0.05
-Nodes (39): Box, BTreeMap, Default, ImportSpec, LibraryRef, Map, Option, PathBuf (+31 more)
+Nodes (38): Box, BTreeMap, Default, ImportSpec, LibraryRef, Map, Option, PathBuf (+30 more)
 
 ### Community 34 - "Man Page Generation"
-Cohesion: 0.11
-Nodes (26): Any, Arc, AtomicBool, Box, Connection, Drop, HashMap, Send (+18 more)
+Cohesion: 0.10
+Nodes (28): Any, Arc, AtomicBool, Box, Connection, Drop, HashMap, Self (+20 more)
 
 ### Community 35 - "Crate Module Map"
 Cohesion: 0.07
@@ -573,12 +577,12 @@ Cohesion: 0.19
 Nodes (20): BucketCount, JoinHandle, Infallible, MetricAgg, MetricKind, Data, exp_histogram_point_counts_sum_and_attributes(), kv() (+12 more)
 
 ### Community 39 - "Benchmark Scripts"
-Cohesion: 0.10
-Nodes (54): Duration, Option, PathBuf, Result, String, self_update download, mock_release test fixture, self_update command handler (+46 more)
+Cohesion: 0.09
+Nodes (56): Cli root parser, Duration, Option, PathBuf, Result, String, main entrypoint, self_update download (+48 more)
 
 ### Community 40 - "Unified Log Streaming"
-Cohesion: 0.12
-Nodes (49): Arc, Command, HashMap, LogSource, R, SecretRegistry, Self, Value (+41 more)
+Cohesion: 0.08
+Nodes (86): c_int, Arc, Child, Command, Duration, HashMap, LogLine, LogSource (+78 more)
 
 ### Community 41 - "Process Run Output"
 Cohesion: 0.07
@@ -597,28 +601,28 @@ Cohesion: 0.12
 Nodes (52): Atomic self-update binary swap pattern, answer_decision(), answer_decision_maps_answers(), AnswerDecision, confirm_update(), confirmation_gate(), confirmation_gate_skips_prompt_only_when_allowed(), download() (+44 more)
 
 ### Community 45 - "YAML Parsing Internals"
-Cohesion: 0.09
-Nodes (47): boundary_ladder(), boundary_settle(), build_cmd(), check_names(), cmd_gcannon_native(), cmd_jmeter_native(), cmd_jmeter_wrapped(), cmd_k6_native() (+39 more)
+Cohesion: 0.07
+Nodes (21): boundary_settle(), build_cmd(), cmd_gcannon_native(), cmd_jmeter_native(), cmd_jmeter_wrapped(), cmd_k6_native(), cmd_k6_wrapped(), cmd_locust_native() (+13 more)
 
 ### Community 46 - "DB Actions"
-Cohesion: 0.09
-Nodes (65): AbortGate, Arc, AtomicBool, AtomicU64, Cow, Arc, AtomicBool, AtomicU32 (+57 more)
+Cohesion: 0.11
+Nodes (54): AbortGate, Arc, AtomicBool, AtomicU64, Cow, Arc, AtomicBool, AtomicU32 (+46 more)
 
 ### Community 47 - "YAML Config Reference"
 Cohesion: 0.11
 Nodes (36): prints_the_catalog(), run(), CliError, Result, Arc, AtomicBool, HashMap, Metrics (+28 more)
 
 ### Community 48 - "Actions Documentation"
-Cohesion: 0.13
-Nodes (46): Client, Arc, Context, HttpSample, LogTag, Map, Option, PathBuf (+38 more)
+Cohesion: 0.10
+Nodes (52): Context, HashMap, HttpSample, LogTag, Map, Mutex, Option, PathBuf (+44 more)
 
 ### Community 49 - "HTTP Client Pool"
-Cohesion: 0.10
-Nodes (25): BTreeMap, BTreeMap, Default, Histogram, HttpSample, MetricAgg, String, ThresholdsSummary (+17 more)
+Cohesion: 0.08
+Nodes (43): BTreeMap, AtomicU64, BTreeMap, Default, Duration, GpuSample, Histogram, LibraryRef (+35 more)
 
 ### Community 50 - "RFC Design Sections"
-Cohesion: 0.08
-Nodes (30): items, properties, description, type, default, description, format, minimum (+22 more)
+Cohesion: 0.06
+Nodes (47): default, description, items, type, default, description, type, default (+39 more)
 
 ### Community 51 - "Setup-Teardown Docs"
 Cohesion: 0.05
@@ -629,24 +633,24 @@ Cohesion: 0.11
 Nodes (34): k6-compatible summary format, Child, Default, Error, Option, Path, PathBuf, Result (+26 more)
 
 ### Community 53 - "Import Resolution"
-Cohesion: 0.10
-Nodes (30): ArrivalConfig, Option, Result, Self, String, T, Vec, arrival_config() (+22 more)
+Cohesion: 0.11
+Nodes (29): ArrivalConfig, Option, Result, Self, String, T, Vec, arrival_config() (+21 more)
 
 ### Community 54 - "End-to-End Run Tests"
 Cohesion: 0.14
 Nodes (47): DescriptorPool, MessageDescriptor, Option, Result, String, Value, Vec, Endpoint (+39 more)
 
 ### Community 55 - "GraphQL Example Server"
-Cohesion: 0.08
-Nodes (39): cmd_append(), cmd_criterion(), cmd_embed(), cmd_merge(), cmd_setobj(), cmd_toprung(), coerce(), dump_json() (+31 more)
+Cohesion: 0.09
+Nodes (37): cmd_append(), cmd_criterion(), cmd_embed(), cmd_merge(), cmd_setobj(), cmd_toprung(), coerce(), dump_json() (+29 more)
 
 ### Community 56 - "DB Actions"
 Cohesion: 0.14
 Nodes (40): Box, CallCtx, FunctionInfo, LibraryInstance, LibraryProvider, Option, Result, String (+32 more)
 
 ### Community 57 - "SDK & Marketplace RFCs"
-Cohesion: 0.05
-Nodes (54): cmd_parse(), parse_db_text(), parse_gcannon_json(), parse_grpc_stream_text(), parse_grpc_text(), parse_jmeter_jtl(), parse_jmeter_summary(), parse_llm_text() (+46 more)
+Cohesion: 0.07
+Nodes (38): cmd_parse(), parse_gcannon_json(), parse_jmeter_jtl(), parse_jmeter_summary(), parse_llm_text(), parse_pubsub_text(), parse_renaissance_text(), parse_sharedvars_text() (+30 more)
 
 ### Community 58 - "Boundary Benchmark Suite"
 Cohesion: 0.05
@@ -665,8 +669,8 @@ Cohesion: 0.05
 Nodes (42): $ref, default, description, type, anyOf, description, Step, anyOf (+34 more)
 
 ### Community 62 - "RFC Structure Sections"
-Cohesion: 0.06
-Nodes (75): Body, app(), AppState, dashboard(), dashboard_embeds_docs_data(), dashboard_is_404_when_ui_disabled(), dashboard_is_served_when_ui_enabled(), embedded_ui_is_the_react_build_with_docs_placeholder() (+67 more)
+Cohesion: 0.11
+Nodes (43): Body, app(), dashboard(), dashboard_embeds_docs_data(), dashboard_is_404_when_ui_disabled(), dashboard_is_served_when_ui_enabled(), embedded_ui_is_the_react_build_with_docs_placeholder(), format_labels_renders_prometheus_style() (+35 more)
 
 ### Community 63 - "RFC Structure Sections"
 Cohesion: 0.13
@@ -677,8 +681,8 @@ Cohesion: 0.13
 Nodes (40): Command, NamedTempFile, cache_clean_dry_run_prints_and_removes_nothing(), cmd(), errors_carry_hint_and_docs_sections(), help_flag_lists_all_commands(), k6_available(), lint_anchors_relative_library_paths_to_the_declaring_file() (+32 more)
 
 ### Community 65 - "CLI Docs"
-Cohesion: 0.05
-Nodes (48): std/check@v1 action, std/http@v1 action, ActionHandler trait / register_action, crates/perfscale-core/src/step/actions.rs, Built-in actions (steps use/with/check model), std/check@v1 assertion action, std/db-*@v1 database action family, std/grpc@v1 gRPC action family (+40 more)
+Cohesion: 0.06
+Nodes (34): ActionHandler trait / register_action, crates/perfscale-core/src/step/actions.rs, Built-in actions (steps use/with/check model), std/check@v1 assertion action, std/db-*@v1 database action family, std/grpc@v1 gRPC action family, Step interpolation (${{ }} placeholders and ${} generator tokens), `std/check@v1` (+26 more)
 
 ### Community 66 - "Schema Command"
 Cohesion: 0.05
@@ -694,7 +698,7 @@ Nodes (37): Agent, agent_sources_parse(), claude_tool_mapping(), delete_legacy()
 
 ### Community 69 - "GraphQL Step"
 Cohesion: 0.04
-Nodes (53): ActionHandler registration seam for downstream crates, Interpolation rules, `std/llm@v1`, gpu::GpuCollector extension seam, Configuration, dcgm-exporter GPU source, Example: ANE (Neural Engine) load via Core ML, Example: game-style rendering load (+45 more)
+Nodes (55): Interpolation rules, `std/llm@v1`, Configuration, dcgm-exporter GPU source, Example: ANE (Neural Engine) load via Core ML, Example: game-style rendering load, Example: Ollama under load, GPU watch on, Extension seam (+47 more)
 
 ### Community 70 - "Docs How-To Guides"
 Cohesion: 0.29
@@ -709,8 +713,8 @@ Cohesion: 0.05
 Nodes (142): Code, Codec, Dynamic messages, ActionOutput, Arc, Channel, Context, DescriptorPool (+134 more)
 
 ### Community 73 - "Schedule Interpolation"
-Cohesion: 0.07
-Nodes (28): description, type, description, type, description, type, description, type (+20 more)
+Cohesion: 0.06
+Nodes (38): description, type, description, description, description, type, description, type (+30 more)
 
 ### Community 74 - "YAML Config Reference"
 Cohesion: 0.14
@@ -729,12 +733,12 @@ Cohesion: 0.14
 Nodes (26): Default, Option, Path, PathBuf, Result, Self, String, Vec (+18 more)
 
 ### Community 78 - "Bench Metrics Tooling"
-Cohesion: 0.06
-Nodes (31): gen_schema example main, additionalProperties, anyOf, description, definitions, Capability, EngineMetricsConfig, ImportSpec (+23 more)
+Cohesion: 0.07
+Nodes (26): gen_schema example main, additionalProperties, anyOf, description, definitions, Capability, ImportSpec, InputDecl (+18 more)
 
 ### Community 79 - "Engine Micro-Benchmarks"
-Cohesion: 0.13
-Nodes (40): convert(), Converted, Converter, Converter<'tree, 'source>, converts_ramping_arrival_rate_to_per_second_rates(), converts_static_payloads_groups_checks_and_thresholds(), converts_the_hello_example(), decode_js_string() (+32 more)
+Cohesion: 0.25
+Nodes (16): Converter<'tree, 'source>, decode_js_string(), field(), number_value(), read_hex(), read_unicode(), AsRef, Map (+8 more)
 
 ### Community 80 - "CLI Help Tests"
 Cohesion: 0.20
@@ -749,8 +753,8 @@ Cohesion: 0.08
 Nodes (33): Abort runs usual after: teardown, reporters and summary; after: evaluation stays single recorded gate result, Mid-run monitor re-evaluates gates every 250 ms; first severity: fail violation stops schedules, perfscale-test-{planner,generator,healer} agent definitions, Coding-agent integration (issue #15), docs/agents.md reference, during_run: true on final-only reporter (json/junit/html/wasm) is lint/run error, Embedded skill folders: perfscale-cli, perfscale-library-sdk, perfscale-migration-k6, Healer never edits thresholds: (+25 more)
 
 ### Community 83 - "Getting Started Docs"
-Cohesion: 0.12
-Nodes (27): A, Box, Display, Error, Formatter, QueryResult, Row, Send (+19 more)
+Cohesion: 0.14
+Nodes (26): A, Box, Display, Error, QueryResult, Row, Self, Send (+18 more)
 
 ### Community 84 - "Load Profile Examples"
 Cohesion: 0.19
@@ -762,15 +766,15 @@ Nodes (30): effective_kind(), graphql_remote_pass(), has_import_key(), kind_labe
 
 ### Community 86 - "Metrics Documentation"
 Cohesion: 0.06
-Nodes (38): description, items, type, description, type, LibraryRef, description, items (+30 more)
+Nodes (36): description, items, type, description, type, description, items, type (+28 more)
 
 ### Community 87 - "run.sh"
 Cohesion: 0.08
 Nodes (30): dependencies, class-variance-authority, clsx, lucide-react, react, react-dom, tailwind-merge, @tanstack/react-table (+22 more)
 
 ### Community 88 - "Action Resolution Design"
-Cohesion: 0.10
-Nodes (17): Arrival-profile latency and coordinated omission (`engine_arrival_*`), Console output (`--verbose` / `--quiet`), Custom metrics (`value.metrics`), During-run metrics (`report.during_run`), Failure-rate metrics (`<family>_failed`), Final summary, Forwarding the summary (`report`), GPU metrics (`gpu:`) (+9 more)
+Cohesion: 0.07
+Nodes (29): `std/graphql@v1`, std/pubsub@v1 action, `std/thresholds@v1`, LLM metrics (llm_ttft_ms, llm_tokens_per_sec, token counters), Arrival-profile latency and coordinated omission (`engine_arrival_*`), Console output (`--verbose` / `--quiet`), Custom metrics via value.metrics, Custom metrics (`value.metrics`) (+21 more)
 
 ### Community 89 - "Composite Step Design"
 Cohesion: 0.06
@@ -797,12 +801,12 @@ Cohesion: 0.24
 Nodes (26): Command, Option, Path, PathBuf, String, TempDir, cmd(), fixture_repo() (+18 more)
 
 ### Community 95 - "gRPC & WS Examples"
-Cohesion: 0.13
-Nodes (27): DbState, Result, Self, String, DbState, MySqlConnectOptions, PgConnectOptions, SqliteConnectOptions (+19 more)
+Cohesion: 0.11
+Nodes (29): DbState, Formatter, Result, String, DbState, Formatter, MySqlConnectOptions, PgConnectOptions (+21 more)
 
 ### Community 96 - "Locust Example Script"
 Cohesion: 0.07
-Nodes (28): items, description, items, type, WebRtcConfig, description, items, type (+20 more)
+Nodes (28): default, description, items, type, WebRtcConfig, description, items, type (+20 more)
 
 ### Community 97 - "Import Inheritance Examples"
 Cohesion: 0.27
@@ -873,12 +877,12 @@ Cohesion: 0.06
 Nodes (48): Aborted, AbortHandle, AsRef, Context, Display, Duration, Error, F (+40 more)
 
 ### Community 114 - "npm Launcher Shim"
-Cohesion: 0.11
-Nodes (24): Benchmarks (docs/benchmarks.md), pubsub bench suite, Renaissance suite (renaissance.dev), renaissance suite (Renaissance MIT), SPECjbb2015 (spec.org), specjbb suite (SPECjbb2015, opt-in), Built-in actions reference (docs/core/actions.md), Consumer with assertions (+16 more)
+Cohesion: 0.12
+Nodes (25): Benchmarks (docs/benchmarks.md), pubsub bench suite, Renaissance suite (renaissance.dev), renaissance suite (Renaissance MIT), SPECjbb2015 (spec.org), specjbb suite (SPECjbb2015, opt-in), ActionHandler registration seam for downstream crates, Built-in actions reference (docs/core/actions.md) (+17 more)
 
 ### Community 115 - "Library Root"
-Cohesion: 0.05
-Nodes (35): Bytes, Body, Box, Context, FnOnce, Future, Output, Poll (+27 more)
+Cohesion: 0.08
+Nodes (25): Body, Box, FnOnce, Future, Output, R, Request, Response (+17 more)
 
 ### Community 116 - "UPCOMING.md release-notes workflow"
 Cohesion: 0.24
@@ -893,12 +897,12 @@ Cohesion: 0.05
 Nodes (34): common, manPage, TARGETS, [version, distDir, outDir], Added, boundary benchmark suite (UPCOMING entry), Bounded HTTP connection pools, Breaking: `capabilities:` is required on every library entry (+26 more)
 
 ### Community 119 - "Community 119"
-Cohesion: 0.21
-Nodes (13): Map, Step, Value, abort_gate_step(), has_dollar_brace(), log_step(), run_native_with_shared(), shared_variable_op_type_mismatch_fails_before_start() (+5 more)
+Cohesion: 0.17
+Nodes (24): AppState, format_labels(), ingest_report(), LiveSample, SnapshotBatch, state_view(), StateInner, StateView (+16 more)
 
 ### Community 120 - "Community 120"
-Cohesion: 0.06
-Nodes (39): Benchmark methodology (hyperfine), ConfigFile schema, ReportConfig schema, AOT compilation (burn cache) and `perfscale burn`, Composing documents: `import`, Conditional steps (`if:` / `when:`), Config (`-c config.yaml`), Config extensions (library-owned top-level keys, issue #10) (+31 more)
+Cohesion: 0.08
+Nodes (30): ConfigFile schema, AOT compilation (burn cache) and `perfscale burn`, Composing documents: `import`, Conditional steps (`if:` / `when:`), Config (`-c config.yaml`), Config extensions (library-owned top-level keys, issue #10), Engine self-metrics (`engine_metrics:`), GPU metrics (`gpu:`) (+22 more)
 
 ### Community 121 - "Community 121"
 Cohesion: 0.08
@@ -919,6 +923,10 @@ Nodes (18): Arc, AtomicBool, Drop, Self, Send, String, Connection, connection_ha
 ### Community 125 - "Community 125"
 Cohesion: 0.21
 Nodes (21): BTreeSet, JSONSchema, String, Value, both_schemas_compile_as_valid_json_schema(), close_config_top_level(), compiled_config_schema(), compiled_test_schema() (+13 more)
+
+### Community 126 - "Community 126"
+Cohesion: 0.34
+Nodes (27): boundary_ladder(), check_names(), db_row(), db_settle(), gql_row(), has_app(), has_suite(), json_row() (+19 more)
 
 ### Community 127 - "Community 127"
 Cohesion: 0.09
@@ -941,12 +949,12 @@ Cohesion: 0.10
 Nodes (20): compilerOptions, allowImportingTsExtensions, baseUrl, isolatedModules, jsx, lib, module, moduleResolution (+12 more)
 
 ### Community 132 - "Community 132"
-Cohesion: 0.06
-Nodes (37): std/child_process@v1 action, std/kill_process@v1 action, `std/child_process@v1`, std/thresholds@v1 run-level SLO gates, Caching, Composing documents: `import`, Document import / composition, Interaction with the rest of the engine (+29 more)
+Cohesion: 0.05
+Nodes (39): std/child_process@v1 action, std/kill_process@v1 action, `std/child_process@v1`, std/thresholds@v1 run-level SLO gates, Caching, Composing documents: `import`, Document import / composition, Interaction with the rest of the engine (+31 more)
 
 ### Community 133 - "Community 133"
-Cohesion: 0.14
-Nodes (25): std/log@v1 action, std/sleep@v1 action, perfscale-connection crate, runner::execute, runner::k6, runner::locust, step::context, step::resources (+17 more)
+Cohesion: 0.12
+Nodes (28): std/check@v1 action, std/http@v1 action, std/log@v1 action, std/sleep@v1 action, draft-ietf-httpbis-safe-method-w-body (QUERY method), perfscale-connection crate, runner::execute, runner::k6 (+20 more)
 
 ### Community 134 - "Community 134"
 Cohesion: 0.11
@@ -981,8 +989,8 @@ Cohesion: 0.10
 Nodes (17): Ctx, Error, FunctionInfo, Library, Result, String, Value, Vec (+9 more)
 
 ### Community 142 - "Community 142"
-Cohesion: 0.28
-Nodes (8): Duration, GpuSample, MetricSnapshot, MetricSnapshot, build_snapshot(), spawn_metrics_stream(), StreamIdentity, StreamProgress
+Cohesion: 0.12
+Nodes (20): Ctx, Error, FunctionInfo, Library, Option, Result, String, Value (+12 more)
 
 ### Community 143 - "Community 143"
 Cohesion: 0.10
@@ -1057,8 +1065,8 @@ Cohesion: 0.11
 Nodes (17): Alternatives considered, Concurrency & resource model, Drawbacks, Failure model, Guide-level explanation, Media stack, Metrics, Motivation (+9 more)
 
 ### Community 161 - "Community 161"
-Cohesion: 0.30
-Nodes (14): bench_graphql(), bench_interpolate(), bench_metrics(), bench_metrics_contended(), bench_metrics_sharded_contended(), bench_pubsub(), bench_ring_buf(), bench_shared_variable() (+6 more)
+Cohesion: 0.19
+Nodes (19): convert(), Converted, Converter, converts_ramping_arrival_rate_to_per_second_rates(), converts_static_payloads_groups_checks_and_thresholds(), converts_the_hello_example(), descendants(), documents() (+11 more)
 
 ### Community 162 - "Community 162"
 Cohesion: 0.13
@@ -1073,8 +1081,8 @@ Cohesion: 0.11
 Nodes (17): Alternatives considered, Benefits, Detailed design, Drawbacks, Goals, Layer 1 — the contract: test definition schema as the API, Layer 2 — Rust: stabilize a `perfscale` facade crate, Layer 3 — language SDKs: builders + drivers, not engines (+9 more)
 
 ### Community 165 - "Community 165"
-Cohesion: 0.09
-Nodes (22): description, InputSpec, additionalProperties, description, properties, required, type, description (+14 more)
+Cohesion: 0.11
+Nodes (18): description, InputSpec, additionalProperties, description, properties, required, type, description (+10 more)
 
 ### Community 166 - "Community 166"
 Cohesion: 0.09
@@ -1105,20 +1113,20 @@ Cohesion: 0.26
 Nodes (15): Option, String, commits_after_tag_yield_next_pre_release(), describe_wins_over_env_sha(), exact_tag_yields_clean_release_version(), from_describe(), from_describe_or_sha(), malformed_describe_falls_back_to_unknown_dev_marker() (+7 more)
 
 ### Community 173 - "Community 173"
-Cohesion: 0.18
-Nodes (12): Cow, DbDriver, Option, ErrorKind, Context::interpolate, classify(), classify_db_error(), DbConnRef (+4 more)
+Cohesion: 0.19
+Nodes (11): Cow, DbDriver, Option, ErrorKind, classify(), classify_db_error(), DbConnRef, dsn_password() (+3 more)
 
 ### Community 174 - "Community 174"
-Cohesion: 0.12
-Nodes (30): CloseFrame, Closure, Context, Drop, Error, FnMut, Future, Into (+22 more)
+Cohesion: 0.15
+Nodes (14): FunctionInfo, LibraryProvider, Linker, StepInfo, Value, ConfigSchemaJson, WasmLibraryInfo, WasmLibraryProvider (+6 more)
 
 ### Community 175 - "Community 175"
-Cohesion: 0.05
-Nodes (60): default, description, type, default, description, type, default, description (+52 more)
+Cohesion: 0.07
+Nodes (27): description, type, EngineMetricsConfig, GpuConfig, description, items, type, default (+19 more)
 
 ### Community 176 - "Community 176"
-Cohesion: 0.14
-Nodes (20): run --report to serve reporting loop, CliError, import_hint(), is_summary_line(), load_test_def(), print_line(), run() — CLI run command, should_print() (+12 more)
+Cohesion: 0.13
+Nodes (33): run --report to serve reporting loop, ServeArgs, CliError, Exit-code semantics: 0 = test feedback, 1 = engine crash before any metrics, export_format(), import_hint(), is_summary_line(), load_config() (+25 more)
 
 ### Community 177 - "Community 177"
 Cohesion: 0.29
@@ -1141,16 +1149,16 @@ Cohesion: 0.16
 Nodes (15): AtomicU32, Body, Future, Mutex, NamedService, Request, Service, CollectorSvc (+7 more)
 
 ### Community 182 - "Community 182"
-Cohesion: 0.13
-Nodes (43): build_report(), deliver_reports(), deliver_wasm_reporter(), Exit-code semantics: 0 = test feedback, 1 = engine crash before any metrics, fold_reporter_counters(), jmeter_config_gates(), load_config(), load_env_files() (+35 more)
+Cohesion: 0.10
+Nodes (32): build_report(), deliver_reports(), deliver_wasm_reporter(), fold_reporter_counters(), load_env_files(), load_env_files_merges_in_order(), parse_input_overrides(), parse_input_overrides_repeat_comma_and_escape() (+24 more)
 
 ### Community 183 - "Community 183"
 Cohesion: 0.12
 Nodes (16): description, type, WebRtcIceServer, credential, urls, username, description, items (+8 more)
 
 ### Community 184 - "Community 184"
-Cohesion: 0.07
-Nodes (20): C, Clone, ConnectionRegistry, Debug, Default, Formatter, Mutex, Result (+12 more)
+Cohesion: 0.08
+Nodes (18): C, Clone, ConnectionRegistry, Debug, Default, Formatter, Mutex, Result (+10 more)
 
 ### Community 185 - "Community 185"
 Cohesion: 0.22
@@ -1169,16 +1177,16 @@ Cohesion: 0.33
 Nodes (6): default, description, format, minimum, type, max_response_body_bytes
 
 ### Community 189 - "Community 189"
-Cohesion: 0.07
-Nodes (29): Cli root parser, CI (GitHub Actions), Collect results from several terminals / machines, Load-test a database, Load-test a gRPC endpoint, Load-test a WebSocket endpoint, Login → authenticated request (chained steps), Recipes (+21 more)
+Cohesion: 0.10
+Nodes (18): CI (GitHub Actions), Collect results from several terminals / machines, Load-test a database, Load-test a gRPC endpoint, Load-test a WebSocket endpoint, Login → authenticated request (chained steps), Recipes, Reuse an existing k6 script (+10 more)
 
 ### Community 190 - "Community 190"
 Cohesion: 0.14
 Nodes (14): `std/ws@v1` — разовая сессия, WebSocket: `std/ws@v1` и семейство `std/ws-*@v1`, Ограничения, Профиль соединения, `std/ws-close@v1`, `std/ws-connect@v1`, `std/ws-ping@v1`, `std/ws-recv@v1` (+6 more)
 
 ### Community 191 - "Community 191"
-Cohesion: 0.20
-Nodes (11): RwLock, Send, Sync, RwLock, Send, action_registered(), action_registry(), ActionHandler (+3 more)
+Cohesion: 0.18
+Nodes (13): Arc, RwLock, Send, Sync, Vec, RwLock, Send, action_registered() (+5 more)
 
 ### Community 192 - "Community 192"
 Cohesion: 0.21
@@ -1213,8 +1221,8 @@ Cohesion: 0.23
 Nodes (10): std/graphql@v1 action, Connection pooling, GraphQL load testing, Limits, Metrics, One action: `std/graphql@v1`, Schema validation, What counts as failure (+2 more)
 
 ### Community 200 - "Community 200"
-Cohesion: 0.21
-Nodes (20): abort_gate_misconfiguration_fails_before_the_run(), abort_gate_without_http_debug_emits_no_diagnostics(), abort_on_fail_stops_a_long_run_early(), http_debug_error_logs_failed_actions_and_checks_only(), inputs_namespace_interpolates_in_steps(), library_calls_land_in_the_run_summary_line(), one_second(), quick_run() (+12 more)
+Cohesion: 0.22
+Nodes (20): RunConfig, abort_gate_misconfiguration_fails_before_the_run(), abort_gate_without_http_debug_emits_no_diagnostics(), abort_on_fail_stops_a_long_run_early(), http_debug_error_logs_failed_actions_and_checks_only(), library_calls_land_in_the_run_summary_line(), one_second(), quick_run() (+12 more)
 
 ### Community 201 - "Community 201"
 Cohesion: 0.15
@@ -1289,8 +1297,8 @@ Cohesion: 0.25
 Nodes (7): perfscale facade crate with curated re-exports, Test definition schema as the SDK wire contract, Thin language SDKs (builders + drivers, not engines), Composition actions (parameterized step bundles), MinIO-backed static registry with lockfile pinning, WASM component actions with capability model, Child-context scoping for composite steps
 
 ### Community 219 - "Community 219"
-Cohesion: 0.19
-Nodes (4): Json, CompareRenaissanceTest, Smoke the runner against a fake jar: an empty jar file and a fake     `java` tha, RunnerTest
+Cohesion: 0.14
+Nodes (5): Json, CompareRenaissanceTest, ParseRenaissanceTextTest, Smoke the runner against a fake jar: an empty jar file and a fake     `java` tha, RunnerTest
 
 ### Community 220 - "Community 220"
 Cohesion: 0.33
@@ -1319,6 +1327,10 @@ Nodes (7): Guest, Result, String, ExampleReporter, Guest, Result, String
 ### Community 226 - "Community 226"
 Cohesion: 0.20
 Nodes (9): GraphQL, gRPC, HTTP, LLM endpoints, Protocols, Pub/Sub, Raw TCP/UDP, SQL databases (+1 more)
+
+### Community 227 - "Community 227"
+Cohesion: 0.17
+Nodes (14): HttpSample, failed_samples_track_invocation_outcomes(), metric_snapshot_covers_samples_counters_and_rates(), metrics_custom_counters_appear_in_summary(), metrics_custom_histograms_appear_in_summary(), metrics_histogram_clamps_extreme_durations(), metrics_histogram_quantiles_within_one_percent(), metrics_mixed_counters_and_histograms() (+6 more)
 
 ### Community 228 - "Community 228"
 Cohesion: 0.22
@@ -1368,6 +1380,10 @@ Nodes (8): `perfscale init-agents`, `perfscale init-skills`, Агенты код
 Cohesion: 0.22
 Nodes (6): Дальнейшие шаги, Запуск скриптов k6 или locust, Начало работы, Первый запуск (внешние инструменты не нужны), Сбор результатов из нескольких запусков, Установка
 
+### Community 240 - "Community 240"
+Cohesion: 0.12
+Nodes (17): GitImport, description, type, additionalProperties, description, properties, required, type (+9 more)
+
 ### Community 241 - "Community 241"
 Cohesion: 0.25
 Nodes (6): Барьер: накопление N элементов, Драйверы: memory против redis, Общие переменные, Объявление (обязательно), Ограничения, Очередь «производитель/потребитель»
@@ -1375,6 +1391,10 @@ Nodes (6): Барьер: накопление N элементов, Драйве
 ### Community 242 - "Community 242"
 Cohesion: 0.32
 Nodes (6): Option, String, git_describe(), main(), Option, String
+
+### Community 243 - "Community 243"
+Cohesion: 0.24
+Nodes (8): ActionFuture, ActionHandler, Context, Value, StubWebrtc, webrtc_block_parses_once_the_pro_module_registers(), Context, Value
 
 ### Community 244 - "Community 244"
 Cohesion: 0.25
@@ -1401,8 +1421,8 @@ Cohesion: 0.38
 Nodes (5): String, RunResult, run_result_serde_round_trip(), RunResult, String
 
 ### Community 250 - "Community 250"
-Cohesion: 0.07
-Nodes (31): parse_arrival_text(), parse_text(), parse_ws_text(), k6 text summary of a non-quiet ramping-vus run: achieved VUs from the     peak `, Parse the end-of-run summary shared by k6 and perfscale's uniform     format (`h, Native staged run: achieved VUs from the end-of-run summary's     `vus...: N min, Parse the end-of-run summary shared by k6 and perfscale's uniform     format (`h, Parse the end-of-run summary shared by k6 and perfscale's uniform     format (`h (+23 more)
+Cohesion: 0.09
+Nodes (23): parse_arrival_text(), parse_locust_csv(), parse_text(), parse_ws_text(), Parse the `Aggregated` row of locust's `--csv` stats output —     the same sourc, Parse the `Aggregated` row of locust's `--csv` stats output —     the same sourc, Parse the `Aggregated` row of locust's `--csv` stats output —     the same sourc, Parse the `Aggregated` row of locust's `--csv` stats output —     the same sourc (+15 more)
 
 ### Community 251 - "Community 251"
 Cohesion: 0.29
@@ -1421,8 +1441,8 @@ Cohesion: 0.07
 Nodes (30): boundary suite — VU level where cumulative error rate first reaches the threshold, boundary_row(), boundary_jmeter(), boundary_locust(), boundary_native(), _boundary_out(), cmd_boundary(), Native engine's periodic `[stats] ts=.. rps=.. err_pct=.. .. vus=N`     lines (o (+22 more)
 
 ### Community 255 - "Community 255"
-Cohesion: 0.15
-Nodes (24): CallCtx, Option, Result, String, Value, Vec, arg_to_json(), args_mapping_contract() (+16 more)
+Cohesion: 0.19
+Nodes (18): CallCtx, Option, Result, String, Value, civil_from_millis(), contains_token(), expand_tokens() (+10 more)
 
 ### Community 256 - "Community 256"
 Cohesion: 0.10
@@ -1445,8 +1465,8 @@ Cohesion: 0.53
 Nodes (4): server_hint(), server_model(), server_url(), run.sh script
 
 ### Community 261 - "Community 261"
-Cohesion: 0.28
-Nodes (4): GpuCollector, FakeCollector, BrokenGpuCollector, FakeGpuCollector
+Cohesion: 0.24
+Nodes (5): GpuSampleFuture, GpuCollector, FakeCollector, BrokenGpuCollector, FakeGpuCollector
 
 ### Community 262 - "Community 262"
 Cohesion: 0.33
@@ -1497,8 +1517,12 @@ Cohesion: 0.40
 Nodes (5): Detailed design, Execution, Recursion bound, Scoping — the core design decision, Shape
 
 ### Community 275 - "Community 275"
-Cohesion: 0.24
-Nodes (6): AttachedLibrary, Arc, LibraryMetrics, PathBuf, Self, Gen
+Cohesion: 0.17
+Nodes (10): AttachedLibrary, Arc, LibraryMetrics, PathBuf, Self, call_library_expands_tokens_inside_args(), call_library_prepends_extra_args_and_maps_token_args(), echo_gen() (+2 more)
+
+### Community 276 - "Community 276"
+Cohesion: 0.18
+Nodes (8): Asserting messages, Limits, Live connection, Metrics, One-shot session, Two styles, WebSocket load testing, WebSocket
 
 ### Community 277 - "Community 277"
 Cohesion: 0.60
@@ -1554,11 +1578,15 @@ Nodes (3): waitUntil — гейт готовности, `std/child_process@v1`, 
 
 ### Community 294 - "Community 294"
 Cohesion: 0.20
-Nodes (14): Box, Debug, Formatter, FunctionInfo, Into, LibraryInstance, LibraryRules, SharedInstance (+6 more)
+Nodes (15): Box, Debug, Formatter, FunctionInfo, Into, LibraryInstance, LibraryRules, SharedInstance (+7 more)
 
 ### Community 295 - "Community 295"
-Cohesion: 0.40
-Nodes (4): install-runners.sh script, install-runners.sh script, install-runners.sh script, install-runners.sh script
+Cohesion: 0.33
+Nodes (5): install-runners.sh script, install-runners.sh script, install-runners.sh script, install-runners.sh script, install-runners.sh script
+
+### Community 298 - "Community 298"
+Cohesion: 0.25
+Nodes (9): Benchmark methodology (hyperfine), ReportConfig schema, perfscale serve command, --report summary forwarding, bench.sh benchmark script, GET /health endpoint, POST /api/v1/metrics endpoint, bench CI workflow (+1 more)
 
 ### Community 305 - "Community 305"
 Cohesion: 0.33
@@ -1571,6 +1599,10 @@ Nodes (13): diagnostic_handles_missing_locations_and_long_lines(), diagnostic_re
 ### Community 326 - "Community 326"
 Cohesion: 0.07
 Nodes (30): additionalProperties, description, required, type, ArrivalConfig, RateStage, ReportConfig, VuStage (+22 more)
+
+### Community 327 - "Community 327"
+Cohesion: 0.33
+Nodes (5): String, duration_parsers_hold_for_generated_valid_and_invalid_inputs(), malformed_json_never_panics_during_model_deserialization(), next_random(), random_text()
 
 ### Community 329 - "Community 329"
 Cohesion: 0.24
@@ -1586,7 +1618,7 @@ Nodes (10): Comparing runs, Connection and port errors, Diagnosis playbook — s
 
 ### Community 333 - "Community 333"
 Cohesion: 0.22
-Nodes (13): build_export(), build_export_parses_summary_and_stamps_meta(), build_export_picks_up_gpu_line(), build_export_picks_up_thresholds_line(), build_export_without_http_metrics_has_none_summary(), export_format(), write_summary_export(), write_summary_export_unwritable_path_is_cli_error() (+5 more)
+Nodes (9): build_export(), build_export_parses_summary_and_stamps_meta(), build_export_picks_up_gpu_line(), build_export_picks_up_thresholds_line(), build_export_without_http_metrics_has_none_summary(), run() — CLI run command, write_summary_export_unwritable_path_is_cli_error(), write_summary_export_writes_json_and_md() (+1 more)
 
 ### Community 334 - "Community 334"
 Cohesion: 0.33
@@ -1608,17 +1640,13 @@ Nodes (7): Command, NamedTempFile, cmd(), convert_k6_failure_does_not_create_out
 Cohesion: 0.25
 Nodes (8): IntoIterator, Item, IntoIterator, Item, did_you_mean (edit-distance suggest), edit_distance, closest_name(), edit_distance()
 
-### Community 340 - "Community 340"
-Cohesion: 0.70
-Nodes (5): HashMap, Mutex, FileCacheEntry, FileCacheKey, file_cache()
-
 ### Community 341 - "Community 341"
 Cohesion: 0.25
 Nodes (7): 1. Did the run measure what you think?, 2. Is the latency honest?, 3. Who is the bottleneck — target or generator?, 4. Why did requests fail?, 5. Turn it into a verdict and an artifact, 6. Comparing runs, Analyzing a perfscale run
 
 ### Community 342 - "Community 342"
-Cohesion: 0.50
-Nodes (5): From, ExecOutcome, bindings_steps_exec::perfscale::step::host_exec::ExecResult, super::exec::ExecRequest, From
+Cohesion: 0.38
+Nodes (6): From, ExecOutcome, ExecRequest, bindings_steps_exec::perfscale::step::host_exec::ExecResult, super::exec::ExecRequest, From
 
 ### Community 343 - "Community 343"
 Cohesion: 0.29
@@ -1657,8 +1685,8 @@ Cohesion: 0.67
 Nodes (3): Host, &mut HostState, Host
 
 ### Community 357 - "Community 357"
-Cohesion: 0.40
-Nodes (4): build-wasm.sh script, build-wasm.sh script, build-wasm.sh script, build-wasm.sh script
+Cohesion: 0.33
+Nodes (5): build-wasm.sh script, build-wasm.sh script, build-wasm.sh script, build-wasm.sh script, build-wasm.sh script
 
 ## Ambiguous Edges - Review These
 - `run_native()` → `perfscale-core crate root`  [AMBIGUOUS]
@@ -1669,9 +1697,9 @@ Nodes (4): build-wasm.sh script, build-wasm.sh script, build-wasm.sh script, bui
   UPCOMING.md · relation: conceptually_related_to
 
 ## Knowledge Gaps
-- **2393 isolated node(s):** `PreToolUse`, `Option`, `String`, `Commands`, `SkillLoop` (+2388 more)
+- **2395 isolated node(s):** `PreToolUse`, `Option`, `String`, `Commands`, `SkillLoop` (+2390 more)
   These have ≤1 connection - possible missing edges or undocumented components.
-- **28 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **26 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
@@ -1683,10 +1711,10 @@ _Questions this graph is uniquely positioned to answer:_
 - **What is the exact relationship between `Opt-in specjbb suite (caller-supplied SPECjbb2015 kit, max-jOPS / critical-jOPS)` and `Issue #12 (streaming reporters)`?**
   _Edge tagged AMBIGUOUS (relation: conceptually_related_to) - confidence is low._
 - **Why does `Duration` connect `Run Result Models` to `HTTP Action Context`, `Check Action Assertions`, `Run & Serve Commands`, `Config & Import Model`, `YAML Parsing Internals`, `CLI Self-Update`, `Config JSON Schema`, `Connection Registry Crate`, `Core Std Actions`, `gRPC Echo Example`, `LogLine Pipeline`, `Community 149`, `DB Connection Options`, `GraphQL Fragments`, `Benchmark Scripts`, `DB Actions`, `End-to-End Run Tests`, `Core Std Actions`, `GraphQL Step`, `DB Example Test`?**
-  _High betweenness centrality (0.172) - this node is a cross-community bridge._
+  _High betweenness centrality (0.167) - this node is a cross-community bridge._
 - **Why does `Sync` connect `Community 186` to `Check Action Assertions`, `Run & Serve Commands`, `Process Spawning Primitives`, `CLI Self-Update`, `LogLine Pipeline`, `Protobuf Descriptors`, `CLI Test Harness`, `Code Generation`, `Man Page Generation`, `GraphQL Fragments`, `Community 167`, `Unified Log Streaming`, `RFC Structure Sections`, `Community 191`, `GraphQL Docs`, `Shared gRPC Clients`, `GraphQL Test Schema`, `DB Example Test`, `k6 Example Script`, `Commit Rules Doc`, `Module Root`?**
-  _High betweenness centrality (0.129) - this node is a cross-community bridge._
-- **Why does `Json` connect `Community 219` to `Community 161`, `Check Action Assertions`, `DB Connection Options`, `Run & Serve Commands`, `Imports & Process Actions`, `Community 329`, `CLI Self-Update`, `YAML Config Reference`, `CLI Help Tests`, `Protobuf Descriptors`, `Community 117`, `Community 150`, `GraphQL Example Server`, `CLI Test Harness`, `Boundary Benchmark Suite`, `Community 125`, `RFC Structure Sections`, `Lint Command CLI`?**
-  _High betweenness centrality (0.122) - this node is a cross-community bridge._
+  _High betweenness centrality (0.128) - this node is a cross-community bridge._
+- **Why does `Json` connect `Community 219` to `Check Action Assertions`, `Run & Serve Commands`, `CLI Self-Update`, `Arc`, `Community 150`, `Protobuf Descriptors`, `CLI Test Harness`, `Lint Command CLI`, `DB Connection Options`, `GraphQL Example Server`, `Boundary Benchmark Suite`, `RFC Structure Sections`, `Imports & Process Actions`, `Community 329`, `YAML Config Reference`, `CLI Help Tests`, `Community 117`, `Community 119`, `Community 125`?**
+  _High betweenness centrality (0.123) - this node is a cross-community bridge._
 - **Are the 129 inferred relationships involving `execute_action()` (e.g. with `bench_graphql()` and `server_tpcab_flow()`) actually correct?**
   _`execute_action()` has 129 INFERRED edges - model-reasoned connections that need verification._
