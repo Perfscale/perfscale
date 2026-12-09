@@ -1,0 +1,11 @@
+[package]
+name = "perfscale-transport"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Protocol-neutral transport targets and observations for Perfscale"
+
+[dependencies]
+perfscale-metrics = { path = "../perfscale-metrics" }
+serde_json = "1"
