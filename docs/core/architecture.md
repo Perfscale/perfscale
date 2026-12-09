@@ -70,10 +70,23 @@ so downstream parsers are engine-agnostic:
 | `schema` | JSON Schema generation (schemars) for both file formats |
 | `models` | `RunResult` (oneshot subprocess result) |
 
-Sibling workspace crate: **`perfscale-connection`** — the generic
-named-connection registry (`Connection` trait + `ConnectionRegistry`) that
-`step::resources` builds on. Zero dependencies; usable by any step engine
-with the connect → park → use → close lifecycle.
+Sibling workspace crates keep extension contracts independent from the engine:
+
+- **`perfscale-connection`** — the generic named-connection registry
+  (`Connection` trait + `ConnectionRegistry`) that `step::resources` builds
+  on. Zero dependencies; usable by any step engine with the connect → park →
+  use → close lifecycle.
+- **`perfscale-metrics`** — metric definitions, typed metric batches, request
+  timings and cumulative aggregate wire types. It has no engine or runtime
+  dependency.
+- **`perfscale-step`** — `ActionOutput`, `LogTag` and `HttpSample`, including
+  a typed view of the metrics exported by a step. The engine re-exports these
+  types, so existing action implementations remain source-compatible.
+- **`perfscale-transport`** — protocol identity, connection scope, targets
+  and `TransportObservation`. Drivers can produce duration, failure and byte
+  metrics without knowing the runner's metrics store. Protocol variants are
+  identities, not claims that every transport is implemented; concrete I/O
+  stays in the corresponding driver.
 
 ## Native engine pipeline
 

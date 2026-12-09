@@ -114,7 +114,11 @@ Every 5 seconds while VUs run, one machine-readable line:
 ## Custom metrics (`value.metrics`)
 
 Any action can attach a reserved `metrics` object to its step output; the
-runner folds it into the run aggregates:
+runner folds it into the run aggregates. Rust extensions can construct the
+same values with `perfscale_metrics::MetricBatch` and read them from
+`perfscale_step::ActionOutput::metrics()`. Transport drivers can additionally
+use `perfscale_transport::TransportObservation` to produce protocol-labelled
+latency, failure and byte-counter batches before handing them to an engine.
 
 - A **number** becomes a counter, summed across VUs and iterations, reported
   as `<name>: <total> <rate>/s`.

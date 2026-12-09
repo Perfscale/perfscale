@@ -87,42 +87,7 @@ use crate::step::context::Context;
 // Output types
 // ---------------------------------------------------------------------------
 
-/// Result of executing one action.
-#[derive(Debug, Clone)]
-pub struct ActionOutput {
-    /// JSON value stored in the context under the step's `outputs` name.
-    pub value: Value,
-    /// Log lines emitted by this action.
-    pub logs: Vec<(LogTag, String)>,
-    /// Whether this step is considered successful.
-    pub success: bool,
-    /// HTTP timing (for the HTTP-based actions: `std/http@v1`, `std/graphql@v1`).
-    pub http_sample: Option<HttpSample>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LogTag {
-    Out, // "[out]" → stdout
-    Err, // "[err]" → stderr
-    Sys, // "[sys]" → system
-    /// `std/log@v1` output → stdout. Unlike `Out` (per-request lines,
-    /// passing checks) it is printed even in quiet mode — the user asked
-    /// for it.
-    User,
-}
-
-/// Raw timing from one HTTP request.
-///
-/// Sub-millisecond precision matters here: against a fast local/loopback
-/// target, most requests complete in well under 1ms — truncating to whole
-/// milliseconds would round essentially every sample down to 0 and flatten
-/// every percentile to "0.00ms".
-#[derive(Debug, Clone)]
-pub struct HttpSample {
-    pub duration_ms: f64,
-    pub status: u16,
-    pub failed: bool,
-}
+pub use perfscale_step::{ActionOutput, HttpSample, LogTag};
 
 // ---------------------------------------------------------------------------
 // Dispatch
