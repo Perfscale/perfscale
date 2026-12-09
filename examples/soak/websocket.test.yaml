@@ -1,0 +1,8 @@
+steps:
+  - use: std/ws@v1
+    with:
+      url: ws://127.0.0.1:7999/ws
+      messages:
+        - send: "soak-${seq}"
+          until_contains: soak
+    check: { message_contains: soak }

@@ -1,0 +1,7 @@
+vus: 25
+duration: 30m
+after:
+  - use: std/thresholds@v1
+    with:
+      llm_ttft_ms_failed: ["rate<0.001"]
+      llm_ttft_ms: ["p95<1000"]

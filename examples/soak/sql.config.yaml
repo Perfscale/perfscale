@@ -1,0 +1,20 @@
+vus: 25
+duration: 30m
+before:
+  - use: std/db-connect@v1
+    with:
+      driver: sqlite
+      dsn: sqlite://soak.db?mode=rwc
+    outputs: setup_db
+  - use: std/db-tpcab-init@v1
+    with:
+      id: "${{ setup_db.id }}"
+      branches: 1
+      tellers_per_branch: 10
+      accounts_per_branch: 1000
+      drop_existing: true
+after:
+  - use: std/thresholds@v1
+    with:
+      db_tpcab_errors: ["count==0"]
+      db_tpcab_duration: ["p95<1000"]

@@ -350,7 +350,7 @@ if ! wait_for "$TARGET/health"; then
 fi
 
 HAS_TLS=0
-if has_suite tls; then
+if has_suite tls || has_suite http2; then
   if "$BIN" serve --help 2>/dev/null | grep -q -- '--tls'; then
     "$BIN" serve --port "$TLS_PORT" --tls >"$WORKDIR/serve-tls.log" 2>&1 &
     TLS_SERVE_PID=$!
@@ -3041,11 +3041,17 @@ if has_suite http2 && [[ "$HAS_H2" == 1 ]]; then
     json_row http2.json "$version"
     echo "| $version | $requests | $rps | $p50_ms | $p95_ms | $p99_ms | $err_pct% | $(cpu_per_req "$requests") µs | $T_RSS |" >>"$OUTPUT"
   done
+  if [[ "$HAS_K6" == 1 && "$HAS_TLS" == 1 ]]; then
+    measure "http2-k6" "env BENCH_VUS=$VUS BENCH_DURATION=$RAW_DURATION BENCH_TARGET=$TLS_TARGET/health BENCH_INSECURE=1 k6 run --quiet $WORKDIR/script.js"
+    json_row http2.json "k6 (HTTP/2 TLS)"
+    awk "BEGIN { exit !($err_pct > 0) }" && strict_fail "k6 HTTP/2 client reported $err_pct% errors"
+    echo "| k6 (HTTP/2 TLS) | $requests | $rps | $p50_ms | $p95_ms | $p99_ms | $err_pct% | $(cpu_per_req "$requests") µs | $T_RSS |" >>"$OUTPUT"
+  fi
   {
     echo
-    echo "_Both rows call the same h2_server /health endpoint. http1 uses HTTP/1.1;"
-    echo "http2-prior uses HTTP/2 frames without TLS, isolating framing and"
-    echo "connection reuse from TLS and ALPN costs._"
+    echo "_The perfscale rows call the same h2_server /health endpoint. http1 uses HTTP/1.1;"
+    echo "http2-prior uses HTTP/2 frames without TLS. The independent k6 row negotiates"
+    echo "HTTP/2 over TLS against serve --tls, isolating client implementation costs._"
   } >>"$OUTPUT"
 fi
 
@@ -3062,9 +3068,16 @@ if has_suite http3 && [[ "$HAS_H3" == 1 ]]; then
   measure "http3" "$(cmd_yaml "$VUS" "$RAW_DURATION" "$WORKDIR/yaml-http3.yaml")"
   json_row http3.json "http3"
   echo "| http3 | $requests | $rps | $p50_ms | $p95_ms | $p99_ms | $err_pct% | $(cpu_per_req "$requests") µs | $T_RSS |" >>"$OUTPUT"
+  if [[ -x "${H3CLIENT_BIN:-target/h3client}" ]]; then
+    measure "http3-quic-go" "timeout --kill-after=5 $((${RAW_DURATION%s} + 30)) ${H3CLIENT_BIN:-target/h3client} --vus $VUS --duration $RAW_DURATION https://$H3_ADDR/health"
+    json_row http3.json "quic-go (HTTP/3)"
+    awk "BEGIN { exit !($err_pct > 0) }" && strict_fail "quic-go HTTP/3 client reported $err_pct% errors"
+    echo "| quic-go (HTTP/3) | $requests | $rps | $p50_ms | $p95_ms | $p99_ms | $err_pct% | $(cpu_per_req "$requests") µs | $T_RSS |" >>"$OUTPUT"
+  fi
   {
     echo
     echo "_The target is h3_server with a self-signed certificate and QUIC connection reuse."
+    echo "The independent quic-go client uses the same closed-VU request/response model."
     echo "TLS verification is disabled only for this loopback fixture._"
   } >>"$OUTPUT"
 fi

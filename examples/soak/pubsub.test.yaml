@@ -1,0 +1,10 @@
+steps:
+  - use: std/pubsub@v1
+    with:
+      driver: nats
+      url: nats://127.0.0.1:4222
+      subject: soak.${vu}
+      scope: vu
+      publish: "soak-${seq}"
+      subscribe: { count: 1, until_contains: "soak-${seq}", timeout_ms: 5000 }
+    check: { body_contains: soak }
