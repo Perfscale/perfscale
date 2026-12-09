@@ -1431,7 +1431,7 @@ pub fn exchange_error(
 /// `{ name, file[, filename][, content_type] }` (file upload). Files are read
 /// per call: no process-level cache, so a file edited between runs is picked
 /// up (the agent is long-lived), and the OS page cache keeps per-iteration
-/// reads cheap. The Content-Type header with its boundary is set by reqwest.
+/// reads cheap. The encoded body is shared by all native HTTP transports.
 ///
 /// `file` parts are filesystem access: they require `allow_file_actions`
 /// and honour the context's `fs_root` confinement (see [`confine_fs_path`]).
@@ -1447,7 +1447,8 @@ async fn build_multipart(
         return Err(err(step_name, "'multipart' must not be empty"));
     }
 
-    let mut form = reqwest::multipart::Form::new();
+    let boundary = format!("perfscale-{}", uuid::Uuid::new_v4().simple());
+    let mut bytes = Vec::new();
     for (i, p) in parts.iter().enumerate() {
         let Some(name) = p["name"].as_str() else {
             return Err(err(
@@ -1455,9 +1456,20 @@ async fn build_multipart(
                 &format!("multipart part #{i}: 'name' is required"),
             ));
         };
+        if name.contains(['\r', '\n', '"']) {
+            return Err(err(
+                step_name,
+                &format!("multipart part '{name}': invalid name"),
+            ));
+        }
+        bytes.extend_from_slice(
+            format!("--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"").as_bytes(),
+        );
 
         if let Some(text) = p["value"].as_str() {
-            form = form.text(name.to_owned(), text.to_owned());
+            bytes.extend_from_slice(b"\r\n\r\n");
+            bytes.extend_from_slice(text.as_bytes());
+            bytes.extend_from_slice(b"\r\n");
             continue;
         }
 
@@ -1489,33 +1501,29 @@ async fn build_multipart(
             .map(str::to_owned)
             .or_else(|| path.file_name().map(|f| f.to_string_lossy().into_owned()))
             .unwrap_or_else(|| "file".to_owned());
-
-        let mut part = reqwest::multipart::Part::bytes(data).file_name(filename);
-        if let Some(ct) = p["content_type"].as_str() {
-            part = match part.mime_str(ct) {
-                Ok(p) => p,
-                Err(_) => {
-                    return Err(err(
-                        step_name,
-                        &format!("multipart part '{name}': invalid content_type '{ct}'"),
-                    ));
-                }
-            };
-        }
-        form = form.part(name.to_owned(), part);
-    }
-    let content_type = format!("multipart/form-data; boundary={}", form.boundary());
-    let bytes = match http_body_util::BodyExt::collect(form.stream()).await {
-        Ok(collected) => collected.to_bytes().to_vec(),
-        Err(error) => {
+        if filename.contains(['\r', '\n', '"']) {
             return Err(err(
                 step_name,
-                &format!("cannot encode multipart body: {error}"),
-            ))
+                &format!("multipart part '{name}': invalid filename"),
+            ));
         }
-    };
+        bytes.extend_from_slice(format!("; filename=\"{filename}\"\r\n").as_bytes());
+        if let Some(ct) = p["content_type"].as_str() {
+            if ct.parse::<reqwest::header::HeaderValue>().is_err() {
+                return Err(err(
+                    step_name,
+                    &format!("multipart part '{name}': invalid content_type '{ct}'"),
+                ));
+            }
+            bytes.extend_from_slice(format!("Content-Type: {ct}\r\n").as_bytes());
+        }
+        bytes.extend_from_slice(b"\r\n");
+        bytes.extend_from_slice(&data);
+        bytes.extend_from_slice(b"\r\n");
+    }
+    bytes.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
     Ok(MultipartBody {
-        content_type,
+        content_type: format!("multipart/form-data; boundary={boundary}"),
         bytes,
     })
 }
