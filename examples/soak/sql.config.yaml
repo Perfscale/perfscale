@@ -3,5 +3,5 @@ duration: 30m
 after:
   - use: std/thresholds@v1
     with:
-      db_tpcab_duration_failed: ["rate<0.001"]
+      db_query_failed: ["rate<0.001"]
       db_tpcab_duration: ["p95<1000"]
