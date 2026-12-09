@@ -23,4 +23,7 @@ Release notes for the next release, written as features land.
   masked. Tests use bundled Monaco with snippets, real YAML/script files on
   disk, and a run dialog with live logs. Runs & Logs includes system activity,
   Settings includes MCP configuration, and Configurations supports clear
-  Visual/YAML tabs in light and dark themes.
+  Visual/YAML tabs in light and dark themes. Configuration dialogs have opaque
+  themed backdrops and bounded scrolling; test-specific building blocks,
+  synchronous Monaco completion, and an environment-variable reference panel
+  are included.

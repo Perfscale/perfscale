@@ -20,6 +20,18 @@ const template = `steps:
 
 type Step = { name?: string; use: string; with?: Record<string, unknown>; check?: Record<string, unknown>; outputs?: string };
 
+const TEST_BLOCKS = [
+  { id: "http", label: "HTTP request", hint: "std/http@v1", icon: Code2, iconCls: "text-blue-500", text: "  - name: HTTP request\n    use: std/http@v1\n    with:\n      method: GET\n      url: https://example.com/health\n    check:\n      status: 200\n" },
+  { id: "ws", label: "WebSocket session", hint: "connect → send → recv → close", icon: Braces, iconCls: "text-cyan-500", text: "  - name: ws connect\n    use: std/ws-connect@v1\n    with:\n      url: wss://echo.example.com\n    outputs: ws\n  - name: ws send\n    use: std/ws-send@v1\n    with: { id: ${{ ws.id }}, send: hello }\n  - name: ws recv\n    use: std/ws-recv@v1\n    with: { id: ${{ ws.id }}, until_contains: hello }\n  - name: ws close\n    use: std/ws-close@v1\n    with: { id: ${{ ws.id }} }\n" },
+  { id: "grpc", label: "gRPC unary", hint: "std/grpc-call@v1", icon: Braces, iconCls: "text-violet-500", text: "  - name: grpc connect\n    use: std/grpc-connect@v1\n    with:\n      url: grpcs://api.example.com:443\n      reflection: true\n    outputs: conn\n  - name: unary call\n    use: std/grpc-call@v1\n    with:\n      id: ${{ conn.id }}\n      method: pkg.Service/Method\n      payload: { message: ping }\n" },
+  { id: "db", label: "DB query", hint: "connect + query", icon: Braces, iconCls: "text-amber-500", text: "  - name: db connect\n    use: std/db-connect@v1\n    with:\n      driver: postgres\n      dsn: ${{ vars.db_dsn }}\n    outputs: conn\n  - name: query\n    use: std/db-query@v1\n    with:\n      id: ${{ conn.id }}\n      query: SELECT 1\n" },
+  { id: "tcp", label: "Raw TCP", hint: "persistent exchange", icon: Code2, iconCls: "text-emerald-500", text: "  - name: tcp connect\n    use: std/tcp-connect@v1\n    with: { target: 127.0.0.1:50052, scope: vu }\n    outputs: conn\n  - name: tcp exchange\n    use: std/tcp-exchange@v1\n    with: { id: ${{ conn.id }}, send: ping, until_contains: ping }\n" },
+  { id: "sleep", label: "Sleep", hint: "think time", icon: Code2, iconCls: "text-muted-foreground", text: "  - name: think time\n    use: std/sleep@v1\n    with: { seconds: 1 }\n" },
+  { id: "check", label: "Check", hint: "assert previous output", icon: Code2, iconCls: "text-emerald-500", text: "  - name: assert response\n    use: std/check@v1\n    with:\n      status: 200\n" },
+  { id: "thresholds", label: "SLO thresholds", hint: "after: std/thresholds@v1", icon: Braces, iconCls: "text-emerald-500", text: "after:\n  - name: slo gate\n    use: std/thresholds@v1\n    with:\n      http_req_duration: [\"p95<500\"]\n      http_req_failed: [\"rate<0.01\"]\n" },
+  { id: "variables", label: "Variables", hint: "static test variables", icon: Braces, iconCls: "text-purple-500", text: "variables:\n  api_url: https://api.example.com\n" },
+];
+
 export function TestsEditor() {
   const [tests, setTests] = useState<LocalTest[]>([]);
   const [selectedId, setSelectedId] = useState("");
@@ -166,12 +178,13 @@ export function TestsEditor() {
             <button onClick={() => setTab("visual")} className={`flex items-center gap-1.5 rounded px-3 py-1.5 text-xs ${tab === "visual" ? "bg-muted font-medium" : "text-muted-foreground"}`}><Wand2 className="h-3.5 w-3.5" />Visual</button>
             <span className="ml-auto text-[10px] text-muted-foreground">{dirty ? "Unsaved changes" : "Synchronized"}</span>
           </div>
-          {tab === "code" ? <div className="min-h-0 flex-1">{selected.type === "native" ? <YamlWorkbench value={selected.code} onChange={(code) => patchSelected({ code })} theme={resolvedTheme === "light" ? "vs" : "vs-dark"} height={620} /> : <MonacoEditor height="100%" path={selected.id || selected.name} language={{ k6: "javascript", jmeter: "xml", locust: "python" }[selected.type]} value={selected.code} theme={resolvedTheme === "light" ? "vs" : "vs-dark"} onChange={(code) => patchSelected({ code: code ?? "" })} options={{ minimap: { enabled: false }, fontSize: 13, automaticLayout: true, wordWrap: "on", scrollBeyondLastLine: false }} />}</div> : <VisualSteps steps={steps} onChange={updateSteps} />}
+          {tab === "code" ? <div className="min-h-0 flex-1">{selected.type === "native" ? <YamlWorkbench value={selected.code} onChange={(code) => patchSelected({ code })} theme={resolvedTheme === "light" ? "vs" : "vs-dark"} height={620} blocks={TEST_BLOCKS} /> : <MonacoEditor height="100%" path={selected.id || selected.name} language={{ k6: "javascript", jmeter: "xml", locust: "python" }[selected.type]} value={selected.code} theme={resolvedTheme === "light" ? "vs" : "vs-dark"} onChange={(code) => patchSelected({ code: code ?? "" })} options={{ minimap: { enabled: false }, fontSize: 13, automaticLayout: true, wordWrap: "on", scrollBeyondLastLine: false }} />}</div> : <VisualSteps steps={steps} onChange={updateSteps} />}
           <div className="grid grid-cols-2 gap-3 border-t border-border p-3 text-xs">
             <label className="flex items-center gap-2"><span className="text-muted-foreground">VUs</span><input type="number" min={1} value={Number(selected.config.vus ?? 1)} onChange={(event) => patchSelected({ config: { ...selected.config, vus: Number(event.target.value) } })} className="w-24 rounded border border-border bg-background px-2 py-1 font-mono" /></label>
             <label className="flex items-center gap-2"><span className="text-muted-foreground">Duration</span><input value={String(selected.config.duration ?? "30s")} onChange={(event) => patchSelected({ config: { ...selected.config, duration: event.target.value } })} className="w-24 rounded border border-border bg-background px-2 py-1 font-mono" /></label>
           </div>
         </section> : <div className="flex flex-1 flex-col items-center justify-center gap-3 text-muted-foreground"><Braces className="h-10 w-10 opacity-30" /><p className="text-sm">Create a test to start editing</p></div>}
+        <TestEnvPanel engine={selected?.type ?? "native"} />
       </div>
       <Dialog open={runOpen} onOpenChange={setRunOpen}>
         <DialogContent className="max-w-2xl">
@@ -188,6 +201,27 @@ export function TestsEditor() {
       </Dialog>
     </div>
   );
+}
+
+function TestEnvPanel({ engine }: { engine: LocalTest["type"] }) {
+  const [vars, setVars] = useState<Array<{ key: string; value: string; visibility?: string }>>([]);
+  const [copied, setCopied] = useState("");
+  useEffect(() => {
+    void fetch("api/v1/settings").then((response) => response.json()).then((settings) => {
+      setVars(Object.entries(settings.env ?? {}).map(([key, value]) => {
+        const entry = value as { value?: string; visibility?: string } | string;
+        return typeof entry === "string" ? { key, value: entry } : { key, value: entry.value ?? "", visibility: entry.visibility };
+      }));
+    });
+  }, []);
+  return <aside className="flex w-60 shrink-0 flex-col border-l border-border bg-muted/10">
+    <div className="border-b border-border px-3 py-2.5"><p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Environment</p><p className="mt-1 text-[10px] text-muted-foreground">Click a variable to copy its reference</p></div>
+    <div className="flex-1 overflow-y-auto">{vars.length === 0 ? <p className="p-4 text-xs text-muted-foreground">No variables. Add them in Configurations.</p> : vars.map((entry) => {
+      const reference = engine === "k6" ? `__ENV.${entry.key}` : `\${{ env.${entry.key} }}`;
+      return <button key={entry.key} onClick={() => { void navigator.clipboard.writeText(reference); setCopied(entry.key); setTimeout(() => setCopied(""), 1200); }} className="w-full border-b border-border px-3 py-2.5 text-left hover:bg-muted/40"><div className="flex items-center justify-between gap-2"><code className="truncate text-xs font-semibold">{entry.key}</code>{copied === entry.key ? <Check className="h-3 w-3 text-emerald-500" /> : <Copy className="h-3 w-3 text-muted-foreground" />}</div><p className="mt-1 truncate font-mono text-[10px] text-muted-foreground">{entry.visibility === "hidden" ? "••••••••" : entry.visibility === "masked" ? `••••${entry.value.slice(-4)}` : entry.value}</p></button>;
+    })}</div>
+    <a href="#/configurations" className="border-t border-border px-3 py-2 text-center text-[11px] text-primary hover:underline">Manage variables</a>
+  </aside>;
 }
 
 function VisualSteps({ steps, onChange }: { steps: Step[] | null; onChange: (steps: Step[]) => void }) {

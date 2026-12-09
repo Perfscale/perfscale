@@ -2,8 +2,7 @@
 
 import { useCallback, useMemo, useRef, useState } from "react";
 import MonacoEditor, { type OnMount } from "@monaco-editor/react";
-
-function registerPerfscaleYamlCompletion() {}
+import { registerPerfscaleYamlCompletion } from "@/lib/monaco-yaml-completion";
 import {
   TrendingUp,
   Minus,
@@ -41,7 +40,7 @@ type Editor = Parameters<OnMount>[0];
 // Stage palette — click or drag snippets into the editor
 // ---------------------------------------------------------------------------
 
-interface PaletteItem {
+export interface PaletteItem {
   id: string;
   label: string;
   hint: string;
@@ -376,6 +375,7 @@ interface YamlWorkbenchProps {
   /** "side" renders the palette to the left (wide layouts); "top" renders
    * compact chips above the editor (dialogs). */
   palette?: "side" | "top";
+  blocks?: PaletteItem[];
 }
 
 export function YamlWorkbench({
@@ -384,6 +384,7 @@ export function YamlWorkbench({
   theme,
   height = 320,
   palette = "side",
+  blocks,
 }: YamlWorkbenchProps) {
   const editorRef = useRef<Editor | null>(null);
   const [blockQuery, setBlockQuery] = useState("");
@@ -393,15 +394,15 @@ export function YamlWorkbench({
   // their blocks even when the label says something friendlier.
   const visibleBlocks = useMemo(() => {
     const q = blockQuery.trim().toLowerCase();
-    if (!q) return PALETTE;
-    return PALETTE.filter((item) =>
+    if (!q) return blocks ?? PALETTE;
+    return (blocks ?? PALETTE).filter((item) =>
       `${item.label} ${item.hint} ${item.text}`.toLowerCase().includes(q),
     );
-  }, [blockQuery]);
+  }, [blockQuery, blocks]);
 
   const handleMount: OnMount = useCallback((editor, monaco) => {
     editorRef.current = editor;
-    registerPerfscaleYamlCompletion();
+    registerPerfscaleYamlCompletion(monaco);
   }, []);
 
   /** Insert snippet text at the caret (click) or a given position (drop). */
