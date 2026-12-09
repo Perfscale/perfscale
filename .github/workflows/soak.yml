@@ -103,9 +103,13 @@ jobs:
           exit 1
       - name: Run ${{ matrix.scenario }} soak
         run: |
+          config=examples/soak/config.yaml
+          if [ -f "examples/soak/${{ matrix.scenario }}.config.yaml" ]; then
+            config="examples/soak/${{ matrix.scenario }}.config.yaml"
+          fi
           sed -e 's/^vus: .*/vus: ${{ inputs.vus || 25 }}/' \
             -e "s/^duration: .*/duration: ${{ inputs.duration || '30m' }}/" \
-            examples/soak/config.yaml > /tmp/perfscale-soak-config.yaml
+            "$config" > /tmp/perfscale-soak-config.yaml
           target/release/perfscale run \
             -c /tmp/perfscale-soak-config.yaml \
             -f "examples/soak/${{ matrix.scenario }}.test.yaml" \

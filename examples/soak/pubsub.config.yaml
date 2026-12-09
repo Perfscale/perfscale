@@ -1,0 +1,7 @@
+vus: 25
+duration: 30m
+after:
+  - use: std/thresholds@v1
+    with:
+      pubsub_e2e_ms_failed: ["rate<0.001"]
+      pubsub_e2e_ms: ["p95<1000"]

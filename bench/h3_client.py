@@ -12,8 +12,9 @@ from aioquic.quic.events import QuicEvent
 
 
 class Client:
-    def __init__(self, protocol):
-        self.http = H3Connection(protocol)
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.http = H3Connection(self._quic)
         self.events = {}
         self.waiters = {}
 
