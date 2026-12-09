@@ -371,7 +371,7 @@ interface YamlWorkbenchProps {
   value: string;
   onChange: (value: string) => void;
   theme: string;
-  height?: number;
+  height?: number | `${number}%`;
   /** "side" renders the palette to the left (wide layouts); "top" renders
    * compact chips above the editor (dialogs). */
   palette?: "side" | "top";
@@ -551,9 +551,9 @@ export function YamlWorkbench({
   }
 
   return (
-    <div className="flex gap-3">
+    <div className={`flex min-h-0 gap-3 ${height === "100%" ? "h-full" : ""}`}>
       <div
-        className="flex w-44 shrink-0 flex-col rounded-lg border bg-muted/10 p-1.5 self-start"
+        className={`flex w-44 shrink-0 flex-col self-start rounded-lg border bg-muted/10 p-1.5 ${height === "100%" ? "h-full" : ""}`}
         style={{ maxHeight: height }}
       >
         <div className="px-2 pb-1 pt-0.5 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
