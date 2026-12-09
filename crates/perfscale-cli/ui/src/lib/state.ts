@@ -15,6 +15,7 @@ export interface SnapshotBatch {
 export interface ServeState {
   snapshots?: SnapshotBatch[];
   summaries?: string[][];
+  reports?: import("@/lib/reports").RunReport[];
 }
 
 export interface Series {

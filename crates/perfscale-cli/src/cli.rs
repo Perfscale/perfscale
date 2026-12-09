@@ -464,6 +464,10 @@ pub struct ServeArgs {
     /// automation that parses stdout).
     #[arg(long)]
     pub no_ui: bool,
+
+    /// Directory for persistent local run history (report@v1 JSONL).
+    #[arg(long, default_value = ".perfscale/serve", value_name = "DIR")]
+    pub data_dir: PathBuf,
 }
 
 fn lint_after_help() -> String {

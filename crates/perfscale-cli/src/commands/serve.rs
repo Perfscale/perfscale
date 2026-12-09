@@ -52,7 +52,7 @@ const MAX_SNAPSHOT_BATCHES: usize = 2000;
 const MAX_SUMMARIES: usize = 20;
 /// Report artifacts (`report@v1` documents POSTed by `perfscale run`) — one
 /// per reported run, kept to the last few like summaries.
-const MAX_REPORTS: usize = 20;
+const MAX_REPORTS: usize = 1000;
 
 #[derive(Default)]
 struct StateInner {
@@ -73,9 +73,33 @@ struct StateView<'a> {
 #[derive(Clone, Default)]
 struct AppState {
     inner: Arc<Mutex<StateInner>>,
+    history_path: Option<Arc<std::path::PathBuf>>,
 }
 
 impl AppState {
+    fn persistent(directory: &std::path::Path) -> std::io::Result<Self> {
+        std::fs::create_dir_all(directory)?;
+        let history_path = directory.join("runs.jsonl");
+        let mut reports = VecDeque::new();
+        if let Ok(contents) = std::fs::read_to_string(&history_path) {
+            for line in contents.lines().filter(|line| !line.trim().is_empty()) {
+                if let Ok(report) = serde_json::from_str(line) {
+                    reports.push_back(report);
+                }
+            }
+        }
+        while reports.len() > MAX_REPORTS {
+            reports.pop_front();
+        }
+        Ok(Self {
+            inner: Arc::new(Mutex::new(StateInner {
+                reports,
+                ..StateInner::default()
+            })),
+            history_path: Some(Arc::new(history_path)),
+        })
+    }
+
     fn push_snapshot(&self, seq: Option<u64>, samples: Vec<LiveSample>) {
         let mut inner = self.inner.lock().unwrap();
         inner.snapshots.push_back(SnapshotBatch { seq, samples });
@@ -93,6 +117,19 @@ impl AppState {
     }
 
     fn push_report(&self, report: serde_json::Value) {
+        if let Some(path) = &self.history_path {
+            if let Ok(mut line) = serde_json::to_string(&report) {
+                line.push('\n');
+                use std::io::Write;
+                if let Ok(mut file) = std::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(path.as_ref())
+                {
+                    let _ = file.write_all(line.as_bytes());
+                }
+            }
+        }
         let mut inner = self.inner.lock().unwrap();
         inner.reports.push_back(report);
         while inner.reports.len() > MAX_REPORTS {
@@ -101,7 +138,12 @@ impl AppState {
     }
 }
 
+#[cfg(test)]
 fn app(ui: bool) -> Router {
+    app_with_state(ui, AppState::default())
+}
+
+fn app_with_state(ui: bool, state: AppState) -> Router {
     let mut router = Router::new()
         .route("/health", get(|| async { "ok" }))
         .route("/api/v1/metrics", post(ingest))
@@ -111,7 +153,7 @@ fn app(ui: bool) -> Router {
     if ui {
         router = router.route("/", get(dashboard));
     }
-    router.with_state(AppState::default())
+    router.with_state(state)
 }
 
 /// `GET /` — the built-in dashboard (only with the UI enabled, see
@@ -146,7 +188,7 @@ async fn state_view(State(state): State<AppState>) -> Json<serde_json::Value> {
 
 /// `POST /api/v1/report` — receive a report@v1 artifact from
 /// `perfscale run --report …` and keep it as a run artifact (issue #9).
-/// Minimal by design: stored in memory, surfaced via `/api/v1/state`.
+/// Stored in memory and appended to the local JSONL history, surfaced via `/api/v1/state`.
 async fn ingest_report(
     State(state): State<AppState>,
     Json(report): Json<serde_json::Value>,
@@ -161,9 +203,10 @@ async fn ingest_report(
 /// Minimal local dev server: receives the aggregated summary that
 /// `perfscale run --report <url>` posts after a run and prints it.
 ///
-/// This is a stand-in for a real control-plane — there is no persistence,
-/// auth, or multi-run aggregation. It exists so `perfscale run` from several
-/// machines/terminals can report to one place during local development.
+/// This is a local control-plane: report@v1 artifacts persist in the data
+/// directory, while live snapshots remain in memory. There is no auth or
+/// distributed aggregation. It exists so local runs from several terminals
+/// can report to one place and retain their history across restarts.
 ///
 /// Unless `--no-ui` is passed, `/` serves a built-in dashboard (live
 /// time-series of during-run snapshots plus the last run summaries) backed
@@ -200,7 +243,14 @@ pub async fn serve(args: ServeArgs) -> Result<(), CliError> {
             .docs("cli/commands.md#perfscale-serve")
     };
 
-    let router = app(!args.no_ui);
+    let state = AppState::persistent(&args.data_dir).map_err(|e| {
+        CliError::new(format!(
+            "failed to initialize local storage at {}",
+            args.data_dir.display()
+        ))
+        .cause(e.to_string())
+    })?;
+    let router = app_with_state(!args.no_ui, state);
 
     if args.tls {
         // reqwest's rustls-tls (ring) is also in this process, so rustls sees
@@ -322,6 +372,20 @@ mod tests {
     use tower::ServiceExt;
 
     use super::*;
+
+    #[test]
+    fn persistent_reports_survive_state_recreation() {
+        let directory = tempfile::tempdir().unwrap();
+        let state = AppState::persistent(directory.path()).unwrap();
+        state.push_report(serde_json::json!({
+            "schemaVersion": "report@v1",
+            "run": { "run_id": "persisted-run" }
+        }));
+        let restored = AppState::persistent(directory.path()).unwrap();
+        let inner = restored.inner.lock().unwrap();
+        assert_eq!(inner.reports.len(), 1);
+        assert_eq!(inner.reports[0]["run"]["run_id"], "persisted-run");
+    }
 
     #[tokio::test]
     async fn health_route_returns_ok() {

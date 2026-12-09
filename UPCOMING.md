@@ -12,6 +12,11 @@ Release notes for the next release, written as features land.
   auto-generated notes and the workflow prints a warning.
 -->
 
+- **Local control-plane UI**: `perfscale serve` now provides an overview,
+  persistent run history, detailed threshold/step/metric views, live telemetry,
+  and offline docs. Reports survive restarts in `.perfscale/serve/runs.jsonl`
+  (configurable with `--data-dir`), with no cloud account or external database.
+
 - **Persistent raw TCP/UDP sessions**: new `std/tcp-connect@v1`,
   `std/tcp-send@v1`, `std/tcp-exchange@v1`, `std/tcp-recv@v1`, `std/tcp-close@v1` and matching UDP
   actions support multi-exchange scenarios. `scope: vu` reuses sockets across

@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { buildSeries, latestSeq, type Series, type ServeState } from "@/lib/state";
+import type { RunReport } from "@/lib/reports";
 
 const POLL_MS = 2000;
 
 export interface ServeData {
   series: Series[];
   summaries: string[][];
+  reports: RunReport[];
   batchCount: number;
   live: boolean;
   connected: boolean;
@@ -57,6 +59,7 @@ export function useServeState(): ServeData {
   return {
     series: buildSeries(state),
     summaries: state.summaries ?? [],
+    reports: state.reports ?? [],
     batchCount: state.snapshots?.length ?? 0,
     live,
     connected,
