@@ -12,8 +12,9 @@ Release notes for the next release, written as features land.
   auto-generated notes and the workflow prints a warning.
 -->
 
-- **Local test editor**: `perfscale serve` now includes a Tests workspace with
-  local scenario CRUD, synchronized Code/Visual editing, load settings, and
-  local execution for native YAML, k6, JMeter, and Locust tests. Scenarios and
-  run artifacts persist under `--data-dir`; completed runs open in the local
-  history with full reports and logs.
+- **Local control-plane workspace**: `perfscale serve` now mirrors the
+  Controlplane information architecture with Machines, Configurations, Tests,
+  Runs & Logs, Metrics, Settings, and a Resource Hub. The Tests workspace
+  includes scenario CRUD, synchronized Code/Visual editing, load settings, and
+  local execution for native YAML, k6, JMeter, and Locust. Scenarios, settings,
+  run artifacts, and logs persist under `--data-dir`.

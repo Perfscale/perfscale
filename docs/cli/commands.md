@@ -186,9 +186,10 @@ The dashboard is on by default — start `perfscale serve` and open
 
 ![perfscale serve dashboard: live metric cards with sparklines above the last run summary](../images/serve-dashboard.png)
 
-The local workspace includes an overview with run history, detailed run pages
-with threshold verdicts, steps and metrics, a Tests editor with synchronized
-Code/Visual tabs, live time-series, and offline documentation. Tests can be
+The local workspace mirrors Controlplane with Machines, Configurations, Tests,
+Runs & Logs, Metrics, Settings, and a Resource Hub. Detailed run pages include
+threshold verdicts, steps and metrics; the Tests editor provides synchronized
+Code/Visual tabs. Tests can be
 created, renamed, duplicated, deleted, and run locally for native YAML, k6,
 JMeter, and Locust engines. Test definitions live in `<data-dir>/tests`;
 execution artifacts and logs live in `<data-dir>/tests/runs`. Reports persist across restarts in `<data-dir>/runs.jsonl`;

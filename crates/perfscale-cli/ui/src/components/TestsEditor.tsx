@@ -105,7 +105,7 @@ export function TestsEditor() {
   }
 
   return (
-    <div className="-m-5 flex h-[calc(100vh-4rem)] flex-col md:-m-8">
+    <div className="-m-5 flex h-[calc(100vh-7rem)] flex-col md:-m-8">
       <div className="flex items-center justify-between border-b border-border px-5 py-3">
         <div><h1 className="text-xl font-bold">Tests</h1><p className="text-xs text-muted-foreground">Scenarios synchronized with local storage</p></div>
         <div className="flex gap-2">

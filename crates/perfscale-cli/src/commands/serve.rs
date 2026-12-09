@@ -75,6 +75,7 @@ struct AppState {
     inner: Arc<Mutex<StateInner>>,
     history_path: Option<Arc<std::path::PathBuf>>,
     tests_dir: Option<Arc<std::path::PathBuf>>,
+    data_dir: Option<Arc<std::path::PathBuf>>,
     report_url: Option<Arc<String>>,
 }
 
@@ -100,6 +101,7 @@ impl AppState {
             })),
             history_path: Some(Arc::new(history_path)),
             tests_dir: Some(Arc::new(directory.join("tests"))),
+            data_dir: Some(Arc::new(directory.to_path_buf())),
             report_url: None,
         })
     }
@@ -345,6 +347,7 @@ async fn tests_run(
     if let Some(url) = &state.report_url {
         command.arg("--report").arg(url.as_str());
     }
+    command.arg("--label").arg(format!("testid={id}"));
     let artifact = directory.join("report.json");
     command
         .arg("--report")
@@ -377,6 +380,71 @@ async fn tests_run(
     }
 }
 
+async fn local_info(State(state): State<AppState>) -> Json<serde_json::Value> {
+    Json(serde_json::json!({
+        "name": std::env::var("HOSTNAME").unwrap_or_else(|_| "localhost".into()),
+        "status": "online",
+        "os": std::env::consts::OS,
+        "arch": std::env::consts::ARCH,
+        "version": env!("CARGO_PKG_VERSION"),
+        "data_dir": state.data_dir.as_ref().map(|path| path.display().to_string()),
+    }))
+}
+
+async fn settings_get(State(state): State<AppState>) -> Json<serde_json::Value> {
+    let settings = state
+        .data_dir
+        .as_ref()
+        .map(|dir| dir.join("settings.json"))
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .and_then(|contents| serde_json::from_str(&contents).ok())
+        .unwrap_or_else(|| {
+            serde_json::json!({
+                "env": {},
+                "defaults": { "vus": 10, "duration": "30s" },
+                "theme": "system"
+            })
+        });
+    Json(settings)
+}
+
+async fn settings_put(
+    State(state): State<AppState>,
+    Json(settings): Json<serde_json::Value>,
+) -> (axum::http::StatusCode, Json<serde_json::Value>) {
+    let Some(directory) = &state.data_dir else {
+        return (
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({ "error": "local storage is disabled" })),
+        );
+    };
+    match std::fs::create_dir_all(directory.as_ref()).and_then(|_| {
+        std::fs::write(
+            directory.join("settings.json"),
+            serde_json::to_vec_pretty(&settings).unwrap(),
+        )
+    }) {
+        Ok(()) => (axum::http::StatusCode::OK, Json(settings)),
+        Err(error) => (
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({ "error": error.to_string() })),
+        ),
+    }
+}
+
+async fn test_log(
+    State(state): State<AppState>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+) -> (axum::http::StatusCode, String) {
+    let Some(directory) = state.tests_dir.as_ref() else {
+        return (axum::http::StatusCode::NOT_FOUND, String::new());
+    };
+    match std::fs::read_to_string(directory.join("runs").join(id).join("run.log")) {
+        Ok(log) => (axum::http::StatusCode::OK, log),
+        Err(_) => (axum::http::StatusCode::NOT_FOUND, String::new()),
+    }
+}
+
 #[cfg(test)]
 fn app(ui: bool) -> Router {
     app_with_state(ui, AppState::default())
@@ -394,6 +462,9 @@ fn app_with_state(ui: bool, state: AppState) -> Router {
             axum::routing::put(tests_update).delete(tests_delete),
         )
         .route("/api/v1/tests/:id/run", post(tests_run))
+        .route("/api/v1/tests/:id/log", get(test_log))
+        .route("/api/v1/local", get(local_info))
+        .route("/api/v1/settings", get(settings_get).put(settings_put))
         .route("/ws", get(ws_upgrade));
     if ui {
         router = router.route("/", get(dashboard));

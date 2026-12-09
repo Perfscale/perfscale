@@ -171,10 +171,10 @@ error: jmeter not found in PATH — install from https://jmeter.apache.org/downl
 
 ![Дашборд perfscale serve: живые карточки метрик со спарклайнами и сводка последнего прогона](../../images/serve-dashboard.png)
 
-Локальное рабочее пространство включает обзор с историей прогонов, детальные
-страницы с verdicts thresholds, шагами и метриками, редактор Tests с
-синхронизированными Code/Visual вкладками, живые временные ряды и
-офлайн-документацию. Тесты можно создавать, переименовывать, дублировать,
+Локальное рабочее пространство повторяет структуру Controlplane: Machines,
+Configurations, Tests, Runs & Logs, Metrics, Settings и Resource Hub.
+Детальные страницы прогонов содержат verdicts thresholds, шаги и метрики;
+редактор Tests предоставляет синхронизированные Code/Visual вкладки. Тесты можно создавать, переименовывать, дублировать,
 удалять и запускать локально для native YAML, k6, JMeter и Locust. Определения
 тестов хранятся в `<data-dir>/tests`, артефакты и логи запусков — в
 `<data-dir>/tests/runs`. Отчёты сохраняются между перезапусками в
