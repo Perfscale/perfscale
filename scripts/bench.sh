@@ -3042,7 +3042,7 @@ if has_suite http2 && [[ "$HAS_H2" == 1 ]]; then
     echo "| $version | $requests | $rps | $p50_ms | $p95_ms | $p99_ms | $err_pct% | $(cpu_per_req "$requests") µs | $T_RSS |" >>"$OUTPUT"
   done
   if [[ "$HAS_K6" == 1 && "$HAS_TLS" == 1 ]]; then
-    measure "http2-k6" "env BENCH_VUS=$VUS BENCH_DURATION=$RAW_DURATION BENCH_TARGET=https://$TLS_ADDR/health BENCH_INSECURE=true k6 run --quiet $WORKDIR/script.js"
+    measure "http2-k6" "env BENCH_VUS=$VUS BENCH_DURATION=$RAW_DURATION BENCH_TARGET=$TLS_TARGET/health BENCH_INSECURE=true k6 run --quiet $WORKDIR/script.js"
     json_row http2.json "k6 (HTTP/2 TLS)"
     echo "| k6 (HTTP/2 TLS) | $requests | $rps | $p50_ms | $p95_ms | $p99_ms | $err_pct% | $(cpu_per_req "$requests") µs | $T_RSS |" >>"$OUTPUT"
   fi
