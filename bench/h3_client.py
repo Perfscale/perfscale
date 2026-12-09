@@ -12,8 +12,8 @@ from aioquic.quic.events import QuicEvent
 
 
 class Client:
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
+    def __init__(self, quic, stream_handler=None):
+        self._quic = quic
         self.http = H3Connection(self._quic)
         self.events = {}
         self.waiters = {}
@@ -86,4 +86,5 @@ async def main():
     print(f"http_reqs..............: {total} {total / elapsed:.2f}/s")
 
 
-asyncio.run(main())
+if __name__ == "__main__":
+    asyncio.run(main())
