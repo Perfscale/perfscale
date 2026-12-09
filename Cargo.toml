@@ -4,6 +4,9 @@ members = [
     "crates/perfscale-connection",
     "crates/perfscale-core",
     "crates/perfscale-library-sdk",
+    "crates/perfscale-metrics",
+    "crates/perfscale-step",
+    "crates/perfscale-transport",
     "crates/perfscale-wasm",
 ]
 resolver = "2"

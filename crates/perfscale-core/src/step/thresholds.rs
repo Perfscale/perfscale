@@ -248,99 +248,21 @@ pub fn parse_expr(input: &str) -> Result<ThresholdExpr, String> {
 // Metric snapshot
 // ---------------------------------------------------------------------------
 
-/// What kind of metric a name resolves to — decides which aggregates apply.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum MetricKind {
-    /// Duration/sample histogram (ms): avg/min/max/percentiles + count.
-    Sample,
-    /// Monotonic counter: only `count` (the final value).
-    Counter,
-    /// Per-invocation 0/1 failure samples: `rate` + `count`.
-    Rate,
-}
+pub use perfscale_metrics::MetricAgg;
+/// Backward-compatible threshold name for aggregate metric kinds.
+pub type MetricKind = perfscale_metrics::AggregateKind;
 
-/// Precomputed aggregates for one metric, taken from the same HDR
-/// histograms / counters the text summary prints. Serialized as part of
-/// [`crate::report::stream::MetricSnapshot`] for during-run streaming.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub struct MetricAgg {
-    pub kind: MetricKind,
-    pub avg: f64,
-    pub min: f64,
-    pub max: f64,
-    pub p50: f64,
-    pub p90: f64,
-    pub p95: f64,
-    pub p99: f64,
-    pub count: f64,
-    pub rate: f64,
-}
-
-impl MetricAgg {
-    /// Snapshot a duration histogram (microseconds) into millisecond
-    /// aggregates, using the same accessors as `Metrics::summary_lines`.
-    pub fn sample(h: &hdrhistogram::Histogram<u64>) -> Self {
-        let pct = |q: f64| h.value_at_quantile(q) as f64 / 1000.0;
-        MetricAgg {
-            kind: MetricKind::Sample,
-            avg: h.mean() / 1000.0,
-            min: h.min() as f64 / 1000.0,
-            max: h.max() as f64 / 1000.0,
-            p50: pct(0.50),
-            p90: pct(0.90),
-            p95: pct(0.95),
-            p99: pct(0.99),
-            count: h.len() as f64,
-            rate: 0.0,
-        }
-    }
-
-    pub fn counter(value: f64) -> Self {
-        MetricAgg {
-            kind: MetricKind::Counter,
-            avg: 0.0,
-            min: 0.0,
-            max: 0.0,
-            p50: 0.0,
-            p90: 0.0,
-            p95: 0.0,
-            p99: 0.0,
-            count: value,
-            rate: 0.0,
-        }
-    }
-
-    pub fn rate(total: u64, failed: u64) -> Self {
-        MetricAgg {
-            kind: MetricKind::Rate,
-            avg: 0.0,
-            min: 0.0,
-            max: 0.0,
-            p50: 0.0,
-            p90: 0.0,
-            p95: 0.0,
-            p99: 0.0,
-            count: total as f64,
-            rate: if total == 0 {
-                0.0
-            } else {
-                failed as f64 / total as f64
-            },
-        }
-    }
-
-    fn value_of(&self, agg: Agg) -> f64 {
-        match agg {
-            Agg::Avg => self.avg,
-            Agg::Min => self.min,
-            Agg::Max => self.max,
-            Agg::P50 => self.p50,
-            Agg::P90 => self.p90,
-            Agg::P95 => self.p95,
-            Agg::P99 => self.p99,
-            Agg::Count => self.count,
-            Agg::Rate => self.rate,
-        }
+fn metric_value(aggregate: &MetricAgg, agg: Agg) -> f64 {
+    match agg {
+        Agg::Avg => aggregate.avg,
+        Agg::Min => aggregate.min,
+        Agg::Max => aggregate.max,
+        Agg::P50 => aggregate.p50,
+        Agg::P90 => aggregate.p90,
+        Agg::P95 => aggregate.p95,
+        Agg::P99 => aggregate.p99,
+        Agg::Count => aggregate.count,
+        Agg::Rate => aggregate.rate,
     }
 }
 
@@ -522,7 +444,7 @@ pub fn evaluate(
                 _ => {}
             }
 
-            let actual = agg.value_of(expr.agg);
+            let actual = metric_value(agg, expr.agg);
             let pass = expr.op.holds(actual, expr.value);
             checks.push(ThresholdCheck {
                 metric: metric.clone(),

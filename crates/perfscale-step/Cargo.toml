@@ -1,0 +1,11 @@
+[package]
+name = "perfscale-step"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Step output and metric contracts shared by Perfscale engines"
+
+[dependencies]
+perfscale-metrics = { path = "../perfscale-metrics" }
+serde_json = "1"

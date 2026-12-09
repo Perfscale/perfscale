@@ -20,44 +20,7 @@ use std::sync::{Arc, OnceLock, RwLock};
 
 use super::store::Metrics;
 
-/// How a metric aggregates — declared by the family, checked against the
-/// JSON shape a step actually emits at fold time.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MetricKind {
-    /// A monotonically summed scalar (JSON number), e.g. `http_reqs`.
-    Counter,
-    /// A point-in-time scalar, e.g. `perfscale_vus`.
-    Gauge,
-    /// Duration/rate samples emitted as a JSON array, aggregated into an HDR
-    /// histogram, e.g. `http_req_duration`.
-    Histogram,
-    /// Per-invocation failed/total samples, e.g. `http_req_failed`.
-    Rate,
-}
-
-impl MetricKind {
-    /// Lowercase label for `perfscale metrics` output.
-    pub fn as_str(&self) -> &'static str {
-        match self {
-            MetricKind::Counter => "counter",
-            MetricKind::Gauge => "gauge",
-            MetricKind::Histogram => "histogram",
-            MetricKind::Rate => "rate",
-        }
-    }
-}
-
-/// One declared metric: its name as emitted under the step output's reserved
-/// `metrics` key, how it aggregates, its unit, and a one-line description.
-#[derive(Debug, Clone, Copy)]
-pub struct MetricDef {
-    pub name: &'static str,
-    pub kind: MetricKind,
-    /// Display unit ("ms", "tok/s", "count", …) — informational, for the
-    /// catalog; rendering keeps the historical shapes.
-    pub unit: &'static str,
-    pub description: &'static str,
-}
+pub use perfscale_metrics::{MetricDef, MetricKind};
 
 /// Run-liveness context handed to [`MetricsFamily::start_samplers`] at the
 /// start of the VU phase: the run's shared metrics handle (record into it

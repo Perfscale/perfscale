@@ -1,0 +1,12 @@
+[package]
+name = "perfscale-metrics"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Protocol-neutral metric definitions, samples and aggregates for Perfscale"
+
+[dependencies]
+hdrhistogram = { version = "7", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
