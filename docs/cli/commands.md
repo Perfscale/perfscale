@@ -162,6 +162,7 @@ falls back to translating jmeter's console `summary =` line
 | `--port <PORT>` | `7999` | Port to listen on; `0` picks a free port (printed at startup) |
 | `--tls` | off | Serve HTTPS with a self-signed certificate generated at startup — a local TLS target for load tests. Clients must skip verification (`insecure: true` in `std/http@v1`, k6's `insecureSkipTLSVerify`, locust's `verify=False`) |
 | `--no-ui` | off | Do not serve the built-in dashboard on `/`; the ingest API keeps working |
+| `--data-dir <DIR>` | `.perfscale/serve` | Persistent local run history (`runs.jsonl`); live snapshots remain in memory |
 
 Endpoints:
 
@@ -169,9 +170,9 @@ Endpoints:
 |---|---|---|
 | `GET` | `/` | Built-in dashboard (absent with `--no-ui`): live time-series of during-run snapshots plus the last run summaries. Self-contained — no CDN; polls `/api/v1/state` |
 | `GET` | `/health` | Returns `ok` |
-| `POST` | `/api/v1/report` | Accepts a `report@v1` artifact (`perfscale run --report json:…`/`junit:…`), kept in memory and surfaced via `/api/v1/state` |
+| `POST` | `/api/v1/report` | Accepts a `report@v1` artifact, appends it to the persistent local history and surfaces it via `/api/v1/state` |
 | `POST` | `/api/v1/metrics` | Accepts the end-of-run summary `{"lines": ["...", ...]}` or a during-run snapshot `{"samples": [...], "seq": N}` (`report.during_run`), prints it, and keeps it in memory for the dashboard |
-| `GET` | `/api/v1/state` | Recent snapshot batches and the last run summaries as JSON — what the dashboard polls. Kept in memory only: the last 2000 snapshot batches and 20 summaries |
+| `GET` | `/api/v1/state` | Recent snapshots, summaries and up to 1000 persistent report artifacts as JSON. Snapshots and summaries are in memory; reports survive restarts |
 | `GET` | `/ws` | WebSocket echo — every text (and binary) message is echoed back verbatim. A loopback target for WebSocket load tests and the `ws` benchmark suite |
 
 ### Dashboard
@@ -182,11 +183,11 @@ The dashboard is on by default — start `perfscale serve` and open
 
 ![perfscale serve dashboard: live metric cards with sparklines above the last run summary](../images/serve-dashboard.png)
 
-Every series from `report.during_run` snapshots becomes a card with the latest
-value and a sparkline; finished runs stack up as summary blocks below. A
-sortable, filterable table lists all series, and metric cards/rows link into
-the relevant embedded docs pages. The page polls `GET /api/v1/state` every 2
-seconds and has a dark/light theme toggle (defaults to the OS preference).
+The local workspace includes an overview with run history, detailed run pages
+with threshold verdicts, steps and metrics, live time-series, and offline
+documentation. Reports persist across restarts in `<data-dir>/runs.jsonl`;
+no account, cloud service, or external database is required. Live snapshots
+remain in memory and are not persisted per request.
 
 The page is a single self-contained HTML file — no CDN. Its sources are a
 React + TypeScript + Tailwind + shadcn/ui app in `crates/perfscale-cli/ui/`,
