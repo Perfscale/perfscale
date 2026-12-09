@@ -20,13 +20,12 @@ permissions:
 
 jobs:
   soak:
-    if: github.event_name == 'schedule' || inputs.scenario == 'all' || inputs.scenario == matrix.scenario
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        scenario: [raw, tls, auth, http2, http3, grpc, websocket, sql, pubsub, llm]
+        scenario: ${{ fromJSON((github.event_name == 'schedule' || inputs.scenario == 'all') && '["raw","tls","auth","http2","http3","grpc","websocket","sql","pubsub","llm"]' || format('["{0}"]', inputs.scenario)) }}
     services:
       nats:
         image: nats:2.15-alpine
