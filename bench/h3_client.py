@@ -24,7 +24,7 @@ class Client(QuicConnectionProtocol):
             if isinstance(http_event, (HeadersReceived, DataReceived)):
                 self.events.setdefault(http_event.stream_id, []).append(http_event)
                 waiter = self.waiters.get(http_event.stream_id)
-                if waiter and not waiter.done():
+                if http_event.end_stream and waiter and not waiter.done():
                     waiter.set_result(None)
 
     async def get(self, authority):

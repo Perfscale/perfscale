@@ -350,7 +350,7 @@ if ! wait_for "$TARGET/health"; then
 fi
 
 HAS_TLS=0
-if has_suite tls; then
+if has_suite tls || has_suite http2; then
   if "$BIN" serve --help 2>/dev/null | grep -q -- '--tls'; then
     "$BIN" serve --port "$TLS_PORT" --tls >"$WORKDIR/serve-tls.log" 2>&1 &
     TLS_SERVE_PID=$!
