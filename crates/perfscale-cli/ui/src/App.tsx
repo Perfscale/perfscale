@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
+import { Toaster } from "sonner";
 import { Activity, BarChart3, BookOpen, FileText, LayoutGrid, Play, Radio, Server, Settings, SettingsIcon, WifiOff } from "lucide-react";
 import { Dashboard } from "@/components/Dashboard";
 import { Docs } from "@/components/Docs";
 import { RunDetail } from "@/components/RunDetail";
 import { RunsLogs } from "@/components/RunsLogs";
 import { TestsEditor } from "@/components/TestsEditor";
-import { Configurations, Machines, Settings as SettingsPage } from "@/components/LocalPages";
+import { Machines, Settings as SettingsPage } from "@/components/LocalPages";
+import { ConfigurationsPage } from "@/components/ConfigurationsPage";
 import { useServeState } from "@/hooks/useServeState";
 
 type Route = { view: "machines" | "configurations" | "tests" | "runs" | "run" | "live" | "settings" | "docs"; id?: string; slug?: string | null };
@@ -45,6 +47,7 @@ export function App() {
   const openRun = (id: string) => { window.location.hash = `/runs/${encodeURIComponent(id)}`; };
   return (
     <div className="min-h-screen bg-background">
+      <Toaster richColors position="top-right" />
       <header className="sticky top-0 z-50 border-b border-border bg-background/95 backdrop-blur">
         <div className="flex h-14 items-center justify-between px-6">
           <div className="flex items-center gap-2"><a href="#/machines" className="flex items-center gap-2"><div className="flex h-7 w-7 items-center justify-center rounded-md bg-primary text-primary-foreground"><Activity className="h-4 w-4" /></div><span className="text-lg font-semibold">perfscale</span></a><span className="rounded bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">Local workspace</span></div>
@@ -60,7 +63,7 @@ export function App() {
       </header>
       <main className="mx-auto max-w-[1700px] p-5 md:p-8">
         {route.view === "machines" && <Machines />}
-        {route.view === "configurations" && <Configurations />}
+        {route.view === "configurations" && <ConfigurationsPage />}
         {route.view === "tests" && <TestsEditor />}
         {route.view === "runs" && <RunsLogs reports={data.reports} openRun={openRun} />}
         {route.view === "run" && (selectedReport ? <RunDetail report={selectedReport} back={() => { window.location.hash = "/runs"; }} /> : <div className="py-20 text-center text-muted-foreground">Run not found in local history.</div>)}

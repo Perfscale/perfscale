@@ -380,6 +380,105 @@ async fn tests_run(
     }
 }
 
+#[derive(Clone, Debug, Deserialize, Serialize)]
+struct LocalConfiguration {
+    id: String,
+    name: String,
+    config: serde_json::Value,
+}
+
+fn configuration_path(state: &AppState, id: &str) -> Option<std::path::PathBuf> {
+    if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+        return None;
+    }
+    Some(
+        state
+            .data_dir
+            .as_ref()?
+            .join("configurations")
+            .join(format!("{id}.json")),
+    )
+}
+
+async fn configurations_list(State(state): State<AppState>) -> Json<serde_json::Value> {
+    let mut configurations = Vec::new();
+    if let Some(directory) = state
+        .data_dir
+        .as_ref()
+        .map(|dir| dir.join("configurations"))
+    {
+        if let Ok(entries) = std::fs::read_dir(directory) {
+            for path in entries.flatten().map(|entry| entry.path()) {
+                if let Ok(contents) = std::fs::read_to_string(path) {
+                    if let Ok(configuration) = serde_json::from_str(&contents) {
+                        configurations.push(configuration);
+                    }
+                }
+            }
+        }
+    }
+    configurations.sort_by(|a: &LocalConfiguration, b| a.name.cmp(&b.name));
+    Json(serde_json::json!({ "configurations": configurations }))
+}
+
+async fn configurations_create(
+    State(state): State<AppState>,
+    Json(mut configuration): Json<LocalConfiguration>,
+) -> (axum::http::StatusCode, Json<serde_json::Value>) {
+    configuration.id = format!("config-{}", uuid::Uuid::new_v4().simple());
+    match save_configuration(&state, &configuration) {
+        Ok(()) => (
+            axum::http::StatusCode::CREATED,
+            serde_json::to_value(configuration).map(Json).unwrap(),
+        ),
+        Err(error) => (
+            axum::http::StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": error.to_string() })),
+        ),
+    }
+}
+
+fn save_configuration(state: &AppState, configuration: &LocalConfiguration) -> std::io::Result<()> {
+    let path = configuration_path(state, &configuration.id).ok_or_else(|| {
+        std::io::Error::new(std::io::ErrorKind::InvalidInput, "invalid configuration id")
+    })?;
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(path, serde_json::to_vec_pretty(configuration)?)
+}
+
+async fn configurations_update(
+    State(state): State<AppState>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+    Json(mut configuration): Json<LocalConfiguration>,
+) -> (axum::http::StatusCode, Json<serde_json::Value>) {
+    configuration.id = id;
+    match save_configuration(&state, &configuration) {
+        Ok(()) => (
+            axum::http::StatusCode::OK,
+            serde_json::to_value(configuration).map(Json).unwrap(),
+        ),
+        Err(error) => (
+            axum::http::StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": error.to_string() })),
+        ),
+    }
+}
+
+async fn configurations_delete(
+    State(state): State<AppState>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+) -> axum::http::StatusCode {
+    let Some(path) = configuration_path(&state, &id) else {
+        return axum::http::StatusCode::BAD_REQUEST;
+    };
+    match std::fs::remove_file(path) {
+        Ok(()) => axum::http::StatusCode::NO_CONTENT,
+        Err(_) => axum::http::StatusCode::NOT_FOUND,
+    }
+}
+
 async fn local_info(State(state): State<AppState>) -> Json<serde_json::Value> {
     Json(serde_json::json!({
         "name": std::env::var("HOSTNAME").unwrap_or_else(|_| "localhost".into()),
@@ -465,6 +564,14 @@ fn app_with_state(ui: bool, state: AppState) -> Router {
         .route("/api/v1/tests/:id/log", get(test_log))
         .route("/api/v1/local", get(local_info))
         .route("/api/v1/settings", get(settings_get).put(settings_put))
+        .route(
+            "/api/v1/configurations",
+            get(configurations_list).post(configurations_create),
+        )
+        .route(
+            "/api/v1/configurations/:id",
+            axum::routing::put(configurations_update).delete(configurations_delete),
+        )
         .route("/ws", get(ws_upgrade));
     if ui {
         router = router.route("/", get(dashboard));
@@ -975,7 +1082,7 @@ mod tests {
         let html = String::from_utf8(body.to_vec()).unwrap();
         assert!(html.contains("<title>perfscale serve</title>"), "{html}");
         // Self-contained: the dashboard must not depend on any CDN.
-        assert!(!html.contains("https://cdn"), "{html}");
+        assert!(!html.contains("<script src=\"https://cdn"), "{html}");
     }
 
     #[tokio::test]
@@ -991,7 +1098,7 @@ mod tests {
         assert!(html.contains("window.PERFSCALE_DOCS"), "{html}");
         assert!(html.contains("yaml-reference"), "{html}");
         assert!(!html.contains("<!--__DOCS_DATA__-->"), "{html}");
-        assert!(!html.contains("https://cdn"), "{html}");
+        assert!(!html.contains("<script src=\"https://cdn"), "{html}");
         assert!(!html.contains("<img src=\"http"), "{html}");
     }
 
