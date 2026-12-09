@@ -3041,11 +3041,16 @@ if has_suite http2 && [[ "$HAS_H2" == 1 ]]; then
     json_row http2.json "$version"
     echo "| $version | $requests | $rps | $p50_ms | $p95_ms | $p99_ms | $err_pct% | $(cpu_per_req "$requests") µs | $T_RSS |" >>"$OUTPUT"
   done
+  if [[ "$HAS_K6" == 1 && "$HAS_TLS" == 1 ]]; then
+    measure "http2-k6" "env BENCH_VUS=$VUS BENCH_DURATION=$RAW_DURATION BENCH_TARGET=https://$TLS_ADDR/health BENCH_INSECURE=true k6 run --quiet $WORKDIR/script.js"
+    json_row http2.json "k6 (HTTP/2 TLS)"
+    echo "| k6 (HTTP/2 TLS) | $requests | $rps | $p50_ms | $p95_ms | $p99_ms | $err_pct% | $(cpu_per_req "$requests") µs | $T_RSS |" >>"$OUTPUT"
+  fi
   {
     echo
-    echo "_Both rows call the same h2_server /health endpoint. http1 uses HTTP/1.1;"
-    echo "http2-prior uses HTTP/2 frames without TLS, isolating framing and"
-    echo "connection reuse from TLS and ALPN costs._"
+    echo "_The perfscale rows call the same h2_server /health endpoint. http1 uses HTTP/1.1;"
+    echo "http2-prior uses HTTP/2 frames without TLS. The independent k6 row negotiates"
+    echo "HTTP/2 over TLS against serve --tls, isolating client implementation costs._"
   } >>"$OUTPUT"
 fi
 
@@ -3062,9 +3067,15 @@ if has_suite http3 && [[ "$HAS_H3" == 1 ]]; then
   measure "http3" "$(cmd_yaml "$VUS" "$RAW_DURATION" "$WORKDIR/yaml-http3.yaml")"
   json_row http3.json "http3"
   echo "| http3 | $requests | $rps | $p50_ms | $p95_ms | $p99_ms | $err_pct% | $(cpu_per_req "$requests") µs | $T_RSS |" >>"$OUTPUT"
+  if [[ -d target/aioquic ]]; then
+    measure "http3-aioquic" "env PYTHONPATH=target/aioquic python3 bench/h3_client.py https://$H3_ADDR/health --vus $VUS --duration ${RAW_DURATION%s}"
+    json_row http3.json "aioquic (HTTP/3)"
+    echo "| aioquic (HTTP/3) | $requests | $rps | $p50_ms | $p95_ms | $p99_ms | $err_pct% | $(cpu_per_req "$requests") µs | $T_RSS |" >>"$OUTPUT"
+  fi
   {
     echo
     echo "_The target is h3_server with a self-signed certificate and QUIC connection reuse."
+    echo "The independent aioquic client uses the same closed-VU request/response model."
     echo "TLS verification is disabled only for this loopback fixture._"
   } >>"$OUTPUT"
 fi

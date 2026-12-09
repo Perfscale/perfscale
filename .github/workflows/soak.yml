@@ -22,7 +22,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: [raw, tls, auth, http2, http3]
+        scenario: [raw, tls, auth, http2, http3, grpc, websocket, sql, pubsub, llm]
+    services:
+      nats:
+        image: nats:2.15-alpine
+        ports: [4222:4222]
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
@@ -32,7 +36,7 @@ jobs:
       - name: Build perfscale and fixtures
         run: |
           cargo build --release -p perfscale-cli
-          cargo build --release -p perfscale-core --example raw_echo_server --example h2_server --example h3_server
+          cargo build --release -p perfscale-core --example raw_echo_server --example h2_server --example h3_server --example grpc_echo_server
       - name: Start raw TCP/UDP echo
         if: matrix.scenario == 'raw'
         run: |
@@ -47,6 +51,21 @@ jobs:
         if: matrix.scenario == 'http3'
         run: |
           target/release/examples/h3_server &
+          echo $! > /tmp/perfscale-soak-target.pid
+      - name: Start gRPC target
+        if: matrix.scenario == 'grpc'
+        run: |
+          target/release/examples/grpc_echo_server &
+          echo $! > /tmp/perfscale-soak-target.pid
+      - name: Start WebSocket target
+        if: matrix.scenario == 'websocket'
+        run: |
+          target/release/perfscale serve --port 7999 &
+          echo $! > /tmp/perfscale-soak-target.pid
+      - name: Start LLM target
+        if: matrix.scenario == 'llm'
+        run: |
+          python3 examples/llm-mock.py &
           echo $! > /tmp/perfscale-soak-target.pid
       - name: Start TLS/auth target
         if: matrix.scenario == 'tls' || matrix.scenario == 'auth'
@@ -66,6 +85,16 @@ jobs:
               nc -z -u 127.0.0.1 50054 && exit 0
             elif [ "${{ matrix.scenario }}" = raw ] || [ "${{ matrix.scenario }}" = http2 ]; then
               nc -z 127.0.0.1 "${{ matrix.scenario == 'http2' && 50053 || 50052 }}" && exit 0
+            elif [ "${{ matrix.scenario }}" = grpc ]; then
+              nc -z 127.0.0.1 50051 && exit 0
+            elif [ "${{ matrix.scenario }}" = websocket ]; then
+              curl -fs http://127.0.0.1:7999/health && exit 0
+            elif [ "${{ matrix.scenario }}" = pubsub ]; then
+              nc -z 127.0.0.1 4222 && exit 0
+            elif [ "${{ matrix.scenario }}" = llm ]; then
+              nc -z 127.0.0.1 8088 && exit 0
+            elif [ "${{ matrix.scenario }}" = sql ]; then
+              exit 0
             else
               curl -ks https://127.0.0.1:5443/tls && exit 0
             fi

@@ -35,5 +35,6 @@ Release notes for the next release, written as features land.
 - **HTTP/3 over QUIC**: `std/http@v1` accepts `version: http3` for native
   HTTPS workloads, with QUIC connection reuse, VU/source-IP pinning, request
   bodies, timeouts, and response body limits. HTTP/3 has a real integration
-  fixture, scheduled soak scenario, and benchmark suite. Multipart uploads,
-  automatic redirects, and WASM hosts are not supported on this transport.
+  fixture, scheduled soak scenario, and benchmark suite with an independent
+  aioquic client. Multipart uploads and automatic redirects match HTTP/1.1;
+  WASM hosts are not supported on this transport.

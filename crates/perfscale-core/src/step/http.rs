@@ -1028,6 +1028,11 @@ pub fn error_chain(e: &dyn std::error::Error) -> String {
 //   `body` plus `body_base64` — e.g. a fetched protobuf FileDescriptorSet
 //   can flow into a grpc step via `${{ fetch.body_base64 }}`.
 
+struct MultipartBody {
+    content_type: String,
+    bytes: Vec<u8>,
+}
+
 pub(crate) async fn http_action(params: &Value, step_name: &str, ctx: &Context) -> ActionOutput {
     let body_kind = if ctx.lean_output {
         BodyKind::Discard
@@ -1201,8 +1206,14 @@ pub(crate) async fn http_action(params: &Value, step_name: &str, ctx: &Context) 
                 url: &url,
                 method: &method,
                 headers: &headers,
-                body: body.as_ref().map(|(ct, body)| (*ct, body.as_str())),
-                multipart: multipart.is_some(),
+                body: body
+                    .as_ref()
+                    .map(|(ct, body)| (*ct, body.as_bytes()))
+                    .or_else(|| {
+                        multipart
+                            .as_ref()
+                            .map(|form| (form.content_type.as_str(), form.bytes.as_slice()))
+                    }),
                 timeout,
                 insecure,
                 pool,
@@ -1277,8 +1288,10 @@ pub(crate) async fn http_action(params: &Value, step_name: &str, ctx: &Context) 
                 }
                 req = req.header(k.as_str(), v.as_str());
             }
-            if let Some(form) = multipart {
-                req = req.multipart(form);
+            if let Some(form) = multipart.filter(|_| keep_body) {
+                req = req
+                    .header("content-type", form.content_type)
+                    .body(form.bytes);
             } else if let Some((ct, b)) = body.filter(|_| keep_body) {
                 req = req.header("content-type", ct).body(b);
             }
@@ -1426,7 +1439,7 @@ async fn build_multipart(
     spec: &Value,
     step_name: &str,
     ctx: &Context,
-) -> Result<reqwest::multipart::Form, ActionOutput> {
+) -> Result<MultipartBody, ActionOutput> {
     let Some(parts) = spec.as_array() else {
         return Err(err(step_name, "'multipart' must be an array of parts"));
     };
@@ -1491,7 +1504,20 @@ async fn build_multipart(
         }
         form = form.part(name.to_owned(), part);
     }
-    Ok(form)
+    let content_type = format!("multipart/form-data; boundary={}", form.boundary());
+    let bytes = match http_body_util::BodyExt::collect(form.stream()).await {
+        Ok(collected) => collected.to_bytes().to_vec(),
+        Err(error) => {
+            return Err(err(
+                step_name,
+                &format!("cannot encode multipart body: {error}"),
+            ))
+        }
+    };
+    Ok(MultipartBody {
+        content_type,
+        bytes,
+    })
 }
 
 // ---------------------------------------------------------------------------

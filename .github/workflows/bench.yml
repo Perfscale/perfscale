@@ -166,6 +166,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends k6
 
+      - name: Install external HTTP/3 client
+        run: python3 -m pip install --target target/aioquic "aioquic==1.5.0"
+
       - name: Install locust
         # psycopg2-binary powers the db-suite locust scenario (warm SELECT 1
         # loop). Pinned: bench numbers must stay comparable between runs.

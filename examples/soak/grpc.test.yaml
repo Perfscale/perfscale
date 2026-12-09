@@ -1,0 +1,20 @@
+steps:
+  - use: std/grpc-connect@v1
+    with: { url: grpc://127.0.0.1:50051, reflection: true }
+    outputs: conn
+  - use: std/grpc-call@v1
+    with:
+      id: "${{ conn.id }}"
+      method: perfscale.test.v1.Echo/Unary
+      payload: { message: "soak-${seq}" }
+    check: { body_contains: soak }
+  - use: std/grpc-stream-open@v1
+    with: { id: "${{ conn.id }}", method: perfscale.test.v1.Echo/Bidi }
+    outputs: stream
+  - use: std/grpc-stream-send@v1
+    with: { id: "${{ stream.id }}", payload: { message: "soak-${seq}" }, repeat: 10 }
+  - use: std/grpc-stream-recv@v1
+    with: { id: "${{ stream.id }}", count: 10, timeout: 5000 }
+    check: { messages_count_gte: 10 }
+  - use: std/grpc-stream-close@v1
+    with: { id: "${{ stream.id }}" }

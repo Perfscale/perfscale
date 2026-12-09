@@ -1,0 +1,13 @@
+steps:
+  - use: std/db-connect@v1
+    with:
+      driver: sqlite
+      dsn: sqlite://soak.db?mode=rwc
+      scope: vu
+    outputs: db
+  - use: std/db-tpcab@v1
+    with:
+      id: "${{ db.id }}"
+      branches: 1
+      tellers_per_branch: 10
+      accounts_per_branch: 1000

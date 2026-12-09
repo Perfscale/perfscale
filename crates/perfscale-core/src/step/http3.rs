@@ -19,8 +19,7 @@ pub(crate) struct Http3Request<'a> {
     pub url: &'a str,
     pub method: &'a str,
     pub headers: &'a [(String, String)],
-    pub body: Option<(&'static str, &'a str)>,
-    pub multipart: bool,
+    pub body: Option<(&'a str, &'a [u8])>,
     pub timeout: Duration,
     pub insecure: bool,
     pub pool: ClientPool,
@@ -90,126 +89,164 @@ impl From<String> for Http3Error {
 }
 
 async fn exchange_inner(request: Http3Request<'_>) -> Result<HttpOutcome, Http3Error> {
-    if request.multipart {
-        return Err(Http3Error::Protocol(
-            "multipart is not supported with HTTP/3".to_string(),
-        ));
-    }
-    let url = reqwest::Url::parse(request.url)
+    let mut url = reqwest::Url::parse(request.url)
         .map_err(|error| Http3Error::Protocol(error.to_string()))?;
-    if url.scheme() != "https" {
-        return Err(Http3Error::Protocol(
-            "HTTP/3 requires an https:// URL".to_string(),
-        ));
-    }
-    let host = url
-        .host_str()
-        .ok_or_else(|| "HTTP/3 URL has no host".to_string())?
-        .trim_matches(['[', ']'])
-        .to_string();
-    let authority = format!("{host}:{}", url.port().unwrap_or(443));
-    let key = ConnectionKey {
-        authority,
-        insecure: request.insecure,
-        pool: request.pool,
-        shard: if request.pool == ClientPool::PerVu {
-            request.shard
-        } else {
-            0
-        },
-        vu_id: if request.pool == ClientPool::Dedicated {
-            request.vu_id
-        } else {
-            0
-        },
-        source_ip: request.source_ip,
-    };
-    let connection = connection(key, &host, &url).await?;
-    let method = http::Method::from_bytes(request.method.as_bytes())
-        .map_err(|error| Http3Error::Protocol(error.to_string()))?;
-    let mut builder = http::Request::builder().method(method).uri(url.as_str());
-    for (name, value) in request.headers {
-        builder = builder.header(name, value);
-    }
-    if let Some((content_type, _)) = request.body {
-        builder = builder.header(http::header::CONTENT_TYPE, content_type);
-    }
-    let outgoing = builder
-        .body(())
-        .map_err(|error| Http3Error::Protocol(error.to_string()))?;
-    let mut sender = connection.sender.clone();
-    let mut stream = sender
-        .send_request(outgoing)
-        .await
-        .map_err(|error| Http3Error::Protocol(error.to_string()))?;
-    if let Some((_, body)) = request.body {
-        stream
-            .send_data(Bytes::copy_from_slice(body.as_bytes()))
+    let mut method = request.method.to_string();
+    let mut body = request.body;
+    let mut headers = request.headers.to_vec();
+    for redirect_count in 0..=10 {
+        if url.scheme() != "https" {
+            return Err(Http3Error::Protocol(
+                "HTTP/3 requires an https:// URL".to_string(),
+            ));
+        }
+        let host = url
+            .host_str()
+            .ok_or_else(|| "HTTP/3 URL has no host".to_string())?
+            .trim_matches(['[', ']'])
+            .to_string();
+        let authority = format!("{host}:{}", url.port().unwrap_or(443));
+        let key = ConnectionKey {
+            authority,
+            insecure: request.insecure,
+            pool: request.pool,
+            shard: if request.pool == ClientPool::PerVu {
+                request.shard
+            } else {
+                0
+            },
+            vu_id: if request.pool == ClientPool::Dedicated {
+                request.vu_id
+            } else {
+                0
+            },
+            source_ip: request.source_ip,
+        };
+        let connection = connection(key, &host, &url).await?;
+        let outgoing_method = http::Method::from_bytes(method.as_bytes())
+            .map_err(|error| Http3Error::Protocol(error.to_string()))?;
+        let mut builder = http::Request::builder()
+            .method(outgoing_method)
+            .uri(url.as_str());
+        for (name, value) in &headers {
+            builder = builder.header(name, value);
+        }
+        if let Some((content_type, _)) = body {
+            builder = builder.header(http::header::CONTENT_TYPE, content_type);
+        }
+        let outgoing = builder
+            .body(())
+            .map_err(|error| Http3Error::Protocol(error.to_string()))?;
+        let mut sender = connection.sender.clone();
+        let mut stream = sender
+            .send_request(outgoing)
             .await
             .map_err(|error| Http3Error::Protocol(error.to_string()))?;
-    }
-    stream
-        .finish()
-        .await
-        .map_err(|error| Http3Error::Protocol(error.to_string()))?;
-    let response = stream
-        .recv_response()
-        .await
-        .map_err(|error| Http3Error::Protocol(error.to_string()))?;
-    let status = response.status().as_u16();
-    let reason = response.status().canonical_reason().unwrap_or("");
-    if response
-        .headers()
-        .get(http::header::CONTENT_LENGTH)
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.parse::<u64>().ok())
-        .is_some_and(|length| length > request.max_body_bytes)
-    {
-        return Err(Http3Error::BodyTooLarge {
-            limit: request.max_body_bytes,
-            status,
-        });
-    }
-    let content_type = response
-        .headers()
-        .get(http::header::CONTENT_TYPE)
-        .and_then(|value| value.to_str().ok())
-        .map(str::to_owned);
-    let headers = if request.body_kind == BodyKind::Discard {
-        serde_json::Map::new()
-    } else {
-        header_map_to_json(response.headers())
-    };
-    let mut body = Vec::new();
-    while let Some(mut chunk) = stream
-        .recv_data()
-        .await
-        .map_err(|error| Http3Error::Protocol(error.to_string()))?
-    {
-        let bytes = chunk.copy_to_bytes(chunk.remaining());
-        if body.len() + bytes.len() > request.max_body_bytes as usize {
+        if let Some((_, bytes)) = body {
+            stream
+                .send_data(Bytes::copy_from_slice(bytes))
+                .await
+                .map_err(|error| Http3Error::Protocol(error.to_string()))?;
+        }
+        stream
+            .finish()
+            .await
+            .map_err(|error| Http3Error::Protocol(error.to_string()))?;
+        let response = stream
+            .recv_response()
+            .await
+            .map_err(|error| Http3Error::Protocol(error.to_string()))?;
+        let status = response.status().as_u16();
+        if matches!(status, 301 | 302 | 303 | 307 | 308) {
+            let location = response
+                .headers()
+                .get(http::header::LOCATION)
+                .and_then(|value| value.to_str().ok())
+                .ok_or_else(|| Http3Error::Protocol(format!("HTTP {status} has no location")))?;
+            let next = url
+                .join(location)
+                .map_err(|error| Http3Error::Protocol(error.to_string()))?;
+            if redirect_count == 10 {
+                return Err(Http3Error::Protocol("too many redirects".to_string()));
+            }
+            let to_get = status == 303 && method != "HEAD"
+                || matches!(status, 301 | 302) && method == "POST";
+            if to_get {
+                method = "GET".to_string();
+                body = None;
+            }
+            if (url.host_str(), url.port_or_known_default())
+                != (next.host_str(), next.port_or_known_default())
+            {
+                headers.retain(|(name, _)| {
+                    ![
+                        "authorization",
+                        "cookie",
+                        "proxy-authorization",
+                        "www-authenticate",
+                    ]
+                    .iter()
+                    .any(|sensitive| name.eq_ignore_ascii_case(sensitive))
+                });
+            }
+            url = next;
+            continue;
+        }
+        let reason = response.status().canonical_reason().unwrap_or("");
+        if response
+            .headers()
+            .get(http::header::CONTENT_LENGTH)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.parse::<u64>().ok())
+            .is_some_and(|length| length > request.max_body_bytes)
+        {
             return Err(Http3Error::BodyTooLarge {
                 limit: request.max_body_bytes,
                 status,
             });
         }
-        if request.body_kind != BodyKind::Discard {
-            body.extend_from_slice(&bytes);
+        let content_type = response
+            .headers()
+            .get(http::header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_owned);
+        let headers = if request.body_kind == BodyKind::Discard {
+            serde_json::Map::new()
+        } else {
+            header_map_to_json(response.headers())
+        };
+        let mut response_body = Vec::new();
+        while let Some(mut chunk) = stream
+            .recv_data()
+            .await
+            .map_err(|error| Http3Error::Protocol(error.to_string()))?
+        {
+            let bytes = chunk.copy_to_bytes(chunk.remaining());
+            if response_body.len() + bytes.len() > request.max_body_bytes as usize {
+                return Err(Http3Error::BodyTooLarge {
+                    limit: request.max_body_bytes,
+                    status,
+                });
+            }
+            if request.body_kind != BodyKind::Discard {
+                response_body.extend_from_slice(&bytes);
+            }
         }
+        let (response_body, body_base64) = if request.body_kind == BodyKind::Discard {
+            (String::new(), None)
+        } else {
+            decode_body(response_body, request.body_kind, content_type.as_deref())
+        };
+        return Ok(HttpOutcome {
+            status,
+            reason,
+            headers,
+            duration_ms: 0.0,
+            body: response_body,
+            body_base64,
+        });
     }
-    let (body, body_base64) = if request.body_kind == BodyKind::Discard {
-        (String::new(), None)
-    } else {
-        decode_body(body, request.body_kind, content_type.as_deref())
-    };
-    Ok(HttpOutcome {
-        status,
-        reason,
-        headers,
-        duration_ms: 0.0,
-        body,
-        body_base64,
-    })
+    unreachable!()
 }
 
 async fn connection(
@@ -334,12 +371,20 @@ mod tests {
                             if body.is_empty() {
                                 body.extend_from_slice(b"ok");
                             }
-                            let response = http::Response::builder()
-                                .status(200)
-                                .header("content-type", "text/plain")
-                                .header("x-method", request.method().as_str())
-                                .body(())
-                                .unwrap();
+                            let response = if request.uri().path() == "/redirect" {
+                                http::Response::builder()
+                                    .status(303)
+                                    .header("location", "/redirected")
+                                    .body(())
+                                    .unwrap()
+                            } else {
+                                http::Response::builder()
+                                    .status(200)
+                                    .header("content-type", "text/plain")
+                                    .header("x-method", request.method().as_str())
+                                    .body(())
+                                    .unwrap()
+                            };
                             if stream.send_response(response).await.is_ok() {
                                 let _ = stream.send_data(Bytes::from(body)).await;
                                 let _ = stream.finish().await;
@@ -355,14 +400,13 @@ mod tests {
     fn request<'a>(
         address: SocketAddr,
         method: &'a str,
-        body: Option<(&'static str, &'a str)>,
+        body: Option<(&'a str, &'a [u8])>,
     ) -> Http3Request<'a> {
         Http3Request {
             url: Box::leak(format!("https://localhost:{}/", address.port()).into_boxed_str()),
             method,
             headers: &[],
             body,
-            multipart: false,
             timeout: Duration::from_secs(5),
             insecure: true,
             pool: ClientPool::Shared,
@@ -385,7 +429,7 @@ mod tests {
         let second = exchange(request(
             address,
             "POST",
-            Some(("text/plain", "hello over QUIC")),
+            Some(("text/plain", b"hello over QUIC")),
         ))
         .await
         .unwrap();
@@ -409,6 +453,42 @@ mod tests {
         assert!(output.success, "{:?}", output.logs);
         assert_eq!(output.value["status"], 200);
         assert_eq!(output.http_sample.unwrap().status, 200);
+    }
+
+    #[tokio::test]
+    async fn follows_redirects_and_rewrites_post_to_get() {
+        let address = server().await;
+        let url =
+            Box::leak(format!("https://localhost:{}/redirect", address.port()).into_boxed_str());
+        let outcome = exchange(Http3Request {
+            url,
+            ..request(address, "POST", Some(("text/plain", b"redirect me")))
+        })
+        .await
+        .unwrap();
+        assert_eq!(outcome.status, 200);
+        assert_eq!(outcome.body, "ok");
+        assert_eq!(outcome.headers["x-method"], "GET");
+    }
+
+    #[tokio::test]
+    async fn http_step_sends_multipart_bodies() {
+        let address = server().await;
+        let output = super::super::http::http_action(
+            &serde_json::json!({
+                "url": format!("https://localhost:{}/", address.port()),
+                "version": "http3",
+                "insecure": true,
+                "multipart": [{ "name": "description", "value": "hello over QUIC" }]
+            }),
+            "h3 multipart",
+            &super::super::context::Context::new(),
+        )
+        .await;
+        assert!(output.success, "{:?}", output.logs);
+        let body = output.value["body"].as_str().unwrap();
+        assert!(body.contains("name=description"));
+        assert!(body.contains("hello over QUIC"));
     }
 
     #[tokio::test]
