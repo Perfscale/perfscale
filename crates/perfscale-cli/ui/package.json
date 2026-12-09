@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
-  "description": "React dashboard for `perfscale serve` \u2014 built to a single self-contained HTML file embedded into the CLI via include_str!",
+  "description": "React dashboard for `perfscale serve` — built to a single self-contained HTML file embedded into the CLI via include_str!",
   "scripts": {
     "dev": "vite",
     "build": "vite build && cp dist/index.html ../src/commands/serve_ui.html",
@@ -14,12 +14,14 @@
     "@tanstack/react-table": "^8.21.3",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
+    "js-yaml": "^5.6.0",
     "lucide-react": "^0.454.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "tailwind-merge": "^2.5.4"
   },
   "devDependencies": {
+    "@types/js-yaml": "^4.0.9",
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
     "@vitejs/plugin-react": "^4.3.4",

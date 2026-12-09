@@ -11,3 +11,9 @@ Release notes for the next release, written as features land.
 - If this file has no entries at tag time, the release falls back to
   auto-generated notes and the workflow prints a warning.
 -->
+
+- **Local test editor**: `perfscale serve` now includes a Tests workspace with
+  local scenario CRUD, synchronized Code/Visual editing, load settings, and
+  local execution for native YAML, k6, JMeter, and Locust tests. Scenarios and
+  run artifacts persist under `--data-dir`; completed runs open in the local
+  history with full reports and logs.

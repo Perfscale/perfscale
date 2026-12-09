@@ -1,17 +1,19 @@
 import { useEffect, useState } from "react";
-import { Activity, BookOpen, Gauge, History, Radio, WifiOff } from "lucide-react";
+import { Activity, BookOpen, FlaskConical, Gauge, History, Radio, WifiOff } from "lucide-react";
 import { Dashboard } from "@/components/Dashboard";
 import { Docs } from "@/components/Docs";
 import { Runs } from "@/components/Runs";
 import { RunDetail } from "@/components/RunDetail";
+import { TestsEditor } from "@/components/TestsEditor";
 import { useServeState } from "@/hooks/useServeState";
 
-type Route = { view: "overview" | "run" | "live" | "docs"; id?: string; slug?: string | null };
+type Route = { view: "overview" | "run" | "live" | "tests" | "docs"; id?: string; slug?: string | null };
 
 function parseRoute(hash: string): Route {
   const run = /^#\/runs\/(.+)$/.exec(hash);
   if (run) return { view: "run", id: decodeURIComponent(run[1]) };
   if (hash === "#/live") return { view: "live" };
+  if (hash === "#/tests") return { view: "tests" };
   const docs = /^#\/docs(?:\/(.+))?$/.exec(hash);
   if (docs) return { view: "docs", slug: docs[1] ?? null };
   return { view: "overview" };
@@ -19,6 +21,7 @@ function parseRoute(hash: string): Route {
 
 const navigation = [
   { view: "overview", label: "Overview", href: "#/runs", icon: Gauge },
+  { view: "tests", label: "Tests", href: "#/tests", icon: FlaskConical },
   { view: "live", label: "Live metrics", href: "#/live", icon: Radio },
   { view: "docs", label: "Documentation", href: "#/docs", icon: BookOpen },
 ] as const;
@@ -64,6 +67,7 @@ export function App() {
           {route.view === "overview" && <Runs reports={data.reports} openRun={(id) => { window.location.hash = `/runs/${encodeURIComponent(id)}`; }} />}
           {route.view === "run" && (selectedReport ? <RunDetail report={selectedReport} back={() => { window.location.hash = "/runs"; }} /> : <div className="py-20 text-center text-muted-foreground">Run not found in local history.</div>)}
           {route.view === "live" && <Dashboard data={data} />}
+          {route.view === "tests" && <TestsEditor />}
           {route.view === "docs" && <Docs slug={route.slug} />}
         </div>
       </main>

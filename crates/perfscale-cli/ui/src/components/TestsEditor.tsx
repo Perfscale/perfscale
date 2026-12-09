@@ -1,0 +1,167 @@
+import { useEffect, useMemo, useState } from "react";
+import { load, dump } from "js-yaml";
+import { ArrowDown, ArrowUp, Braces, Check, Code2, Copy, FileCode2, Loader2, Play, Plus, Save, Search, Trash2, Wand2, X } from "lucide-react";
+import { deleteTest, listTests, runTest, saveTest, type LocalTest } from "@/lib/tests-api";
+
+const template = `steps:
+  - name: health check
+    use: std/http@v1
+    with:
+      method: GET
+      url: http://127.0.0.1:7999/health
+    check:
+      status: 200
+`;
+
+type Step = { name?: string; use: string; with?: Record<string, unknown>; check?: Record<string, unknown>; outputs?: string };
+
+export function TestsEditor() {
+  const [tests, setTests] = useState<LocalTest[]>([]);
+  const [selectedId, setSelectedId] = useState("");
+  const [search, setSearch] = useState("");
+  const [tab, setTab] = useState<"code" | "visual">("code");
+  const [dirty, setDirty] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState("");
+  const selected = tests.find((test) => test.id === selectedId) ?? null;
+  const filtered = tests.filter((test) => test.name.toLowerCase().includes(search.toLowerCase()));
+  const steps = useMemo(() => {
+    if (!selected || selected.type !== "native") return null;
+    try {
+      const doc = load(selected.code) as { steps?: Step[] };
+      return Array.isArray(doc?.steps) ? doc.steps : null;
+    } catch { return null; }
+  }, [selected?.code, selected?.type]);
+
+  useEffect(() => {
+    void listTests().then((items) => {
+      setTests(items);
+      setSelectedId((current) => current || items[0]?.id || "");
+    }).catch((error: Error) => setNotice(error.message));
+  }, []);
+
+  function patchSelected(patch: Partial<LocalTest>) {
+    if (!selected) return;
+    setTests((items) => items.map((test) => test.id === selected.id ? { ...test, ...patch } : test));
+    setDirty(true);
+  }
+
+  function createTest() {
+    const id = `draft-${Date.now()}`;
+    const test: LocalTest = { id, name: "load-test.yaml", type: "native", updated_at: "", code: template, config: { vus: 10, duration: "30s" } };
+    setTests((items) => [test, ...items]);
+    setSelectedId(id);
+    setDirty(true);
+  }
+
+  async function persist(): Promise<LocalTest | null> {
+    if (!selected) return null;
+    setSaving(true);
+    setNotice("");
+    try {
+      const saved = await saveTest({ ...selected, id: selected.id.startsWith("draft-") ? "" : selected.id });
+      setTests((items) => items.map((test) => test.id === selected.id ? saved : test));
+      setSelectedId(saved.id);
+      setDirty(false);
+      setNotice("Saved to local storage");
+      return saved;
+    } catch (error) { setNotice((error as Error).message); }
+    finally { setSaving(false); }
+    return null;
+  }
+
+  async function duplicate() {
+    if (!selected) return;
+    const copy = { ...selected, id: "", name: selected.name.replace(/(\.[^.]+)?$/, "-copy$1") };
+    try {
+      const saved = await saveTest(copy);
+      setTests((items) => [saved, ...items]);
+      setSelectedId(saved.id);
+    } catch (error) { setNotice((error as Error).message); }
+  }
+
+  async function run() {
+    if (!selected) return;
+    const current = dirty ? await persist() : selected;
+    if (!current || current.id.startsWith("draft-")) return;
+    try {
+      await runTest(current.id);
+      setNotice("Run started — results will appear in Runs");
+    } catch (error) { setNotice((error as Error).message); }
+  }
+
+  async function remove() {
+    if (!selected) return;
+    try {
+      if (!selected.id.startsWith("draft-")) await deleteTest(selected.id);
+      setTests((items) => items.filter((test) => test.id !== selected.id));
+      setSelectedId("");
+    } catch (error) { setNotice((error as Error).message); }
+  }
+
+  function updateSteps(next: Step[]) {
+    if (!selected) return;
+    patchSelected({ code: dump({ ...((load(selected.code) || {}) as object), steps: next }, { lineWidth: -1 }) });
+  }
+
+  return (
+    <div className="-m-5 flex h-[calc(100vh-4rem)] flex-col md:-m-8">
+      <div className="flex items-center justify-between border-b border-border px-5 py-3">
+        <div><h1 className="text-xl font-bold">Tests</h1><p className="text-xs text-muted-foreground">Scenarios synchronized with local storage</p></div>
+        <div className="flex gap-2">
+          <button onClick={run} disabled={!selected} className="inline-flex items-center gap-2 rounded-md border border-border px-3 py-1.5 text-xs hover:bg-muted disabled:opacity-40"><Play className="h-3.5 w-3.5" />Run</button>
+          <button onClick={createTest} className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground"><Plus className="h-3.5 w-3.5" />New test</button>
+        </div>
+      </div>
+      <div className="flex min-h-0 flex-1">
+        <aside className="flex w-64 shrink-0 flex-col border-r border-border bg-muted/20">
+          <div className="border-b border-border p-3"><div className="relative"><Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search tests…" className="h-8 w-full rounded-md border border-border bg-background pl-8 pr-2 text-xs outline-none focus:border-primary" /></div></div>
+          <div className="flex-1 overflow-y-auto">
+            {filtered.map((test) => <button key={test.id} onClick={() => setSelectedId(test.id)} className={`w-full border-b border-border px-3 py-3 text-left hover:bg-muted/50 ${selectedId === test.id ? "bg-muted" : ""}`}><div className="truncate text-sm font-medium">{test.name}</div><div className="mt-1 flex items-center gap-2"><span className="rounded border border-emerald-500/20 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] text-emerald-500">{test.type}</span><span className="text-[10px] text-muted-foreground">{test.updated_at ? new Date(Number(test.updated_at)).toLocaleDateString() : "Draft"}</span></div></button>)}
+            {filtered.length === 0 && <p className="p-6 text-center text-xs text-muted-foreground">No tests found</p>}
+          </div>
+        </aside>
+        {selected ? <section className="flex min-w-0 flex-1 flex-col">
+          <div className="flex items-center justify-between border-b border-border px-4 py-2.5">
+            <div className="flex min-w-0 items-center gap-2"><FileCode2 className="h-4 w-4 text-muted-foreground" /><input value={selected.name} onChange={(event) => patchSelected({ name: event.target.value })} className="min-w-0 bg-transparent text-sm font-semibold outline-none" /><span className="rounded border border-emerald-500/20 bg-emerald-500/10 px-2 py-0.5 text-[10px] text-emerald-500">{selected.type}</span></div>
+            <div className="flex items-center gap-1">
+              {notice && <span className="mr-2 flex items-center gap-1 text-xs text-muted-foreground"><Check className="h-3 w-3" />{notice}</span>}
+              <button onClick={duplicate} title="Duplicate" className="rounded p-2 text-muted-foreground hover:bg-muted hover:text-foreground"><Copy className="h-4 w-4" /></button>
+              <button onClick={remove} title="Delete" className="rounded p-2 text-muted-foreground hover:bg-muted hover:text-red-500"><Trash2 className="h-4 w-4" /></button>
+              <button onClick={persist} disabled={saving || !dirty} className="ml-1 inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-xs text-primary-foreground disabled:opacity-40">{saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}Save</button>
+            </div>
+          </div>
+          <div className="flex items-center gap-1 border-b border-border px-3 py-1.5">
+            <button onClick={() => setTab("code")} className={`flex items-center gap-1.5 rounded px-3 py-1.5 text-xs ${tab === "code" ? "bg-muted font-medium" : "text-muted-foreground"}`}><Code2 className="h-3.5 w-3.5" />Code</button>
+            <button onClick={() => setTab("visual")} className={`flex items-center gap-1.5 rounded px-3 py-1.5 text-xs ${tab === "visual" ? "bg-muted font-medium" : "text-muted-foreground"}`}><Wand2 className="h-3.5 w-3.5" />Visual</button>
+            <span className="ml-auto text-[10px] text-muted-foreground">{dirty ? "Unsaved changes" : "Synchronized"}</span>
+          </div>
+          {tab === "code" ? <textarea value={selected.code} onChange={(event) => patchSelected({ code: event.target.value })} spellCheck={false} className="min-h-0 flex-1 resize-none bg-zinc-950 p-5 font-mono text-xs leading-6 text-zinc-200 outline-none" /> : <VisualSteps steps={steps} onChange={updateSteps} />}
+          <div className="grid grid-cols-2 gap-3 border-t border-border p-3 text-xs">
+            <label className="flex items-center gap-2"><span className="text-muted-foreground">VUs</span><input type="number" min={1} value={Number(selected.config.vus ?? 1)} onChange={(event) => patchSelected({ config: { ...selected.config, vus: Number(event.target.value) } })} className="w-24 rounded border border-border bg-background px-2 py-1 font-mono" /></label>
+            <label className="flex items-center gap-2"><span className="text-muted-foreground">Duration</span><input value={String(selected.config.duration ?? "30s")} onChange={(event) => patchSelected({ config: { ...selected.config, duration: event.target.value } })} className="w-24 rounded border border-border bg-background px-2 py-1 font-mono" /></label>
+          </div>
+        </section> : <div className="flex flex-1 flex-col items-center justify-center gap-3 text-muted-foreground"><Braces className="h-10 w-10 opacity-30" /><p className="text-sm">Create a test to start editing</p></div>}
+      </div>
+    </div>
+  );
+}
+
+function VisualSteps({ steps, onChange }: { steps: Step[] | null; onChange: (steps: Step[]) => void }) {
+  if (!steps) return <div className="flex flex-1 items-center justify-center p-8 text-sm text-muted-foreground">Fix the YAML in Code to use the visual editor.</div>;
+  return <div className="flex-1 overflow-y-auto p-5">
+    <div className="mx-auto max-w-3xl space-y-3">
+      {steps.map((step, index) => <div key={index} className="rounded-lg border border-border bg-card p-4">
+        <div className="flex items-center gap-2"><span className="font-mono text-xs text-muted-foreground">#{index + 1}</span><input value={step.name ?? ""} onChange={(event) => onChange(steps.map((item, i) => i === index ? { ...item, name: event.target.value } : item))} className="min-w-0 flex-1 bg-transparent text-sm font-medium outline-none" /><code className="rounded bg-muted px-2 py-1 text-[10px]">{step.use}</code></div>
+        {"url" in (step.with ?? {}) && <input value={String(step.with?.url ?? "")} onChange={(event) => onChange(steps.map((item, i) => i === index ? { ...item, with: { ...item.with, url: event.target.value } } : item))} className="mt-3 w-full rounded border border-border bg-background px-2 py-1.5 font-mono text-xs" />}
+        <div className="mt-3 flex justify-end gap-1">
+          <button disabled={index === 0} onClick={() => { const next = [...steps]; [next[index - 1], next[index]] = [next[index], next[index - 1]]; onChange(next); }} className="rounded p-1.5 text-muted-foreground hover:bg-muted disabled:opacity-30"><ArrowUp className="h-3.5 w-3.5" /></button>
+          <button disabled={index === steps.length - 1} onClick={() => { const next = [...steps]; [next[index], next[index + 1]] = [next[index + 1], next[index]]; onChange(next); }} className="rounded p-1.5 text-muted-foreground hover:bg-muted disabled:opacity-30"><ArrowDown className="h-3.5 w-3.5" /></button>
+          <button onClick={() => { const next = [...steps]; next.splice(index + 1, 0, structuredClone(step)); onChange(next); }} className="rounded p-1.5 text-muted-foreground hover:bg-muted"><Copy className="h-3.5 w-3.5" /></button>
+          <button onClick={() => onChange(steps.filter((_, i) => i !== index))} className="rounded p-1.5 text-muted-foreground hover:bg-muted hover:text-red-500"><X className="h-3.5 w-3.5" /></button>
+        </div>
+      </div>)}
+      <button onClick={() => onChange([...steps, { name: "HTTP request", use: "std/http@v1", with: { method: "GET", url: "http://127.0.0.1:7999/health" }, check: { status: 200 } }])} className="flex w-full items-center justify-center gap-2 rounded-lg border border-dashed border-border py-3 text-xs text-muted-foreground hover:bg-muted"><Plus className="h-3.5 w-3.5" />Add step</button>
+    </div>
+  </div>;
+}
