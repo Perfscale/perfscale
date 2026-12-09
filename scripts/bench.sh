@@ -136,10 +136,10 @@ PORT="${PORT:-18999}"
 TLS_PORT="${TLS_PORT:-18998}"
 OUTPUT="${OUTPUT:-bench-report.md}"
 RESULTS="${RESULTS:-bench-results.json}"
-KNOWN_SUITES="overhead throughput startup scaling saturation latency yaml ws boundary tls library grpc raw tpc graphql db pubsub sharedvars sourceips renaissance llm specjbb"
+KNOWN_SUITES="overhead throughput startup scaling saturation latency yaml ws boundary tls library grpc raw http2 tpc graphql db pubsub sharedvars sourceips renaissance llm specjbb"
 # specjbb is deliberately excluded from the default: it is opt-in only (a
 # separate commercial benchmark whose kit the caller must supply).
-DEFAULT_SUITES="overhead throughput startup scaling saturation latency yaml ws boundary tls library grpc raw tpc graphql db pubsub sharedvars sourceips renaissance llm"
+DEFAULT_SUITES="overhead throughput startup scaling saturation latency yaml ws boundary tls library grpc raw http2 tpc graphql db pubsub sharedvars sourceips renaissance llm"
 SUITES="${SUITES:-$DEFAULT_SUITES}"
 # Competitor engines whose rows join the tables, space-separated (perfscale's
 # own rows always run). k6 also gates its custom xk6-sql / xk6-nats builds.
@@ -441,6 +441,37 @@ if has_suite raw; then
   else
     echo "skipping raw suite: failed to build raw_echo_server" >&2
   fi
+fi
+
+H2_ADDR="127.0.0.1:50053"
+HAS_H2=0
+if has_suite http2; then
+  if h2_bin=$(example_bin h2_server); then
+    "$h2_bin" "$H2_ADDR" >"$WORKDIR/h2-serve.log" 2>&1 &
+    H2_SERVE_PID=$!
+    if wait_for_port 127.0.0.1 "${H2_ADDR##*:}"; then
+      HAS_H2=1
+    else
+      echo "skipping http2 suite: h2_server never came up" >&2
+    fi
+  else
+    echo "skipping http2 suite: failed to build h2_server" >&2
+  fi
+fi
+
+if has_suite http2; then
+  for version in http1 http2-prior; do
+    cat >"$WORKDIR/yaml-$version.yaml" <<EOF
+steps:
+  - name: HTTP $version health
+    use: std/http@v1
+    with:
+      url: "http://${H2_ADDR}/health"
+      version: "$version"
+    check:
+      status: 200
+EOF
+  done
 fi
 
 GQL_ADDR="127.0.0.1:4000"
@@ -1906,7 +1937,7 @@ tw_settle() { # $1 port, $2 target name (for the log lines)
 # servers this run uses.
 settle_ports() {
   local port
-  for port in "$PORT" "$TLS_PORT" "${GRPC_ADDR##*:}" "${RAW_ADDR##*:}" "${GQL_ADDR##*:}" \
+  for port in "$PORT" "$TLS_PORT" "${GRPC_ADDR##*:}" "${RAW_ADDR##*:}" "${H2_ADDR##*:}" "${GQL_ADDR##*:}" \
     "${DB_HOSTPORT##*:}" "${MYSQL_HOSTPORT##*:}" "${NATS_HOSTPORT##*:}"; do
     [[ -n "$port" ]] && tw_settle "$port" "target"
   done
@@ -2957,6 +2988,29 @@ if has_suite raw && [[ "$HAS_RAW" == 1 ]]; then
     echo "its echo. Every UDP iteration binds a socket, sends one datagram and"
     echo "validates its echo. These rows intentionally price the current cold"
     echo "transport actions; no persistent raw connection API is implied._"
+  } >>"$OUTPUT"
+fi
+
+# --- HTTP/1.1 vs HTTP/2 --------------------------------------------------------
+
+if has_suite http2 && [[ "$HAS_H2" == 1 ]]; then
+  echo "suite: http2" >&2
+  section "HTTP/1.1 vs HTTP/2 prior knowledge (${VUS} VUs, ${RAW_DURATION})"
+  {
+    echo "| Protocol | Requests | Requests/s | p50 ms | p95 ms | p99 ms | Err | CPU per request | Peak RSS |"
+    echo "|---|---:|---:|---:|---:|---:|---:|---:|---:|"
+  } >>"$OUTPUT"
+  for version in http1 http2-prior; do
+    echo "  $version" >&2
+    measure "http2-$version" "$(cmd_yaml "$VUS" "$RAW_DURATION" "$WORKDIR/yaml-$version.yaml")"
+    json_row http2.json "$version"
+    echo "| $version | $requests | $rps | $p50_ms | $p95_ms | $p99_ms | $err_pct% | $(cpu_per_req "$requests") µs | $T_RSS |" >>"$OUTPUT"
+  done
+  {
+    echo
+    echo "_Both rows call the same h2_server /health endpoint. http1 uses HTTP/1.1;"
+    echo "http2-prior uses HTTP/2 frames without TLS, isolating framing and"
+    echo "connection reuse from TLS and ALPN costs._"
   } >>"$OUTPUT"
 fi
 

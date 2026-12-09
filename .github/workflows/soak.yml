@@ -22,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: [raw, tls, auth]
+        scenario: [raw, tls, auth, http2]
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
@@ -30,14 +30,21 @@ jobs:
           toolchain: 1.99.0
       - uses: Swatinem/rust-cache@v2
       - name: Build perfscale and fixtures
-        run: cargo build --release -p perfscale-cli --example raw_echo_server
+        run: |
+          cargo build --release -p perfscale-cli
+          cargo build --release -p perfscale-core --example raw_echo_server --example h2_server
       - name: Start raw TCP/UDP echo
         if: matrix.scenario == 'raw'
         run: |
           target/release/examples/raw_echo_server &
           echo $! > /tmp/perfscale-soak-target.pid
+      - name: Start HTTP/2 target
+        if: matrix.scenario == 'http2'
+        run: |
+          target/release/examples/h2_server &
+          echo $! > /tmp/perfscale-soak-target.pid
       - name: Start TLS/auth target
-        if: matrix.scenario != 'raw'
+        if: matrix.scenario == 'tls' || matrix.scenario == 'auth'
         run: |
           openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
             -keyout /tmp/perfscale-soak-key.pem \
@@ -50,8 +57,8 @@ jobs:
         shell: bash
         run: |
           for i in $(seq 1 30); do
-            if [ "${{ matrix.scenario }}" = raw ]; then
-              nc -z 127.0.0.1 50052 && exit 0
+            if [ "${{ matrix.scenario }}" = raw ] || [ "${{ matrix.scenario }}" = http2 ]; then
+              nc -z 127.0.0.1 "${{ matrix.scenario == 'http2' && 50053 || 50052 }}" && exit 0
             else
               curl -ks https://127.0.0.1:5443/tls && exit 0
             fi

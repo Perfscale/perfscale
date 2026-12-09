@@ -543,9 +543,10 @@ const CHECK_FIELDS: [&str; 7] = [
     "message_matches",
     "messages_count_gte",
 ];
-const HTTP_WITH_FIELDS: [&str; 9] = [
+const HTTP_WITH_FIELDS: [&str; 10] = [
     "method",
     "url",
+    "version",
     "headers",
     "body",
     "timeout",

@@ -44,6 +44,7 @@ is perfscale's wrapping overhead — not the underlying tool. The standalone
 | `tls` | The TLS tax: same workload against `perfscale serve --tls` (self-signed HTTPS, verification skipped) |
 | `library` | WASM value-generator cost: per-run compile (cold) vs burn-cache deserialize vs the `@std/random` builtin |
 | `grpc` | Cold one-shot unary, repeated unary calls on a reused channel (`GRPC_WARM_CALLS`), and bidirectional streaming (`GRPC_STREAM_MESSAGES`) against the repo's `grpc_echo_server` example |
+| `http2` | HTTP/1.1 vs HTTP/2 prior knowledge against the same `h2_server` endpoint: request throughput, latency, errors, CPU and RSS |
 | `raw` | TCP connect+echo exchanges and UDP datagram echoes with configurable `RAW_PAYLOAD_BYTES` against the repo's `raw_echo_server` example; requests/s, latency, errors, CPU and RSS |
 | `tpc` | TPC-A/B bank-debit transactions on a shared SQLite database: committed TPS, whole-transaction latency, errors, CPU and RSS |
 | `graphql` | The same GraphQL POST from `std/graphql@v1`, transport-only `std/http@v1`, stock k6, and k6 wrapped by perfscale against the repo's `graphql_server` example — no xk6 required |

@@ -5,16 +5,12 @@
 //! Iteration-scoped sockets drain at iteration end; `scope: vu` reuses the
 //! same endpoint's socket across iterations and drains when the VU exits.
 
-use std::collections::hash_map::DefaultHasher;
-use std::hash::{Hash, Hasher};
-
 use crate::rt::time::Duration;
 use crate::rt::Instant;
-use crate::step::actions::{
-    resolve_address, resolve_payload, tcp_udp_err, ActionOutput, HttpSample, LogTag,
-};
+use crate::step::actions::{resolve_payload, tcp_udp_err, ActionOutput, HttpSample, LogTag};
 use crate::step::context::Context;
 use crate::step::resources::{RawConn, RawSocket};
+use crate::step::transport::{TransportProtocol, TransportTarget};
 use serde_json::{json, Value};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::{TcpStream, UdpSocket};
@@ -75,19 +71,20 @@ async fn connect(
     step: &str,
     protocol: &'static str,
 ) -> ActionOutput {
-    let addr = match resolve_address(params) {
-        Ok(addr) => addr,
+    let target = match TransportTarget::from_params(
+        params,
+        if protocol == "TCP" {
+            TransportProtocol::Tcp
+        } else {
+            TransportProtocol::Udp
+        },
+    ) {
+        Ok(target) => target,
         Err(message) => return validation_error(step, &message),
     };
-    let scope = params["scope"].as_str().unwrap_or("iteration");
-    if !matches!(scope, "iteration" | "vu") {
-        return validation_error(step, "'scope' must be 'iteration' or 'vu'");
-    }
-    let vu_scoped = scope == "vu";
-    let mut hasher = DefaultHasher::new();
-    protocol.hash(&mut hasher);
-    addr.hash(&mut hasher);
-    let fingerprint = hasher.finish();
+    let addr = target.address;
+    let vu_scoped = target.scope.is_vu();
+    let fingerprint = target.fingerprint;
     if vu_scoped {
         if let Some(id) = ctx
             .resources
@@ -102,7 +99,7 @@ async fn connect(
         }
     }
 
-    let timeout_ms = params["timeout"].as_u64().unwrap_or(10_000);
+    let timeout_ms = target.timeout_ms;
     let started = Instant::now();
     let socket = crate::rt::time::timeout(Duration::from_millis(timeout_ms), async {
         if protocol == "TCP" {
@@ -137,7 +134,7 @@ async fn connect(
     let id = ctx.resources.insert_raw(RawConn {
         socket,
         addr: addr.clone(),
-        protocol,
+        protocol: target.protocol.as_str(),
         vu_scoped,
         fingerprint,
     });

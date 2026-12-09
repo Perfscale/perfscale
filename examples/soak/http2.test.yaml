@@ -1,0 +1,8 @@
+steps:
+  - use: std/http@v1
+    with:
+      url: http://127.0.0.1:50053/health
+      version: http2-prior
+    check:
+      status: 200
+      body_contains: ok

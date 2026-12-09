@@ -34,7 +34,7 @@ regex = "1"
 # content-encoding headers) so explicit `Accept-Encoding: gzip` requests feed
 # parseable bodies into checks/std/pick; the max_response_body_bytes cap
 # applies to the decoded bytes.
-reqwest = { version = "0.12", features = ["json", "rustls-tls", "multipart", "stream", "gzip"], default-features = false }
+reqwest = { version = "0.12", features = ["http2", "json", "rustls-tls", "multipart", "stream", "gzip"], default-features = false }
 
 # CSV parsing for locust's --csv stats output
 csv = "1"
@@ -192,6 +192,9 @@ wiremock   = "0.6"
 serial_test = { version = "3", features = ["file_locks"] }
 criterion  = { version = "0.5", default-features = false }
 rcgen = "0.13"
+h2 = "0.4"
+bytes = "1"
+http = "1"
 # Test gRPC server (unary + all streaming shapes + reflection), plus the
 # hand-rolled OTLP collector service of the report/otel wire tests.
 tonic = { version = "0.14.6", features = ["transport"] }

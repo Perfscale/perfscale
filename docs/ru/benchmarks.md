@@ -45,6 +45,7 @@ perfscale, а не самого инструмента. Отдельные на�
 | `tls` | «Налог» TLS: та же нагрузка против `perfscale serve --tls` (самоподписанный HTTPS, проверка отключена) |
 | `library` | Стоимость WASM-библиотек значений: компиляция на каждый прогон (холодный кэш) против десериализации burn-кэша против встроенной `@std/random` |
 | `grpc` | Холодные одиночные unary-вызовы, повторные unary по одному каналу (`GRPC_WARM_CALLS`) и двунаправленный стриминг (`GRPC_STREAM_MESSAGES`) против примера `grpc_echo_server` |
+| `http2` | HTTP/1.1 против HTTP/2 prior knowledge против одного `h2_server`: throughput, задержка, ошибки, CPU и RSS |
 | `raw` | TCP connect+echo и UDP datagram echo с настраиваемым `RAW_PAYLOAD_BYTES` против примера `raw_echo_server`: requests/s, задержки, ошибки, CPU и RSS |
 | `tpc` | TPC-A/B bank-debit транзакции на общей SQLite-базе: committed TPS, задержка всей транзакции, ошибки, CPU и RSS |
 | `graphql` | Один и тот же GraphQL POST от `std/graphql@v1`, транспортного `std/http@v1`, стокового k6 и k6 через perfscale против примера `graphql_server` из репозитория — xk6 не нужен |

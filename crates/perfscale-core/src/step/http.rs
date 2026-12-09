@@ -45,11 +45,17 @@ use super::params::{bool_param, u64_param};
 /// any iteration cadence below a minute keeps its warm connection (a slower
 /// cadence doesn't care about keep-alive anyway); 64 idle per host per
 /// shard — enough for a burst within one shard, far below VU×host fan-out.
+pub(crate) use super::transport::TransportProtocol as HttpVersion;
+
 fn build_client(insecure: bool) -> reqwest::Client {
-    build_client_inner(insecure, None)
+    build_client_inner(insecure, None, HttpVersion::Http1)
 }
 
-fn build_client_inner(insecure: bool, local_address: Option<IpAddr>) -> reqwest::Client {
+fn build_client_inner(
+    insecure: bool,
+    local_address: Option<IpAddr>,
+    version: HttpVersion,
+) -> reqwest::Client {
     // fetch owns pooling, TLS and the local address — nothing to tune.
     // `insecure: true` has no fetch-level switch: a host that advertises
     // `insecureFetch` (the Node bridge, perfscale-wasm `host.cjs`) routes
@@ -58,6 +64,7 @@ fn build_client_inner(insecure: bool, local_address: Option<IpAddr>) -> reqwest:
     #[cfg(target_arch = "wasm32")]
     {
         let _ = local_address;
+        let _ = version;
         let mut builder = reqwest::Client::builder();
         if insecure {
             if let Some(header) = wasm_insecure_header() {
@@ -88,6 +95,15 @@ fn build_client_inner(insecure: bool, local_address: Option<IpAddr>) -> reqwest:
         if let Some(ip) = local_address {
             builder = builder.local_address(ip);
         }
+        builder = match version {
+            HttpVersion::Http1 => builder.http1_only(),
+            HttpVersion::Http2 => builder,
+            HttpVersion::Http2Prior => builder.http2_prior_knowledge(),
+            #[cfg(not(target_arch = "wasm32"))]
+            HttpVersion::Tcp | HttpVersion::Udp => {
+                unreachable!("raw protocols have no HTTP client")
+            }
+        };
         builder.build().expect("client construction cannot fail")
     }
 }
@@ -158,7 +174,7 @@ pub(crate) fn client_shard_count() -> usize {
 }
 
 /// Connection-pool mode of an HTTP-based action (`pool` parameter).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ClientPool {
     /// VU-pinned client shard (default) — every VU keeps one warm pool in
     /// its shard's client.
@@ -421,8 +437,11 @@ fn source_client(shard: usize, insecure: bool, ip: IpAddr) -> &'static reqwest::
     if let Some(client) = map.get(&key) {
         return client;
     }
-    let client: &'static reqwest::Client =
-        Box::leak(Box::new(build_client_inner(insecure, Some(ip))));
+    let client: &'static reqwest::Client = Box::leak(Box::new(build_client_inner(
+        insecure,
+        Some(ip),
+        HttpVersion::Http1,
+    )));
     map.insert(key, client);
     client
 }
@@ -450,6 +469,35 @@ pub fn client_with_source(
     }
 }
 
+type VersionedClientKey = (ClientPool, bool, usize, Option<IpAddr>, HttpVersion);
+
+fn versioned_client(
+    pool: ClientPool,
+    insecure: bool,
+    shard: usize,
+    source_ip: Option<IpAddr>,
+    version: HttpVersion,
+) -> reqwest::Client {
+    static CLIENTS: OnceLock<Mutex<HashMap<VersionedClientKey, &'static reqwest::Client>>> =
+        OnceLock::new();
+    let shard = match pool {
+        ClientPool::PerVu | ClientPool::Dedicated => shard % client_shard_count(),
+        ClientPool::Shared => SHARED_POOL_SHARD,
+    };
+    let key = (pool, insecure, shard, source_ip, version);
+    let mut map = CLIENTS
+        .get_or_init(|| Mutex::new(HashMap::new()))
+        .lock()
+        .unwrap();
+    if let Some(client) = map.get(&key) {
+        return (*client).clone();
+    }
+    let client: &'static reqwest::Client =
+        Box::leak(Box::new(build_client_inner(insecure, source_ip, version)));
+    map.insert(key, client);
+    client.clone()
+}
+
 // ---------------------------------------------------------------------------
 // Dedicated per-VU clients (`pool: dedicated`)
 // ---------------------------------------------------------------------------
@@ -465,7 +513,7 @@ pub fn client_with_source(
 
 /// Key of the dedicated per-VU client set: (vu_id, insecure, source
 /// address). vu_id 0 (hand-built contexts) shares one entry.
-type DedicatedClientKey = (u64, bool, Option<IpAddr>);
+type DedicatedClientKey = (u64, bool, Option<IpAddr>, HttpVersion);
 
 fn dedicated_clients() -> &'static Mutex<HashMap<DedicatedClientKey, reqwest::Client>> {
     static CLIENTS: OnceLock<Mutex<HashMap<DedicatedClientKey, reqwest::Client>>> = OnceLock::new();
@@ -478,11 +526,21 @@ fn dedicated_clients() -> &'static Mutex<HashMap<DedicatedClientKey, reqwest::Cl
 /// [`drain_dedicated_vu_clients`] when the VU exits, and with it the last
 /// strong reference — the pool (and its idle sockets) close there, not at
 /// iteration end and not at process exit.
+#[cfg(test)]
 fn dedicated_client(vu_id: u64, insecure: bool, source_ip: Option<IpAddr>) -> reqwest::Client {
-    let key = (vu_id, insecure, source_ip);
+    dedicated_client_version(vu_id, insecure, source_ip, HttpVersion::Http1)
+}
+
+fn dedicated_client_version(
+    vu_id: u64,
+    insecure: bool,
+    source_ip: Option<IpAddr>,
+    version: HttpVersion,
+) -> reqwest::Client {
+    let key = (vu_id, insecure, source_ip, version);
     let mut map = dedicated_clients().lock().unwrap();
     map.entry(key)
-        .or_insert_with(|| build_client_inner(insecure, source_ip))
+        .or_insert_with(|| build_client_inner(insecure, source_ip, version))
         .clone()
 }
 
@@ -1012,6 +1070,10 @@ pub(crate) async fn http_action(params: &Value, step_name: &str, ctx: &Context) 
         Ok(p) => p,
         Err(msg) => return err(step_name, &msg),
     };
+    let version = match HttpVersion::from_http_params(params) {
+        Ok(version) => version,
+        Err(msg) => return err(step_name, &msg),
+    };
     let source_ips = match resolve_source_ips(&params["source_ips"]) {
         Ok(ips) => ips,
         Err(msg) => return err(step_name, &msg),
@@ -1085,6 +1147,7 @@ pub(crate) async fn http_action(params: &Value, step_name: &str, ctx: &Context) 
     // and a redirect's continuation — goes through reqwest.
     let fast = parsed.as_ref().filter(|u| {
         super::http_fast::enabled()
+            && version == HttpVersion::Http1
             && pool == ClientPool::PerVu
             && source_ip.is_none()
             && multipart.is_none()
@@ -1134,10 +1197,13 @@ pub(crate) async fn http_action(params: &Value, step_name: &str, ctx: &Context) 
         Some(r) => r,
         None => {
             let client = match pool {
-                ClientPool::Dedicated => dedicated_client(ctx.vu_id, insecure, source_ip),
-                // Cheap Arc clone of a 'static shard/global client — one type
-                // for both pool paths below.
-                _ => client_with_source(pool, insecure, ctx.http_client_shard, source_ip).clone(),
+                ClientPool::Dedicated => {
+                    dedicated_client_version(ctx.vu_id, insecure, source_ip, version)
+                }
+                _ if version == HttpVersion::Http1 => {
+                    client_with_source(pool, insecure, ctx.http_client_shard, source_ip).clone()
+                }
+                _ => versioned_client(pool, insecure, ctx.http_client_shard, source_ip, version),
             };
             // A fast-path 3xx continues here with reqwest's redirect rules:
             // 303 (and 301/302 for POST) become a body-less GET, 307/308
@@ -1399,6 +1465,92 @@ async fn build_multipart(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    async fn respond_h2<S>(socket: S)
+    where
+        S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+    {
+        let mut connection = h2::server::handshake(socket).await.unwrap();
+        while let Some(incoming) = connection.accept().await {
+            let (request, mut respond) = incoming.unwrap();
+            assert_eq!(request.version(), http::Version::HTTP_2);
+            let response = http::Response::builder().status(200).body(()).unwrap();
+            let mut stream = respond.send_response(response, false).unwrap();
+            stream
+                .send_data(bytes::Bytes::from_static(b"ok"), true)
+                .unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn http2_prior_knowledge_uses_http2_frames() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (socket, _) = listener.accept().await.unwrap();
+            respond_h2(socket).await;
+        });
+        let output = http_action(
+            &json!({
+                "url": format!("http://{addr}/health"),
+                "version": "http2-prior",
+                "pool": "dedicated"
+            }),
+            "h2",
+            &Context::new(),
+        )
+        .await;
+        assert!(output.success, "{:?}", output.logs);
+        assert_eq!(output.value["status"], 200);
+        assert_eq!(output.value["body"], "ok");
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn http2_tls_negotiates_h2_with_alpn() {
+        let cert = rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
+        let key = rustls::pki_types::PrivateKeyDer::Pkcs8(cert.key_pair.serialize_der().into());
+        let mut config = rustls::ServerConfig::builder_with_provider(Arc::new(
+            rustls::crypto::ring::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(vec![cert.cert.der().clone()], key)
+        .unwrap();
+        config.alpn_protocols = vec![b"h2".to_vec()];
+        let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(config));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (socket, _) = listener.accept().await.unwrap();
+            let socket = acceptor.accept(socket).await.unwrap();
+            respond_h2(socket).await;
+        });
+        let output = http_action(
+            &json!({
+                "url": format!("https://localhost:{}/health", addr.port()),
+                "version": "http2",
+                "insecure": true
+            }),
+            "h2",
+            &Context::new(),
+        )
+        .await;
+        assert!(output.success, "{:?}", output.logs);
+        assert_eq!(output.value["status"], 200);
+        assert_eq!(output.value["body"], "ok");
+        server.abort();
+    }
+
+    #[test]
+    fn http_version_validation_is_explicit() {
+        assert!(HttpVersion::from_http_params(&json!({"version": "http3"})).is_err());
+        assert_eq!(
+            HttpVersion::from_http_params(&json!({"version": "http2-prior-knowledge"})).unwrap(),
+            HttpVersion::Http2Prior
+        );
+    }
 
     // -----------------------------------------------------------------
     // ClientPool parsing
