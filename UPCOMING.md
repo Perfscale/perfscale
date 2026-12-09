@@ -36,5 +36,5 @@ Release notes for the next release, written as features land.
   HTTPS workloads, with QUIC connection reuse, VU/source-IP pinning, request
   bodies, timeouts, and response body limits. HTTP/3 has a real integration
   fixture, scheduled soak scenario, and benchmark suite with an independent
-  aioquic client. Multipart uploads and automatic redirects match HTTP/1.1;
+  quic-go client. Multipart uploads and automatic redirects match HTTP/1.1;
   WASM hosts are not supported on this transport.

@@ -3068,16 +3068,16 @@ if has_suite http3 && [[ "$HAS_H3" == 1 ]]; then
   measure "http3" "$(cmd_yaml "$VUS" "$RAW_DURATION" "$WORKDIR/yaml-http3.yaml")"
   json_row http3.json "http3"
   echo "| http3 | $requests | $rps | $p50_ms | $p95_ms | $p99_ms | $err_pct% | $(cpu_per_req "$requests") µs | $T_RSS |" >>"$OUTPUT"
-  if [[ -d "${AIOQUIC_HOME:-target/aioquic}" ]]; then
-    measure "http3-aioquic" "timeout --kill-after=5 $((${RAW_DURATION%s} + 30)) env PYTHONPATH=${AIOQUIC_HOME:-target/aioquic} python3 bench/h3_client.py https://$H3_ADDR/health --vus $VUS --duration ${RAW_DURATION%s}"
-    json_row http3.json "aioquic (HTTP/3)"
-    awk "BEGIN { exit !($err_pct > 0) }" && strict_fail "aioquic HTTP/3 client reported $err_pct% errors"
-    echo "| aioquic (HTTP/3) | $requests | $rps | $p50_ms | $p95_ms | $p99_ms | $err_pct% | $(cpu_per_req "$requests") µs | $T_RSS |" >>"$OUTPUT"
+  if [[ -x "${H3CLIENT_BIN:-target/h3client}" ]]; then
+    measure "http3-quic-go" "timeout --kill-after=5 $((${RAW_DURATION%s} + 30)) ${H3CLIENT_BIN:-target/h3client} --vus $VUS --duration $RAW_DURATION https://$H3_ADDR/health"
+    json_row http3.json "quic-go (HTTP/3)"
+    awk "BEGIN { exit !($err_pct > 0) }" && strict_fail "quic-go HTTP/3 client reported $err_pct% errors"
+    echo "| quic-go (HTTP/3) | $requests | $rps | $p50_ms | $p95_ms | $p99_ms | $err_pct% | $(cpu_per_req "$requests") µs | $T_RSS |" >>"$OUTPUT"
   fi
   {
     echo
     echo "_The target is h3_server with a self-signed certificate and QUIC connection reuse."
-    echo "The independent aioquic client uses the same closed-VU request/response model."
+    echo "The independent quic-go client uses the same closed-VU request/response model."
     echo "TLS verification is disabled only for this loopback fixture._"
   } >>"$OUTPUT"
 fi
