@@ -3,5 +3,5 @@ duration: 30m
 after:
   - use: std/thresholds@v1
     with:
-      db_tpcab_errors: ["avg==0"]
+      db_errors: ["count==0"]
       db_tpcab_duration: ["p95<1000"]
