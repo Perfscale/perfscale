@@ -3067,8 +3067,8 @@ if has_suite http3 && [[ "$HAS_H3" == 1 ]]; then
   measure "http3" "$(cmd_yaml "$VUS" "$RAW_DURATION" "$WORKDIR/yaml-http3.yaml")"
   json_row http3.json "http3"
   echo "| http3 | $requests | $rps | $p50_ms | $p95_ms | $p99_ms | $err_pct% | $(cpu_per_req "$requests") µs | $T_RSS |" >>"$OUTPUT"
-  if [[ -d target/aioquic ]]; then
-    measure "http3-aioquic" "timeout --kill-after=5 $((${RAW_DURATION%s} + 30)) env PYTHONPATH=target/aioquic python3 bench/h3_client.py https://$H3_ADDR/health --vus $VUS --duration ${RAW_DURATION%s}"
+  if [[ -d "${AIOQUIC_HOME:-target/aioquic}" ]]; then
+    measure "http3-aioquic" "timeout --kill-after=5 $((${RAW_DURATION%s} + 30)) env PYTHONPATH=${AIOQUIC_HOME:-target/aioquic} python3 bench/h3_client.py https://$H3_ADDR/health --vus $VUS --duration ${RAW_DURATION%s}"
     json_row http3.json "aioquic (HTTP/3)"
     echo "| aioquic (HTTP/3) | $requests | $rps | $p50_ms | $p95_ms | $p99_ms | $err_pct% | $(cpu_per_req "$requests") µs | $T_RSS |" >>"$OUTPUT"
   fi

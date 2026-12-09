@@ -167,7 +167,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends k6
 
       - name: Install external HTTP/3 client
-        run: python3 -m pip install --target target/aioquic "aioquic==1.5.0"
+        run: python3 -m pip install --upgrade --no-cache-dir --target "$RUNNER_TEMP/aioquic" "aioquic==1.5.0"
 
       - name: Install locust
         # psycopg2-binary powers the db-suite locust scenario (warm SELECT 1
@@ -490,6 +490,7 @@ jobs:
           # correctness check that fails, fails the job — after the report
           # and results are written, so the artifact still uploads.
           BENCH_STRICT: "1"
+          AIOQUIC_HOME: ${{ runner.temp }}/aioquic
         run: ./scripts/bench.sh
 
       - name: Micro-benchmarks (criterion)
