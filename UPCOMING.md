@@ -26,3 +26,8 @@ Release notes for the next release, written as features land.
   `version: http2` for TLS ALPN and `version: http2-prior` for plaintext
   prior-knowledge connections. Dedicated HTTP/2 client pools preserve VU and
   source-IP pinning; the daily benchmark compares HTTP/1.1 with HTTP/2.
+
+- **Reusable Rust extension contracts**: new `perfscale-metrics`,
+  `perfscale-step`, and `perfscale-transport` crates share metric batches,
+  step outputs, protocol targets, and transport observations independently of
+  the engine. Existing `perfscale-core` action APIs remain source-compatible.

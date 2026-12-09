@@ -2926,6 +2926,7 @@ dependencies = [
  "getrandom 0.3.4",
  "getrandom 0.4.3",
  "graphql-parser",
+ "h2",
  "hdrhistogram",
  "http",
  "http-body",
@@ -2936,6 +2937,9 @@ dependencies = [
  "libc",
  "memchr",
  "perfscale-connection",
+ "perfscale-metrics",
+ "perfscale-step",
+ "perfscale-transport",
  "plist",
  "prost",
  "prost-reflect",
@@ -2984,6 +2988,31 @@ version = "0.35.0"
 dependencies = [
  "serde_json",
  "wit-bindgen",
+]
+
+[[package]]
+name = "perfscale-metrics"
+version = "0.35.0"
+dependencies = [
+ "hdrhistogram",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "perfscale-step"
+version = "0.35.0"
+dependencies = [
+ "perfscale-metrics",
+ "serde_json",
+]
+
+[[package]]
+name = "perfscale-transport"
+version = "0.35.0"
+dependencies = [
+ "perfscale-metrics",
+ "serde_json",
 ]
 
 [[package]]
@@ -3639,6 +3668,7 @@ dependencies = [
  "futures-channel",
  "futures-core",
  "futures-util",
+ "h2",
  "http",
  "http-body",
  "http-body-util",
