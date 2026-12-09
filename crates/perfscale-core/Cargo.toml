@@ -145,6 +145,9 @@ tonic-reflection = { version = "0.14.6", default-features = false }
 sqlx = { version = "0.8", default-features = false, features = ["postgres", "mysql", "sqlite", "runtime-tokio", "tls-rustls-ring-webpki", "json"] }
 async-nats = "0.50.0"
 plist = "1"
+h3 = "0.0.8"
+h3-quinn = "0.0.10"
+quinn = { version = "0.11.12", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
 
 # ── wasm32 (perfscale-wasm) ─────────────────────────────────────────────────
 [target.'cfg(target_arch = "wasm32")'.dependencies]

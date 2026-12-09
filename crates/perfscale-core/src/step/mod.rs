@@ -33,6 +33,8 @@ pub mod graphql;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod grpc;
 pub mod http;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod http3;
 #[doc(hidden)]
 #[cfg(not(target_arch = "wasm32"))]
 pub mod http_fast;

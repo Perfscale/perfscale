@@ -287,8 +287,8 @@ async fn connect_channel(profile: &Profile) -> Result<Channel, String> {
 /// A rustls `ServerCertVerifier` that accepts any server certificate — the
 /// same model as ws.rs's `no_verify_tls_config`. Signature checks still run
 /// (the handshake stays well-formed); the chain and hostname are not
-/// validated. Opt-in via `skipTLSVerify: true` only.
-fn no_verify_verifier() -> Arc<dyn rustls::client::danger::ServerCertVerifier> {
+/// validated. Opt-in via the calling protocol's insecure option only.
+pub(crate) fn no_verify_verifier() -> Arc<dyn rustls::client::danger::ServerCertVerifier> {
     use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
     use rustls::crypto::{ring, verify_tls12_signature, verify_tls13_signature, CryptoProvider};
     use rustls::pki_types::{CertificateDer, ServerName, UnixTime};

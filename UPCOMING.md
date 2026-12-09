@@ -31,3 +31,9 @@ Release notes for the next release, written as features land.
   `perfscale-step`, and `perfscale-transport` crates share metric batches,
   step outputs, protocol targets, and transport observations independently of
   the engine. Existing `perfscale-core` action APIs remain source-compatible.
+
+- **HTTP/3 over QUIC**: `std/http@v1` accepts `version: http3` for native
+  HTTPS workloads, with QUIC connection reuse, VU/source-IP pinning, request
+  bodies, timeouts, and response body limits. HTTP/3 has a real integration
+  fixture, scheduled soak scenario, and benchmark suite. Multipart uploads,
+  automatic redirects, and WASM hosts are not supported on this transport.
