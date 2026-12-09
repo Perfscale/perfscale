@@ -1,10 +1,10 @@
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, OnceLock};
 
 use bytes::{Buf, Bytes};
 use quinn::crypto::rustls::QuicClientConfig;
-use tokio::sync::Mutex;
 
 use crate::rt::time::Duration;
 use crate::rt::Instant;
@@ -45,10 +45,10 @@ struct Http3Connection {
     _endpoint: quinn::Endpoint,
 }
 
-fn connections() -> &'static Mutex<HashMap<ConnectionKey, Arc<Http3Connection>>> {
-    static CONNECTIONS: OnceLock<Mutex<HashMap<ConnectionKey, Arc<Http3Connection>>>> =
+fn connections() -> &'static std::sync::RwLock<HashMap<ConnectionKey, Arc<Http3Connection>>> {
+    static CONNECTIONS: OnceLock<std::sync::RwLock<HashMap<ConnectionKey, Arc<Http3Connection>>>> =
         OnceLock::new();
-    CONNECTIONS.get_or_init(|| Mutex::new(HashMap::new()))
+    CONNECTIONS.get_or_init(|| std::sync::RwLock::new(HashMap::new()))
 }
 
 pub(crate) async fn exchange(
@@ -91,9 +91,9 @@ impl From<String> for Http3Error {
 async fn exchange_inner(request: Http3Request<'_>) -> Result<HttpOutcome, Http3Error> {
     let mut url = reqwest::Url::parse(request.url)
         .map_err(|error| Http3Error::Protocol(error.to_string()))?;
-    let mut method = request.method.to_string();
+    let mut method = Cow::Borrowed(request.method);
     let mut body = request.body;
-    let mut headers = request.headers.to_vec();
+    let mut strip_sensitive_headers = false;
     for redirect_count in 0..=10 {
         if url.scheme() != "https" {
             return Err(Http3Error::Protocol(
@@ -128,7 +128,19 @@ async fn exchange_inner(request: Http3Request<'_>) -> Result<HttpOutcome, Http3E
         let mut builder = http::Request::builder()
             .method(outgoing_method)
             .uri(url.as_str());
-        for (name, value) in &headers {
+        for (name, value) in request.headers {
+            if strip_sensitive_headers
+                && [
+                    "authorization",
+                    "cookie",
+                    "proxy-authorization",
+                    "www-authenticate",
+                ]
+                .iter()
+                .any(|sensitive| name.eq_ignore_ascii_case(sensitive))
+            {
+                continue;
+            }
             builder = builder.header(name, value);
         }
         if let Some((content_type, _)) = body {
@@ -172,34 +184,21 @@ async fn exchange_inner(request: Http3Request<'_>) -> Result<HttpOutcome, Http3E
             let to_get = status == 303 && method != "HEAD"
                 || matches!(status, 301 | 302) && method == "POST";
             if to_get {
-                method = "GET".to_string();
+                method = Cow::Borrowed("GET");
                 body = None;
             }
-            if (url.host_str(), url.port_or_known_default())
-                != (next.host_str(), next.port_or_known_default())
-            {
-                headers.retain(|(name, _)| {
-                    ![
-                        "authorization",
-                        "cookie",
-                        "proxy-authorization",
-                        "www-authenticate",
-                    ]
-                    .iter()
-                    .any(|sensitive| name.eq_ignore_ascii_case(sensitive))
-                });
-            }
+            strip_sensitive_headers |= (url.host_str(), url.port_or_known_default())
+                != (next.host_str(), next.port_or_known_default());
             url = next;
             continue;
         }
         let reason = response.status().canonical_reason().unwrap_or("");
-        if response
+        let content_length = response
             .headers()
             .get(http::header::CONTENT_LENGTH)
             .and_then(|value| value.to_str().ok())
-            .and_then(|value| value.parse::<u64>().ok())
-            .is_some_and(|length| length > request.max_body_bytes)
-        {
+            .and_then(|value| value.parse::<u64>().ok());
+        if content_length.is_some_and(|length| length > request.max_body_bytes) {
             return Err(Http3Error::BodyTooLarge {
                 limit: request.max_body_bytes,
                 status,
@@ -215,21 +214,32 @@ async fn exchange_inner(request: Http3Request<'_>) -> Result<HttpOutcome, Http3E
         } else {
             header_map_to_json(response.headers())
         };
-        let mut response_body = Vec::new();
+        let mut response_body = Vec::with_capacity(
+            content_length
+                .unwrap_or(0)
+                .min(request.max_body_bytes)
+                .min(64 * 1024) as usize,
+        );
+        let mut received = 0usize;
         while let Some(mut chunk) = stream
             .recv_data()
             .await
             .map_err(|error| Http3Error::Protocol(error.to_string()))?
         {
-            let bytes = chunk.copy_to_bytes(chunk.remaining());
-            if response_body.len() + bytes.len() > request.max_body_bytes as usize {
+            received = received.saturating_add(chunk.remaining());
+            if received > request.max_body_bytes as usize {
                 return Err(Http3Error::BodyTooLarge {
                     limit: request.max_body_bytes,
                     status,
                 });
             }
             if request.body_kind != BodyKind::Discard {
-                response_body.extend_from_slice(&bytes);
+                response_body.reserve(chunk.remaining());
+                while chunk.has_remaining() {
+                    let bytes = chunk.chunk();
+                    response_body.extend_from_slice(bytes);
+                    chunk.advance(bytes.len());
+                }
             }
         }
         let (response_body, body_base64) = if request.body_kind == BodyKind::Discard {
@@ -254,9 +264,9 @@ async fn connection(
     host: &str,
     url: &reqwest::Url,
 ) -> Result<Arc<Http3Connection>, Http3Error> {
-    let mut pool = connections().lock().await;
-    if let Some(connection) = pool.get(&key) {
-        return Ok(Arc::clone(connection));
+    let cached = connections().read().unwrap().get(&key).map(Arc::clone);
+    if let Some(connection) = cached {
+        return Ok(connection);
     }
     let port = url.port().unwrap_or(443);
     let mut addresses: Vec<SocketAddr> = tokio::net::lookup_host((host, port))
@@ -286,7 +296,12 @@ async fn connection(
     }
     let crypto =
         QuicClientConfig::try_from(tls).map_err(|error| Http3Error::Protocol(error.to_string()))?;
-    let client_config = quinn::ClientConfig::new(Arc::new(crypto));
+    let mut client_config = quinn::ClientConfig::new(Arc::new(crypto));
+    let mut transport = quinn::TransportConfig::default();
+    transport
+        .enable_segmentation_offload(true)
+        .max_concurrent_bidi_streams(1024u32.into());
+    client_config.transport_config(Arc::new(transport));
     let mut connected = None;
     let mut last_error = String::new();
     for remote in addresses {
@@ -321,8 +336,11 @@ async fn connection(
         sender,
         _endpoint: endpoint,
     });
-    pool.insert(key, Arc::clone(&connection));
-    Ok(connection)
+    let mut pool = connections().write().unwrap();
+    Ok(pool
+        .entry(key)
+        .or_insert_with(|| Arc::clone(&connection))
+        .clone())
 }
 
 #[cfg(test)]
@@ -343,8 +361,13 @@ mod tests {
             .with_single_cert(vec![cert], key)
             .unwrap();
         tls.alpn_protocols = vec![b"h3".to_vec()];
-        let config =
+        let mut config =
             quinn::ServerConfig::with_crypto(Arc::new(QuicServerConfig::try_from(tls).unwrap()));
+        let mut transport = quinn::TransportConfig::default();
+        transport
+            .enable_segmentation_offload(true)
+            .max_concurrent_bidi_streams(1024u32.into());
+        config.transport_config(Arc::new(transport));
         let endpoint = quinn::Endpoint::server(config, "127.0.0.1:0".parse().unwrap()).unwrap();
         let address = endpoint.local_addr().unwrap();
         tokio::spawn(async move {

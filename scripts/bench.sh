@@ -464,6 +464,9 @@ if has_suite http2; then
 fi
 
 H3_ADDR="127.0.0.1:50054"
+H3_MULTIPLEX_VUS="${H3_MULTIPLEX_VUS:-100}"
+H3_LOSS_RATE="${H3_LOSS_RATE:-1}"
+H3_NETEM_DELAY="${H3_NETEM_DELAY:-20ms}"
 HAS_H3=0
 if has_suite http3; then
   if h3_bin=$(example_bin h3_server); then
@@ -488,6 +491,19 @@ steps:
       url: https://$H3_ADDR/health
       version: http3
       insecure: true
+    check:
+      status: 200
+      body_contains: ok
+EOF
+  cat >"$WORKDIR/yaml-http3-shared.yaml" <<EOF
+steps:
+  - name: HTTP/3 multiplexed health
+    use: std/http@v1
+    with:
+      url: https://$H3_ADDR/health
+      version: http3
+      insecure: true
+      pool: shared
     check:
       status: 200
       body_contains: ok
@@ -3074,12 +3090,45 @@ if has_suite http3 && [[ "$HAS_H3" == 1 ]]; then
     awk "BEGIN { exit !($err_pct > 0) }" && strict_fail "quic-go HTTP/3 client reported $err_pct% errors"
     echo "| quic-go (HTTP/3) | $requests | $rps | $p50_ms | $p95_ms | $p99_ms | $err_pct% | $(cpu_per_req "$requests") µs | $T_RSS |" >>"$OUTPUT"
   fi
+  measure "http3-multiplexed" "$(cmd_yaml "$H3_MULTIPLEX_VUS" "$RAW_DURATION" "$WORKDIR/yaml-http3-shared.yaml")"
+  json_row http3.json "perfscale (multiplexed, $H3_MULTIPLEX_VUS streams)"
+  echo "| perfscale (multiplexed, $H3_MULTIPLEX_VUS streams) | $requests | $rps | $p50_ms | $p95_ms | $p99_ms | $err_pct% | $(cpu_per_req "$requests") µs | $T_RSS |" >>"$OUTPUT"
+  if [[ -x "${H3CLIENT_BIN:-target/h3client}" ]]; then
+    measure "http3-quic-go-multiplexed" "timeout --kill-after=5 $((${RAW_DURATION%s} + 30)) ${H3CLIENT_BIN:-target/h3client} --shared --vus $H3_MULTIPLEX_VUS --duration $RAW_DURATION https://$H3_ADDR/health"
+    json_row http3.json "quic-go (multiplexed, $H3_MULTIPLEX_VUS streams)"
+    awk "BEGIN { exit !($err_pct > 0) }" && strict_fail "quic-go multiplexed HTTP/3 client reported $err_pct% errors"
+    echo "| quic-go (multiplexed, $H3_MULTIPLEX_VUS streams) | $requests | $rps | $p50_ms | $p95_ms | $p99_ms | $err_pct% | $(cpu_per_req "$requests") µs | $T_RSS |" >>"$OUTPUT"
+  fi
   {
     echo
     echo "_The target is h3_server with a self-signed certificate and QUIC connection reuse."
     echo "The independent quic-go client uses the same closed-VU request/response model."
     echo "TLS verification is disabled only for this loopback fixture._"
   } >>"$OUTPUT"
+fi
+
+if has_suite http3 && [[ "$HAS_H3" == 1 ]] && command -v tc >/dev/null 2>&1 && command -v sudo >/dev/null 2>&1; then
+  echo "suite: http3-netem" >&2
+  if sudo tc qdisc replace dev lo root netem delay "$H3_NETEM_DELAY" loss "$H3_LOSS_RATE%" 2>/dev/null; then
+    section "HTTP/2 vs HTTP/3 with ${H3_NETEM_DELAY} delay and ${H3_LOSS_RATE}% packet loss (${VUS} VUs, ${RAW_DURATION})"
+    {
+      echo "| Protocol | Requests | Requests/s | p50 ms | p95 ms | p99 ms | Err | CPU per request | Peak RSS |"
+      echo "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|"
+    } >>"$OUTPUT"
+    for protocol in http2-prior http3; do
+      measure "http3-netem-$protocol" "$(cmd_yaml "$VUS" "$RAW_DURATION" "$WORKDIR/yaml-$protocol.yaml")"
+      json_row http3.json "netem / $protocol"
+      echo "| $protocol | $requests | $rps | $p50_ms | $p95_ms | $p99_ms | $err_pct% | $(cpu_per_req "$requests") µs | $T_RSS |" >>"$OUTPUT"
+    done
+    sudo tc qdisc del dev lo root 2>/dev/null || true
+    {
+      echo
+      echo "_Linux netem shapes loopback for both client and target. This suite measures"
+      echo "stream independence under loss; it is not comparable to the unshaped RPS rows._"
+    } >>"$OUTPUT"
+  else
+    echo "skipping http3 netem: cannot configure loopback qdisc" >&2
+  fi
 fi
 
 # --- TPC-A/B ------------------------------------------------------------------
