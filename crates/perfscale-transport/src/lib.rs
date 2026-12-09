@@ -32,8 +32,12 @@ impl TransportProtocol {
             "http1" | "http1.1" => Ok(Self::Http1),
             "http2" => Ok(Self::Http2),
             "http2-prior" | "http2-prior-knowledge" => Ok(Self::Http2Prior),
+            "http3" if cfg!(target_arch = "wasm32") => {
+                Err("HTTP/3 is not available in the wasm build".to_string())
+            }
+            "http3" => Ok(Self::Http3),
             other => Err(format!(
-                "invalid HTTP version '{other}' — expected http1, http2, or http2-prior"
+                "invalid HTTP version '{other}' — expected http1, http2, http2-prior, or http3"
             )),
         }
     }

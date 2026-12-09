@@ -136,10 +136,10 @@ PORT="${PORT:-18999}"
 TLS_PORT="${TLS_PORT:-18998}"
 OUTPUT="${OUTPUT:-bench-report.md}"
 RESULTS="${RESULTS:-bench-results.json}"
-KNOWN_SUITES="overhead throughput startup scaling saturation latency yaml ws boundary tls library grpc raw http2 tpc graphql db pubsub sharedvars sourceips renaissance llm specjbb"
+KNOWN_SUITES="overhead throughput startup scaling saturation latency yaml ws boundary tls library grpc raw http2 http3 tpc graphql db pubsub sharedvars sourceips renaissance llm specjbb"
 # specjbb is deliberately excluded from the default: it is opt-in only (a
 # separate commercial benchmark whose kit the caller must supply).
-DEFAULT_SUITES="overhead throughput startup scaling saturation latency yaml ws boundary tls library grpc raw http2 tpc graphql db pubsub sharedvars sourceips renaissance llm"
+DEFAULT_SUITES="overhead throughput startup scaling saturation latency yaml ws boundary tls library grpc raw http2 http3 tpc graphql db pubsub sharedvars sourceips renaissance llm"
 SUITES="${SUITES:-$DEFAULT_SUITES}"
 # Competitor engines whose rows join the tables, space-separated (perfscale's
 # own rows always run). k6 also gates its custom xk6-sql / xk6-nats builds.
@@ -254,6 +254,8 @@ SERVE_PID=""
 TLS_SERVE_PID=""
 GRPC_SERVE_PID=""
 RAW_SERVE_PID=""
+H2_SERVE_PID=""
+H3_SERVE_PID=""
 GQL_SERVE_PID=""
 LLM_SERVE_PID=""
 SRC_ORIG_RANGE=""
@@ -264,6 +266,8 @@ cleanup() {
   [[ -n "$TLS_SERVE_PID" ]] && kill "$TLS_SERVE_PID" 2>/dev/null || true
   [[ -n "$GRPC_SERVE_PID" ]] && kill "$GRPC_SERVE_PID" 2>/dev/null || true
   [[ -n "$RAW_SERVE_PID" ]] && kill "$RAW_SERVE_PID" 2>/dev/null || true
+  [[ -n "$H2_SERVE_PID" ]] && kill "$H2_SERVE_PID" 2>/dev/null || true
+  [[ -n "$H3_SERVE_PID" ]] && kill "$H3_SERVE_PID" 2>/dev/null || true
   [[ -n "$GQL_SERVE_PID" ]] && kill "$GQL_SERVE_PID" 2>/dev/null || true
   [[ -n "$LLM_SERVE_PID" ]] && kill "$LLM_SERVE_PID" 2>/dev/null || true
   rm -rf "$WORKDIR"
@@ -457,6 +461,37 @@ if has_suite http2; then
   else
     echo "skipping http2 suite: failed to build h2_server" >&2
   fi
+fi
+
+H3_ADDR="127.0.0.1:50054"
+HAS_H3=0
+if has_suite http3; then
+  if h3_bin=$(example_bin h3_server); then
+    "$h3_bin" "$H3_ADDR" >"$WORKDIR/h3-serve.log" 2>&1 &
+    H3_SERVE_PID=$!
+    if kill -0 "$H3_SERVE_PID" 2>/dev/null; then
+      HAS_H3=1
+    else
+      echo "skipping http3 suite: h3_server never came up" >&2
+    fi
+  else
+    echo "skipping http3 suite: failed to build h3_server" >&2
+  fi
+fi
+
+if has_suite http3; then
+  cat >"$WORKDIR/yaml-http3.yaml" <<EOF
+steps:
+  - name: HTTP/3 health
+    use: std/http@v1
+    with:
+      url: https://$H3_ADDR/health
+      version: http3
+      insecure: true
+    check:
+      status: 200
+      body_contains: ok
+EOF
 fi
 
 if has_suite http2; then
@@ -3011,6 +3046,26 @@ if has_suite http2 && [[ "$HAS_H2" == 1 ]]; then
     echo "_Both rows call the same h2_server /health endpoint. http1 uses HTTP/1.1;"
     echo "http2-prior uses HTTP/2 frames without TLS, isolating framing and"
     echo "connection reuse from TLS and ALPN costs._"
+  } >>"$OUTPUT"
+fi
+
+# --- HTTP/3 over QUIC -----------------------------------------------------------
+
+if has_suite http3 && [[ "$HAS_H3" == 1 ]]; then
+  echo "suite: http3" >&2
+  section "HTTP/3 over QUIC (${VUS} VUs, ${RAW_DURATION})"
+  {
+    echo "| Protocol | Requests | Requests/s | p50 ms | p95 ms | p99 ms | Err | CPU per request | Peak RSS |"
+    echo "|---|---:|---:|---:|---:|---:|---:|---:|---:|"
+  } >>"$OUTPUT"
+  echo "  http3" >&2
+  measure "http3" "$(cmd_yaml "$VUS" "$RAW_DURATION" "$WORKDIR/yaml-http3.yaml")"
+  json_row http3.json "http3"
+  echo "| http3 | $requests | $rps | $p50_ms | $p95_ms | $p99_ms | $err_pct% | $(cpu_per_req "$requests") µs | $T_RSS |" >>"$OUTPUT"
+  {
+    echo
+    echo "_The target is h3_server with a self-signed certificate and QUIC connection reuse."
+    echo "TLS verification is disabled only for this loopback fixture._"
   } >>"$OUTPUT"
 fi
 

@@ -29,7 +29,7 @@ Perform one HTTP request per iteration. Timing feeds the run's metrics.
 |---|---|---|---|
 | `url` | string | **required** | Absolute URL |
 | `method` | string | `GET` | Any HTTP method, including extension methods like `QUERY` (safe method with a body, [draft-ietf-httpbis-safe-method-w-body](https://datatracker.ietf.org/doc/draft-ietf-httpbis-safe-method-w-body/)) |
-| `version` | string | `http1` | `http1` / `http1.1`, `http2` (TLS ALPN), or `http2-prior` (plaintext HTTP/2 prior knowledge). HTTP/2 clients reuse their own pools and compose with `pool` and `source_ips` |
+| `version` | string | `http1` | `http1` / `http1.1`, `http2` (TLS ALPN), `http2-prior` (plaintext HTTP/2 prior knowledge), or `http3` (QUIC, HTTPS only). HTTP/2 and HTTP/3 clients reuse their own pools and compose with `pool` and `source_ips`. HTTP/3 requires the native build; it does not support `multipart` or automatically follow redirects |
 | `headers` | object | — | `{ "Name": "Value" }`, string values only |
 | `body` | string \| object | — | String → `text/plain`; object → serialized JSON with `application/json`. Mutually exclusive with `multipart` |
 | `multipart` | array | — | Send `multipart/form-data` — see [Multipart uploads](#multipart-uploads). Mutually exclusive with `body` |

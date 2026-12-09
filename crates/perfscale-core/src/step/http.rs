@@ -609,6 +609,7 @@ pub enum BodyKind {
 pub const DEFAULT_MAX_RESPONSE_BODY_BYTES: u64 = 16 * 1024 * 1024;
 
 /// One finished HTTP exchange, body already read and decoded.
+#[derive(Debug)]
 pub struct HttpOutcome {
     pub status: u16,
     /// Canonical reason phrase (`"OK"`, `""` when unknown) — static, so no
@@ -627,6 +628,7 @@ pub struct HttpOutcome {
 /// breach — the response body exceeded `max_response_body_bytes`. Both fail
 /// the step; the cap breach gets its own variant so the error names the
 /// config key and a truncated body can never silently feed a `check:`.
+#[derive(Debug)]
 pub enum ExchangeError {
     Transport(reqwest::Error),
     BodyTooLarge {
@@ -635,6 +637,8 @@ pub enum ExchangeError {
     },
     /// Native fast-path failure (see `http_fast`).
     Fast(super::http_fast::FastError),
+    #[cfg(not(target_arch = "wasm32"))]
+    Protocol(String),
 }
 
 /// Read the whole response body, rejecting anything over `limit` bytes. A
@@ -1190,6 +1194,28 @@ pub(crate) async fn http_action(params: &Value, step_name: &str, ctx: &Context) 
         }
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    if result.is_none() && version == HttpVersion::Http3 {
+        result = Some(
+            super::http3::exchange(super::http3::Http3Request {
+                url: &url,
+                method: &method,
+                headers: &headers,
+                body: body.as_ref().map(|(ct, body)| (*ct, body.as_str())),
+                multipart: multipart.is_some(),
+                timeout,
+                insecure,
+                pool,
+                source_ip,
+                shard: ctx.http_client_shard,
+                vu_id: ctx.vu_id,
+                body_kind,
+                max_body_bytes: ctx.max_response_body_bytes,
+            })
+            .await,
+        );
+    }
+
     let result = match result {
         Some(r) => r,
         None => {
@@ -1350,6 +1376,20 @@ pub fn exchange_error(
             )
         }
         ExchangeError::Fast(fe) => fast_transport_error(method, url, fe, duration_ms),
+        #[cfg(not(target_arch = "wasm32"))]
+        ExchangeError::Protocol(detail) => {
+            let msg = format!("{method} {url} → ERROR: {detail}");
+            ActionOutput {
+                value: json!({"error": msg, "status": 0, "duration_ms": duration_ms}),
+                logs: vec![(LogTag::Err, msg)],
+                success: false,
+                http_sample: Some(HttpSample {
+                    duration_ms,
+                    status: 0,
+                    failed: true,
+                }),
+            }
+        }
 
         ExchangeError::BodyTooLarge { limit, status } => {
             let msg = format!(
@@ -1542,7 +1582,12 @@ mod tests {
 
     #[test]
     fn http_version_validation_is_explicit() {
-        assert!(HttpVersion::from_http_params(&json!({"version": "http3"})).is_err());
+        assert!(HttpVersion::from_http_params(&json!({"version": "http4"})).is_err());
+        #[cfg(not(target_arch = "wasm32"))]
+        assert_eq!(
+            HttpVersion::from_http_params(&json!({"version": "http3"})).unwrap(),
+            HttpVersion::Http3
+        );
         assert_eq!(
             HttpVersion::from_http_params(&json!({"version": "http2-prior-knowledge"})).unwrap(),
             HttpVersion::Http2Prior

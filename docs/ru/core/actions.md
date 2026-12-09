@@ -31,7 +31,7 @@
 |---|---|---|---|
 | `url` | string | **обязателен** | Абсолютный URL |
 | `method` | string | `GET` | Любой HTTP-метод, включая расширенные методы вроде `QUERY` (безопасный метод с телом, [draft-ietf-httpbis-safe-method-w-body](https://datatracker.ietf.org/doc/draft-ietf-httpbis-safe-method-w-body/)) |
-| `version` | string | `http1` | `http1` / `http1.1`, `http2` (TLS ALPN) или `http2-prior` (plaintext HTTP/2 prior knowledge). HTTP/2-клиенты используют отдельные пулы и совместимы с `pool` и `source_ips` |
+| `version` | string | `http1` | `http1` / `http1.1`, `http2` (TLS ALPN), `http2-prior` (plaintext HTTP/2 prior knowledge) или `http3` (QUIC, только HTTPS). HTTP/2- и HTTP/3-клиенты используют отдельные пулы и совместимы с `pool` и `source_ips`. HTTP/3 доступен только в нативной сборке; `multipart` и автоматические redirects не поддерживаются |
 | `headers` | object | — | `{ "Name": "Value" }`, значения — только строки |
 | `body` | string \| object | — | Строка → `text/plain`; объект → сериализованный JSON с `application/json`. Взаимоисключающий с `multipart` |
 | `multipart` | array | — | Отправка `multipart/form-data` — см. [Multipart-загрузки](#multipart-загрузки). Взаимоисключающий с `body` |
