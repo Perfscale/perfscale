@@ -50,12 +50,12 @@ class Client(QuicConnectionProtocol):
 async def worker(url, port, duration, latencies, errors, counter):
     configuration = QuicConfiguration(is_client=True, alpn_protocols=H3_ALPN)
     configuration.verify_mode = False
-    async with connect(url, port, configuration=configuration, create_protocol=Client) as client:
+    async with connect(url, port, configuration=configuration, create_protocol=Client, wait_connected=True) as client:
         deadline = time.monotonic() + duration
         while time.monotonic() < deadline:
             started = time.perf_counter()
             try:
-                await client.get(f"{url}:{port}")
+                await asyncio.wait_for(client.get(f"{url}:{port}"), timeout=5)
             except Exception:
                 errors[0] += 1
             else:
@@ -72,10 +72,10 @@ async def main():
     parsed = urlparse(args.url)
     latencies, errors, counter = [], [0], [0]
     started = time.monotonic()
-    await asyncio.gather(*[
+    await asyncio.wait_for(asyncio.gather(*[
         worker(parsed.hostname, parsed.port or 443, args.duration, latencies, errors, counter)
         for _ in range(args.vus)
-    ])
+    ]), timeout=args.duration + 20)
     elapsed = time.monotonic() - started
     latencies.sort()
     total = counter[0] + errors[0]
