@@ -60,18 +60,10 @@ impl ActionOutput {
                 .sample("http_req_duration", sample.duration_ms)
                 .rate("http_req_failed", sample.failed)
                 .counter("http_reqs", 1.0);
-            merge_batches(&mut batch, timing);
+            batch.extend(timing);
         }
         batch
     }
-}
-
-fn merge_batches(target: &mut MetricBatch, extra: MetricBatch) {
-    let merged = target.to_json();
-    let extra = extra.to_json();
-    let mut object = merged;
-    object.extend(extra);
-    *target = MetricBatch::from_json(&object);
 }
 
 #[cfg(test)]

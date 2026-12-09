@@ -4,9 +4,6 @@
 //! implementation is enabled. Concrete drivers remain independent and convert
 //! their results into [`TransportObservation`].
 
-use std::collections::hash_map::DefaultHasher;
-use std::hash::{Hash, Hasher};
-
 use perfscale_metrics::{MetricBatch, TimingSample};
 use serde_json::Value;
 
@@ -115,15 +112,17 @@ impl TransportTarget {
     pub fn from_params(params: &Value, protocol: TransportProtocol) -> Result<Self, String> {
         let address = resolve_address(params)?;
         let scope = ConnectionScope::from_params(params)?;
-        let mut hasher = DefaultHasher::new();
-        protocol.hash(&mut hasher);
-        address.hash(&mut hasher);
+        let mut fingerprint = 0xcbf29ce484222325_u64 ^ protocol as u64;
+        for byte in address.bytes() {
+            fingerprint ^= u64::from(byte);
+            fingerprint = fingerprint.wrapping_mul(0x100000001b3);
+        }
         Ok(Self {
             protocol,
             address,
             timeout_ms: params["timeout"].as_u64().unwrap_or(10_000),
             scope,
-            fingerprint: hasher.finish(),
+            fingerprint,
         })
     }
 }

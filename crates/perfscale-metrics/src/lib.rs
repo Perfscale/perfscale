@@ -88,14 +88,19 @@ impl MetricBatch {
     }
 
     pub fn sample(mut self, name: impl Into<String>, value: f64) -> Self {
-        let name = name.into();
-        self.values
-            .entry(name.clone())
-            .or_insert_with(|| MetricValue::Samples(Vec::new()));
-        if let Some(MetricValue::Samples(samples)) = self.values.get_mut(&name) {
+        if let MetricValue::Samples(samples) = self
+            .values
+            .entry(name.into())
+            .or_insert_with(|| MetricValue::Samples(Vec::new()))
+        {
             samples.push(value);
         }
         self
+    }
+
+    pub fn extend(&mut self, other: Self) {
+        self.labels.extend(other.labels);
+        self.values.extend(other.values);
     }
 
     pub fn values(&self) -> &BTreeMap<String, MetricValue> {
