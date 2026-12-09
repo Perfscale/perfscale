@@ -1,16 +1,22 @@
 //! Protocol-neutral transport primitives shared by raw sockets and HTTP.
 
+#[cfg(not(target_arch = "wasm32"))]
 use std::collections::hash_map::DefaultHasher;
+#[cfg(not(target_arch = "wasm32"))]
 use std::hash::{Hash, Hasher};
 
 use serde_json::Value;
 
+#[cfg(not(target_arch = "wasm32"))]
 use super::actions::{err, ActionOutput};
+#[cfg(not(target_arch = "wasm32"))]
 use super::context::Context;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum TransportProtocol {
+    #[cfg(not(target_arch = "wasm32"))]
     Tcp,
+    #[cfg(not(target_arch = "wasm32"))]
     Udp,
     Http1,
     Http2,
@@ -29,6 +35,7 @@ impl TransportProtocol {
         }
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::Tcp => "TCP",
@@ -39,12 +46,14 @@ impl TransportProtocol {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ConnectionScope {
     Iteration,
     Vu,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl ConnectionScope {
     pub(crate) fn from_params(params: &Value) -> Result<Self, String> {
         match params["scope"].as_str().unwrap_or("iteration") {
@@ -61,6 +70,7 @@ impl ConnectionScope {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) struct TransportTarget {
     pub protocol: TransportProtocol,
     pub address: String,
@@ -69,6 +79,7 @@ pub(crate) struct TransportTarget {
     pub fingerprint: u64,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl TransportTarget {
     pub(crate) fn from_params(params: &Value, protocol: TransportProtocol) -> Result<Self, String> {
         let address = resolve_address(params)?;
@@ -86,6 +97,7 @@ impl TransportTarget {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn resolve_address(params: &Value) -> Result<String, String> {
     if let Some(addr) = params["address"].as_str() {
         return Ok(addr.to_string());
@@ -99,6 +111,7 @@ pub(crate) fn resolve_address(params: &Value) -> Result<String, String> {
     Ok(format!("{host}:{port}"))
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn resolve_payload(
     params: &Value,
     step_name: &str,

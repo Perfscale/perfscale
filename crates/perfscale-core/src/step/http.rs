@@ -99,6 +99,7 @@ fn build_client_inner(
             HttpVersion::Http1 => builder.http1_only(),
             HttpVersion::Http2 => builder,
             HttpVersion::Http2Prior => builder.http2_prior_knowledge(),
+            #[cfg(not(target_arch = "wasm32"))]
             HttpVersion::Tcp | HttpVersion::Udp => {
                 unreachable!("raw protocols have no HTTP client")
             }
