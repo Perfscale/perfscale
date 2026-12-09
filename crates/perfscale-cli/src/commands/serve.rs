@@ -202,6 +202,45 @@ impl AppState {
     }
 }
 
+fn record_event(state: &AppState, action: &str, id: &str, name: &str) {
+    let Some(directory) = &state.data_dir else {
+        return;
+    };
+    let timestamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis();
+    let event = serde_json::json!({ "ts": timestamp, "action": action, "id": id, "name": name });
+    if let Ok(mut line) = serde_json::to_string(&event) {
+        line.push('\n');
+        use std::io::Write;
+        if let Ok(mut file) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(directory.join("events.jsonl"))
+        {
+            let _ = file.write_all(line.as_bytes());
+        }
+    }
+}
+
+async fn events_list(State(state): State<AppState>) -> Json<serde_json::Value> {
+    let mut events: Vec<serde_json::Value> = Vec::new();
+    if let Some(contents) = state
+        .data_dir
+        .as_ref()
+        .map(|dir| dir.join("events.jsonl"))
+        .and_then(|path| std::fs::read_to_string(path).ok())
+    {
+        for line in contents.lines().filter(|line| !line.trim().is_empty()) {
+            if let Ok(event) = serde_json::from_str(line) {
+                events.push(event);
+            }
+        }
+    }
+    Json(serde_json::json!({ "events": events }))
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 struct LocalTest {
     id: String,
@@ -246,7 +285,22 @@ fn save_test(state: &AppState, test: &LocalTest) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    std::fs::write(path, serde_json::to_vec_pretty(test)?)
+    std::fs::write(&path, serde_json::to_vec_pretty(test)?)?;
+    let directory = path.parent().unwrap();
+    match test.engine.as_str() {
+        "native" => {
+            std::fs::write(directory.join(format!("{}.test.yaml", test.id)), &test.code)?;
+            std::fs::write(
+                directory.join(format!("{}.config.yaml", test.id)),
+                serde_yaml::to_string(&test.config).map_err(std::io::Error::other)?,
+            )?;
+        }
+        "k6" => std::fs::write(directory.join(format!("{}.js", test.id)), &test.code)?,
+        "jmeter" => std::fs::write(directory.join(format!("{}.jmx", test.id)), &test.code)?,
+        "locust" => std::fs::write(directory.join(format!("{}.py", test.id)), &test.code)?,
+        _ => {}
+    }
+    Ok(())
 }
 
 async fn tests_list(State(state): State<AppState>) -> Json<serde_json::Value> {
@@ -263,6 +317,7 @@ async fn tests_create(
         .unwrap_or_default()
         .as_millis()
         .to_string();
+    record_event(&state, "test.created", &test.id, &test.name);
     if let Err(error) = save_test(&state, &test) {
         return (
             axum::http::StatusCode::BAD_REQUEST,
@@ -325,6 +380,7 @@ async fn tests_run(
             Json(serde_json::json!({ "error": "test not found" })),
         );
     };
+    record_event(&state, "run.started", &id, &test.name);
     let Some(directory) = state
         .tests_dir
         .as_ref()
@@ -484,6 +540,12 @@ async fn configurations_create(
     Json(mut configuration): Json<LocalConfiguration>,
 ) -> (axum::http::StatusCode, Json<serde_json::Value>) {
     configuration.id = format!("config-{}", uuid::Uuid::new_v4().simple());
+    record_event(
+        &state,
+        "configuration.created",
+        &configuration.id,
+        &configuration.name,
+    );
     match save_configuration(&state, &configuration) {
         Ok(()) => (
             axum::http::StatusCode::CREATED,
@@ -621,6 +683,7 @@ fn app_with_state(ui: bool, state: AppState) -> Router {
         .route("/api/v1/tests/:id/run", post(tests_run))
         .route("/api/v1/tests/:id/log", get(test_log))
         .route("/api/v1/local", get(local_info))
+        .route("/api/v1/events", get(events_list))
         .route("/api/v1/settings", get(settings_get).put(settings_put))
         .route(
             "/api/v1/configurations",

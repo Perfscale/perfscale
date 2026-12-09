@@ -15,6 +15,13 @@
     --primary-foreground: 0 0% 100%;
     --accent: 221 83% 53%;
     --accent-foreground: 0 0% 100%;
+    --input: 220 13% 91%;
+    --ring: 221 83% 53%;
+    --secondary: 220 14% 96%;
+    --secondary-foreground: 222 14% 11%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 222 14% 11%;
+    --destructive: 0 72% 51%;
     --radius: 0.625rem;
   }
   .dark {
@@ -29,6 +36,13 @@
     --primary-foreground: 222 14% 11%;
     --accent: 210 100% 65%;
     --accent-foreground: 222 14% 11%;
+    --input: 216 15% 20%;
+    --ring: 210 100% 65%;
+    --secondary: 218 17% 13%;
+    --secondary-foreground: 214 20% 91%;
+    --popover: 218 17% 11%;
+    --popover-foreground: 214 20% 91%;
+    --destructive: 0 70% 60%;
   }
 }
 

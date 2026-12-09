@@ -19,4 +19,8 @@ Release notes for the next release, written as features land.
   local execution for native YAML, k6, JMeter, and Locust. Scenarios, settings,
   run artifacts, and logs persist under `--data-dir`. A `.env` file in the
   serve working directory is imported into Configurations → Environment
-  Variables without overwriting existing values; sensitive keys default to masked.
+  Variables without overwriting existing values; sensitive keys default to
+  masked. Tests use bundled Monaco with snippets, real YAML/script files on
+  disk, and a run dialog with live logs. Runs & Logs includes system activity,
+  Settings includes MCP configuration, and Configurations supports clear
+  Visual/YAML tabs in light and dark themes.

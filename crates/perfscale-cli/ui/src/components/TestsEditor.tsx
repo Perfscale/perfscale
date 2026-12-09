@@ -2,6 +2,11 @@ import { useEffect, useMemo, useState } from "react";
 import { load, dump } from "js-yaml";
 import { ArrowDown, ArrowUp, Braces, Check, Code2, Copy, FileCode2, Loader2, Play, Plus, Save, Search, Trash2, Wand2, X } from "lucide-react";
 import { deleteTest, listTests, runTest, saveTest, type LocalTest } from "@/lib/tests-api";
+import { YamlWorkbench } from "@/components/YamlWorkbench";
+import MonacoEditor from "@monaco-editor/react";
+import { useTheme } from "@/lib/use-theme";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
 
 const template = `steps:
   - name: health check
@@ -23,6 +28,10 @@ export function TestsEditor() {
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState("");
+  const { resolvedTheme } = useTheme();
+  const [runOpen, setRunOpen] = useState(false);
+  const [runLogs, setRunLogs] = useState("");
+  const [running, setRunning] = useState(false);
   const selected = tests.find((test) => test.id === selectedId) ?? null;
   const filtered = tests.filter((test) => test.name.toLowerCase().includes(search.toLowerCase()));
   const steps = useMemo(() => {
@@ -80,14 +89,35 @@ export function TestsEditor() {
     } catch (error) { setNotice((error as Error).message); }
   }
 
-  async function run() {
+  function run() {
+    if (!selected) return;
+    setRunLogs("");
+    setRunning(false);
+    setRunOpen(true);
+  }
+
+  async function startExecution() {
     if (!selected) return;
     const current = dirty ? await persist() : selected;
     if (!current || current.id.startsWith("draft-")) return;
+    setRunning(true);
+    setRunLogs("Starting local process…\n");
     try {
       await runTest(current.id);
       setNotice("Run started — results will appear in Runs");
-    } catch (error) { setNotice((error as Error).message); }
+      const timer = setInterval(async () => {
+        const response = await fetch(`api/v1/tests/${current.id}/log`);
+        const text = response.ok ? await response.text() : "Waiting for process output…";
+        setRunLogs(text);
+        if (text.includes("[system] Done") || text.includes("thresholds:")) {
+          clearInterval(timer);
+          setRunning(false);
+        }
+      }, 500);
+    } catch (error) {
+      setRunning(false);
+      setRunLogs((error as Error).message);
+    }
   }
 
   async function remove() {
@@ -136,13 +166,26 @@ export function TestsEditor() {
             <button onClick={() => setTab("visual")} className={`flex items-center gap-1.5 rounded px-3 py-1.5 text-xs ${tab === "visual" ? "bg-muted font-medium" : "text-muted-foreground"}`}><Wand2 className="h-3.5 w-3.5" />Visual</button>
             <span className="ml-auto text-[10px] text-muted-foreground">{dirty ? "Unsaved changes" : "Synchronized"}</span>
           </div>
-          {tab === "code" ? <textarea value={selected.code} onChange={(event) => patchSelected({ code: event.target.value })} spellCheck={false} className="min-h-0 flex-1 resize-none bg-zinc-950 p-5 font-mono text-xs leading-6 text-zinc-200 outline-none" /> : <VisualSteps steps={steps} onChange={updateSteps} />}
+          {tab === "code" ? <div className="min-h-0 flex-1">{selected.type === "native" ? <YamlWorkbench value={selected.code} onChange={(code) => patchSelected({ code })} theme={resolvedTheme === "light" ? "vs" : "vs-dark"} height={620} /> : <MonacoEditor height="100%" path={selected.id || selected.name} language={{ k6: "javascript", jmeter: "xml", locust: "python" }[selected.type]} value={selected.code} theme={resolvedTheme === "light" ? "vs" : "vs-dark"} onChange={(code) => patchSelected({ code: code ?? "" })} options={{ minimap: { enabled: false }, fontSize: 13, automaticLayout: true, wordWrap: "on", scrollBeyondLastLine: false }} />}</div> : <VisualSteps steps={steps} onChange={updateSteps} />}
           <div className="grid grid-cols-2 gap-3 border-t border-border p-3 text-xs">
             <label className="flex items-center gap-2"><span className="text-muted-foreground">VUs</span><input type="number" min={1} value={Number(selected.config.vus ?? 1)} onChange={(event) => patchSelected({ config: { ...selected.config, vus: Number(event.target.value) } })} className="w-24 rounded border border-border bg-background px-2 py-1 font-mono" /></label>
             <label className="flex items-center gap-2"><span className="text-muted-foreground">Duration</span><input value={String(selected.config.duration ?? "30s")} onChange={(event) => patchSelected({ config: { ...selected.config, duration: event.target.value } })} className="w-24 rounded border border-border bg-background px-2 py-1 font-mono" /></label>
           </div>
         </section> : <div className="flex flex-1 flex-col items-center justify-center gap-3 text-muted-foreground"><Braces className="h-10 w-10 opacity-30" /><p className="text-sm">Create a test to start editing</p></div>}
       </div>
+      <Dialog open={runOpen} onOpenChange={setRunOpen}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader><DialogTitle>Start Load Test</DialogTitle><DialogDescription>Review the scenario and local execution configuration.</DialogDescription></DialogHeader>
+          <div className="grid grid-cols-2 gap-3 text-sm">
+            <div className="rounded-lg border border-border p-3"><p className="text-xs text-muted-foreground">Test</p><p className="mt-1 font-medium">{selected?.name}</p><code className="text-xs text-muted-foreground">{selected?.type}</code></div>
+            <div className="rounded-lg border border-border p-3"><p className="text-xs text-muted-foreground">Machine</p><p className="mt-1 font-medium">localhost</p><p className="text-xs text-emerald-500">Online · local executor</p></div>
+            <div className="rounded-lg border border-border p-3"><p className="text-xs text-muted-foreground">Virtual users</p><p className="mt-1 font-mono">{Number(selected?.config.vus ?? 1)}</p></div>
+            <div className="rounded-lg border border-border p-3"><p className="text-xs text-muted-foreground">Duration</p><p className="mt-1 font-mono">{String(selected?.config.duration ?? "30s")}</p></div>
+          </div>
+          {(running || runLogs) && <pre className="h-64 overflow-auto rounded-md bg-zinc-950 p-4 font-mono text-xs text-zinc-300">{runLogs || "Waiting for output…"}</pre>}
+          <DialogFooter><Button variant="outline" onClick={() => setRunOpen(false)}>Close</Button><Button onClick={startExecution} disabled={running || !selected}><Play className="h-4 w-4" />{running ? "Running…" : "Start Test"}</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
