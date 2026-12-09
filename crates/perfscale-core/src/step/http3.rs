@@ -487,7 +487,7 @@ mod tests {
         .await;
         assert!(output.success, "{:?}", output.logs);
         let body = output.value["body"].as_str().unwrap();
-        assert!(body.contains("name=description"));
+        assert!(body.contains("name=\"description\""));
         assert!(body.contains("hello over QUIC"));
     }
 
