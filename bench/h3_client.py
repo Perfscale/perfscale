@@ -1,6 +1,7 @@
 import argparse
 import asyncio
 import statistics
+import ssl
 import time
 from urllib.parse import urlparse
 
@@ -49,7 +50,7 @@ class Client(QuicConnectionProtocol):
 
 async def worker(url, port, duration, latencies, errors, counter):
     configuration = QuicConfiguration(is_client=True, alpn_protocols=H3_ALPN)
-    configuration.verify_mode = False
+    configuration.verify_mode = ssl.CERT_NONE
     async with connect(url, port, configuration=configuration, create_protocol=Client, wait_connected=True) as client:
         deadline = time.monotonic() + duration
         while time.monotonic() < deadline:

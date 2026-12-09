@@ -3042,8 +3042,9 @@ if has_suite http2 && [[ "$HAS_H2" == 1 ]]; then
     echo "| $version | $requests | $rps | $p50_ms | $p95_ms | $p99_ms | $err_pct% | $(cpu_per_req "$requests") µs | $T_RSS |" >>"$OUTPUT"
   done
   if [[ "$HAS_K6" == 1 && "$HAS_TLS" == 1 ]]; then
-    measure "http2-k6" "env BENCH_VUS=$VUS BENCH_DURATION=$RAW_DURATION BENCH_TARGET=$TLS_TARGET/health BENCH_INSECURE=true k6 run --quiet $WORKDIR/script.js"
+    measure "http2-k6" "env BENCH_VUS=$VUS BENCH_DURATION=$RAW_DURATION BENCH_TARGET=$TLS_TARGET/health BENCH_INSECURE=1 k6 run --quiet $WORKDIR/script.js"
     json_row http2.json "k6 (HTTP/2 TLS)"
+    awk "BEGIN { exit !($err_pct > 0) }" && strict_fail "k6 HTTP/2 client reported $err_pct% errors"
     echo "| k6 (HTTP/2 TLS) | $requests | $rps | $p50_ms | $p95_ms | $p99_ms | $err_pct% | $(cpu_per_req "$requests") µs | $T_RSS |" >>"$OUTPUT"
   fi
   {
@@ -3070,6 +3071,7 @@ if has_suite http3 && [[ "$HAS_H3" == 1 ]]; then
   if [[ -d "${AIOQUIC_HOME:-target/aioquic}" ]]; then
     measure "http3-aioquic" "timeout --kill-after=5 $((${RAW_DURATION%s} + 30)) env PYTHONPATH=${AIOQUIC_HOME:-target/aioquic} python3 bench/h3_client.py https://$H3_ADDR/health --vus $VUS --duration ${RAW_DURATION%s}"
     json_row http3.json "aioquic (HTTP/3)"
+    awk "BEGIN { exit !($err_pct > 0) }" && strict_fail "aioquic HTTP/3 client reported $err_pct% errors"
     echo "| aioquic (HTTP/3) | $requests | $rps | $p50_ms | $p95_ms | $p99_ms | $err_pct% | $(cpu_per_req "$requests") µs | $T_RSS |" >>"$OUTPUT"
   fi
   {
