@@ -24,6 +24,7 @@ type results struct {
 func main() {
 	vus := flag.Int("vus", 10, "concurrent clients")
 	duration := flag.Duration("duration", 10*time.Second, "measurement duration")
+	shared := flag.Bool("shared", false, "share one transport across all clients")
 	flag.Parse()
 	if flag.NArg() != 1 {
 		fmt.Fprintln(os.Stderr, "usage: h3client [--vus N] [--duration 10s] https://host:port/health")
@@ -34,13 +35,17 @@ func main() {
 	var samples results
 	samples.latencies = make([]float64, 0, 100000)
 	var workers sync.WaitGroup
+	sharedTransport := &http3.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}
 	started := time.Now()
 	for range *vus {
 		workers.Add(1)
 		go func() {
 			defer workers.Done()
-			transport := &http3.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}
-			defer transport.Close()
+			transport := sharedTransport
+			if !*shared {
+				transport = &http3.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}
+				defer transport.Close()
+			}
 			client := &http.Client{Transport: transport, Timeout: 5 * time.Second}
 			deadline := time.Now().Add(*duration)
 			for time.Now().Before(deadline) {
@@ -69,6 +74,9 @@ func main() {
 		}()
 	}
 	workers.Wait()
+	if *shared {
+		sharedTransport.Close()
+	}
 	elapsed := time.Since(started).Seconds()
 	total := succeeded.Load() + failed.Load()
 	samples.Lock()

@@ -20,7 +20,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             )),
         )?;
     tls.alpn_protocols = vec![b"h3".to_vec()];
-    let config = quinn::ServerConfig::with_crypto(Arc::new(QuicServerConfig::try_from(tls)?));
+    let mut config = quinn::ServerConfig::with_crypto(Arc::new(QuicServerConfig::try_from(tls)?));
+    let mut transport = quinn::TransportConfig::default();
+    transport
+        .enable_segmentation_offload(true)
+        .max_concurrent_bidi_streams(1024u32.into());
+    config.transport_config(Arc::new(transport));
     let endpoint = quinn::Endpoint::server(config, addr.parse()?)?;
     println!("HTTP/3 server listening on {}", endpoint.local_addr()?);
     while let Some(incoming) = endpoint.accept().await {
