@@ -106,6 +106,64 @@ impl AppState {
         })
     }
 
+    fn import_dotenv(&self, path: &std::path::Path) {
+        let Ok(contents) = std::fs::read_to_string(path) else {
+            return;
+        };
+        let Some(directory) = &self.data_dir else {
+            return;
+        };
+        let settings_path = directory.join("settings.json");
+        let mut settings = std::fs::read_to_string(&settings_path)
+            .ok()
+            .and_then(|contents| serde_json::from_str(&contents).ok())
+            .unwrap_or_else(|| {
+                serde_json::json!({
+                    "env": {},
+                    "defaults": { "vus": 10, "duration": "30s" },
+                    "theme": "system"
+                })
+            });
+        let Some(env) = settings["env"].as_object_mut() else {
+            return;
+        };
+        for line in contents.lines() {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let line = line.strip_prefix("export ").unwrap_or(line);
+            let Some((key, raw_value)) = line.split_once('=') else {
+                continue;
+            };
+            let key = key.trim();
+            if key.is_empty() || env.contains_key(key) {
+                continue;
+            }
+            let value = raw_value.trim();
+            let value = value
+                .strip_prefix('"')
+                .and_then(|value| value.strip_suffix('"'))
+                .or_else(|| {
+                    value
+                        .strip_prefix('\'')
+                        .and_then(|value| value.strip_suffix('\''))
+                })
+                .unwrap_or(value);
+            let sensitive = ["key", "secret", "token", "password", "passwd", "credential"]
+                .iter()
+                .any(|part| key.to_ascii_lowercase().contains(part));
+            env.insert(
+                key.to_string(),
+                serde_json::json!({
+                    "value": value,
+                    "visibility": if sensitive { "masked" } else { "visible" }
+                }),
+            );
+        }
+        let _ = std::fs::write(settings_path, serde_json::to_vec_pretty(&settings).unwrap());
+    }
+
     fn push_snapshot(&self, seq: Option<u64>, samples: Vec<LiveSample>) {
         let mut inner = self.inner.lock().unwrap();
         inner.snapshots.push_back(SnapshotBatch { seq, samples });
@@ -673,6 +731,7 @@ pub async fn serve(args: ServeArgs) -> Result<(), CliError> {
         ))
         .cause(e.to_string())
     })?;
+    state.import_dotenv(&std::env::current_dir().unwrap_or_default().join(".env"));
     let state = AppState {
         report_url: Some(Arc::new(format!("http://{bound_addr}"))),
         ..state
@@ -812,6 +871,32 @@ mod tests {
         let inner = restored.inner.lock().unwrap();
         assert_eq!(inner.reports.len(), 1);
         assert_eq!(inner.reports[0]["run"]["run_id"], "persisted-run");
+    }
+
+    #[test]
+    fn dotenv_variables_are_imported_without_overwriting_existing_values() {
+        let directory = tempfile::tempdir().unwrap();
+        let state = AppState::persistent(directory.path()).unwrap();
+        state.import_dotenv(&directory.path().join("missing.env"));
+        std::fs::write(
+            directory.path().join("settings.json"),
+            r#"{"env":{"KEEP_ME":{"value":"existing","visibility":"hidden"}},"defaults":{"vus":10,"duration":"30s"},"theme":"system"}"#,
+        )
+        .unwrap();
+        let dotenv = directory.path().join("test.env");
+        std::fs::write(
+            &dotenv,
+            "KEEP_ME=changed\nAPI_URL=https://example.test\nexport API_TOKEN='secret'\n",
+        )
+        .unwrap();
+        state.import_dotenv(&dotenv);
+        let settings: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(directory.path().join("settings.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(settings["env"]["KEEP_ME"]["value"], "existing");
+        assert_eq!(settings["env"]["API_URL"]["visibility"], "visible");
+        assert_eq!(settings["env"]["API_TOKEN"]["visibility"], "masked");
     }
 
     #[tokio::test]

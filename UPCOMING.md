@@ -17,4 +17,6 @@ Release notes for the next release, written as features land.
   Runs & Logs, Metrics, Settings, and a Resource Hub. The Tests workspace
   includes scenario CRUD, synchronized Code/Visual editing, load settings, and
   local execution for native YAML, k6, JMeter, and Locust. Scenarios, settings,
-  run artifacts, and logs persist under `--data-dir`.
+  run artifacts, and logs persist under `--data-dir`. A `.env` file in the
+  serve working directory is imported into Configurations → Environment
+  Variables without overwriting existing values; sensitive keys default to masked.

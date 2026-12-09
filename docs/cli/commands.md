@@ -192,7 +192,9 @@ threshold verdicts, steps and metrics; the Tests editor provides synchronized
 Code/Visual tabs. Tests can be
 created, renamed, duplicated, deleted, and run locally for native YAML, k6,
 JMeter, and Locust engines. Test definitions live in `<data-dir>/tests`;
-execution artifacts and logs live in `<data-dir>/tests/runs`. Reports persist across restarts in `<data-dir>/runs.jsonl`;
+execution artifacts and logs live in `<data-dir>/tests/runs`. A `.env` file in
+the serve working directory is imported into Environment Variables without
+overwriting existing values; sensitive keys default to masked visibility. Reports persist across restarts in `<data-dir>/runs.jsonl`;
 no account, cloud service, or external database is required. Live snapshots
 remain in memory and are not persisted per request.
 
