@@ -14,6 +14,7 @@ declare global {
   }
 }
 window.__PERFSCALE_UI__ = "react";
+document.documentElement.classList.add("dark");
 
 createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

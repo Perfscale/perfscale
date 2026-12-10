@@ -44,6 +44,65 @@ export function registerPerfscaleYamlCompletion(monaco: Monaco) {
       const kind = monaco.languages.CompletionItemKind;
       const snippetRule =
         monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet;
+      const line = model.getLineContent(position.lineNumber);
+      const beforeCursor = line.slice(0, position.column - 1);
+      const property = beforeCursor.match(/^\s*([\w-]+)\s*:\s*([^#]*)$/)?.[1];
+      const valueRange = {
+        startLineNumber: position.lineNumber,
+        endLineNumber: position.lineNumber,
+        startColumn: line.indexOf(":") + 2,
+        endColumn: position.column,
+      };
+      const valueSuggestion = (label: string, documentation: string) => ({
+        label,
+        kind: kind.Value,
+        documentation,
+        insertText: label,
+        range: valueRange,
+      });
+
+      if (property === "use") {
+        const actions = [
+          "std/http@v1", "std/grpc-connect@v1", "std/grpc-call@v1",
+          "std/ws-connect@v1", "std/ws-send@v1", "std/ws-recv@v1", "std/ws-close@v1",
+          "std/db-connect@v1", "std/db-query@v1", "std/tcp-connect@v1",
+          "std/tcp-exchange@v1", "std/udp-send@v1", "std/sleep@v1",
+          "std/check@v1", "std/thresholds@v1", "std/log@v1",
+        ];
+        return { suggestions: actions.map((action) => valueSuggestion(action, `Perfscale action ${action}`)) };
+      }
+
+      if (property === "method") {
+        return { suggestions: ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"].map((method) => valueSuggestion(method, `HTTP ${method} request method`)) };
+      }
+
+      const textBefore = model.getValueInRange({
+        startLineNumber: Math.max(1, position.lineNumber - 16),
+        startColumn: 1,
+        endLineNumber: position.lineNumber,
+        endColumn: position.column,
+      });
+      const currentAction = [...textBefore.matchAll(/^\s*use:\s*(\S+)/gm)].at(-1)?.[1];
+      const insideWith = /^\s*with:\s*$/m.test(textBefore) && !/^\s{0,3}[\w-]+:/.test(beforeCursor);
+      if (currentAction && !insideWith && !property && /^\s{4,}\S*/.test(beforeCursor)) {
+        return { suggestions: [
+          ["name", "Human-readable step name.", "name: ${1:request}"],
+          ["use", "Perfscale action identifier.", "use: ${1:std/http@v1}"],
+          ["with", "Action-specific input mapping.", "with:\n    ${1}"],
+          ["check", "Assertions applied to the step result.", "check:\n    status: ${1:200}"],
+          ["outputs", "Name used to expose this step's outputs to later steps.", "outputs: ${1:response}"],
+        ].map(([label, documentation, insertText]) => ({ label, kind: kind.Property, documentation, insertText, insertTextRules: snippetRule, range })) };
+      }
+
+      if (insideWith && currentAction === "std/http@v1" && !property) {
+        return { suggestions: [
+          ["method", "HTTP request method: GET, POST, PUT, PATCH, DELETE, HEAD or OPTIONS.", "method: ${1|GET,POST,PUT,PATCH,DELETE,HEAD,OPTIONS|}"],
+          ["url", "Absolute HTTP(S) target URL.", "url: ${1:https://example.com}"],
+          ["headers", "Request headers as a YAML mapping.", "headers:\n  Content-Type: ${1:application/json}"],
+          ["body", "Optional request body.", "body: ${1}"],
+          ["timeout", "Request timeout in milliseconds.", "timeout: ${1:30000}"],
+        ].map(([label, documentation, insertText]) => ({ label, kind: kind.Property, documentation, insertText, insertTextRules: snippetRule, range })) };
+      }
 
       const suggestions = [
         {
