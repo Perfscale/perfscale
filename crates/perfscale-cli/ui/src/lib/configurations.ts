@@ -50,7 +50,7 @@ export interface Configuration {
 
 /**
  * Build the flat k6 `stages` array from the structured profile fields.
- * peakVUs is used for steady-state target when there are no ramp-up stages.
+ * peakVUs is the steady-state target between the ramp phases.
  */
 export function buildFlatStages(
   rampUpStages: Stage[],
@@ -62,10 +62,7 @@ export function buildFlatStages(
 
   for (const s of rampUpStages) flat.push(s)
 
-  const peak =
-    rampUpStages.length > 0
-      ? rampUpStages[rampUpStages.length - 1].target
-      : peakVUs
+  const peak = peakVUs
 
   if (steadyDuration.trim()) {
     flat.push({ duration: steadyDuration.trim(), target: peak })

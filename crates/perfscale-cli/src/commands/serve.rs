@@ -252,6 +252,11 @@ struct LocalTest {
     config: serde_json::Value,
 }
 
+#[derive(Deserialize)]
+struct RunTestOptions {
+    config: serde_json::Value,
+}
+
 fn test_path(state: &AppState, id: &str) -> Option<std::path::PathBuf> {
     if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
         return None;
@@ -369,6 +374,7 @@ async fn tests_delete(
 async fn tests_run(
     State(state): State<AppState>,
     axum::extract::Path(id): axum::extract::Path<String>,
+    options: Option<Json<RunTestOptions>>,
 ) -> (axum::http::StatusCode, Json<serde_json::Value>) {
     let Some(test) = list_tests(&state)
         .unwrap_or_default()
@@ -412,7 +418,8 @@ async fn tests_run(
         "native" => {
             let test_path = directory.join("test.yaml");
             let config_path = directory.join("config.yaml");
-            let config = match serde_yaml::to_string(&test.config) {
+            let config = options.as_ref().map_or(&test.config, |options| &options.config);
+            let config = match serde_yaml::to_string(config) {
                 Ok(config) => config,
                 Err(error) => {
                     return (

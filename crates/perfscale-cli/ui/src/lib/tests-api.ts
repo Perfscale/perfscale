@@ -24,8 +24,12 @@ export async function saveTest(test: LocalTest): Promise<LocalTest> {
   return (await response.json()) as LocalTest;
 }
 
-export async function runTest(id: string): Promise<void> {
-  const response = await fetch(`api/v1/tests/${id}/run`, { method: "POST" });
+export async function runTest(id: string, config?: Record<string, unknown>): Promise<void> {
+  const response = await fetch(`api/v1/tests/${id}/run`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ config: config ?? {} }),
+  });
   if (!response.ok) throw new Error(`Failed to start test (${response.status})`);
 }
 

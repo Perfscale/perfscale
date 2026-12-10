@@ -229,8 +229,7 @@ function buildChartData(
   // ── Steady State ──────────────────────────────────────────────────────────
   const steadyDur = parseDurationToSec(effectiveSteady);
   if (steadyDur > 0) {
-    const steadyVUs =
-      rampUpStages.length > 0 ? currentVUs : parseInt(peakVUs) || 0;
+    const steadyVUs = parseInt(peakVUs) || currentVUs;
 
     if (points.length === 0) {
       // No ramp-up → flat line starting at steadyVUs
@@ -606,13 +605,7 @@ function ConfigForm({
   }
 
   // Derive peak VUs for "steady" label
-  const peakVUs = useMemo(() => {
-    if (data.rampUpStages.length > 0) {
-      const last = data.rampUpStages[data.rampUpStages.length - 1];
-      return parseInt(last.target) || 0;
-    }
-    return parseInt(data.vus) || 0;
-  }, [data.rampUpStages, data.vus]);
+  const peakVUs = parseInt(data.vus) || 0;
 
   const hasProfile =
     data.rampUpStages.length > 0 ||
@@ -660,7 +653,7 @@ function ConfigForm({
           />
           <p className="text-[11px] text-muted-foreground">
             {hasProfile
-              ? "Used as steady-state target if no ramp-up is defined"
+              ? "Steady-state target after ramp-up"
               : "Concurrent virtual users"}
           </p>
         </div>
