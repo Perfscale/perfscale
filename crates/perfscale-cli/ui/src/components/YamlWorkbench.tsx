@@ -502,13 +502,15 @@ export function YamlWorkbench({
   const editor = (
     <div
       className="relative isolate z-0 h-full min-h-0 min-w-0 flex-1 overflow-hidden rounded-lg border"
+      style={{ height: typeof height === "number" ? height : undefined }}
       onDragOver={(e) => {
         if (e.dataTransfer.types.includes(DND_MIME)) e.preventDefault();
       }}
       onDrop={handleDrop}
     >
-      <MonacoEditor
-        height={`${height}px`}
+      <div className="absolute inset-0">
+        <MonacoEditor
+        height="100%"
         language="yaml"
         value={value}
         theme={theme}
@@ -528,7 +530,8 @@ export function YamlWorkbench({
           quickSuggestions: { other: true, comments: false, strings: true },
           suggestOnTriggerCharacters: true,
         }}
-      />
+        />
+      </div>
     </div>
   );
 

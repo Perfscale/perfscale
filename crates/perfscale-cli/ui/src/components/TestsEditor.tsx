@@ -179,7 +179,7 @@ export function TestsEditor() {
         </aside>
         {selected ? <section className="flex min-w-0 flex-1 flex-col">
           <div className="flex items-center justify-between border-b border-border px-4 py-2.5">
-            <div className="flex min-w-0 items-center gap-2"><FileCode2 className="h-4 w-4 text-muted-foreground" /><input value={selected.name} onChange={(event) => patchSelected({ name: event.target.value })} className="min-w-0 bg-transparent text-sm font-semibold outline-none" /><span className="rounded border border-emerald-500/20 bg-emerald-500/10 px-2 py-0.5 text-[10px] text-emerald-500">{selected.type}</span></div>
+            <div className="flex min-w-0 items-center gap-2"><FileCode2 className="h-4 w-4 text-muted-foreground" /><input aria-label="Test file name" value={selected.name} onChange={(event) => patchSelected({ name: event.target.value })} className="min-w-0 bg-transparent text-sm font-semibold outline-none" /><span className="rounded border border-emerald-500/20 bg-emerald-500/10 px-2 py-0.5 text-[10px] text-emerald-500">{selected.type}</span></div>
             <div className="flex items-center gap-1">
               {notice && <span className="mr-2 flex items-center gap-1 text-xs text-muted-foreground"><Check className="h-3 w-3" />{notice}</span>}
               <button onClick={duplicate} title="Duplicate" className="rounded p-2 text-muted-foreground hover:bg-muted hover:text-foreground"><Copy className="h-4 w-4" /></button>
