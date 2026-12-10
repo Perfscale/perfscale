@@ -9,15 +9,12 @@ import MonacoEditor from "@monaco-editor/react";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 
-const template = `steps:
-  - name: health check
-    use: std/http@v1
-    with:
-      method: GET
-      url: http://127.0.0.1:7999/health
-    check:
-      status: 200
-`;
+const templates: Record<LocalTest["type"], { name: string; code: string }> = {
+  native: { name: "load-test.yaml", code: `steps:\n  - name: health check\n    use: std/http@v1\n    with:\n      method: GET\n      url: http://127.0.0.1:7999/health\n    check:\n      status: 200\n` },
+  k6: { name: "load-test.js", code: `import http from "k6/http";\nimport { check, sleep } from "k6";\n\nexport const options = { vus: 1, duration: "30s" };\n\nexport default function () {\n  const response = http.get("http://127.0.0.1:7999/health");\n  check(response, { "status is 200": (r) => r.status === 200 });\n  sleep(1);\n}\n` },
+  jmeter: { name: "load-test.jmx", code: `<?xml version="1.0" encoding="UTF-8"?>\n<jmeterTestPlan version="1.2">\n  <hashTree>\n    <TestPlan guiclass="TestPlanGui" testclass="TestPlan" testname="Perfscale Local Test" enabled="true">\n      <elementProp name="TestPlan.user_defined_variables" elementType="Arguments" guiclass="ArgumentsPanel" testclass="Arguments" testname="User Defined Variables" enabled="true"><collectionProp name="Arguments.arguments"/></elementProp>\n    </TestPlan>\n    <hashTree>\n      <ThreadGroup guiclass="ThreadGroupGui" testclass="ThreadGroup" testname="Local Users" enabled="true">\n        <stringProp name="ThreadGroup.num_threads">1</stringProp>\n        <stringProp name="ThreadGroup.duration">30</stringProp>\n        <boolProp name="ThreadGroup.scheduler">true</boolProp>\n        <elementProp name="ThreadGroup.main_controller" elementType="LoopController" guiclass="LoopControlPanel" testclass="LoopController" testname="Loop Controller" enabled="true"><boolProp name="LoopController.continue_forever">false</boolProp><stringProp name="LoopController.loops">1</stringProp></elementProp>\n      </ThreadGroup>\n      <hashTree>\n        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="Health Check" enabled="true">\n          <stringProp name="HTTPSampler.domain">127.0.0.1</stringProp><stringProp name="HTTPSampler.port">7999</stringProp><stringProp name="HTTPSampler.path">/health</stringProp><stringProp name="HTTPSampler.method">GET</stringProp>\n        </HTTPSamplerProxy>\n        <hashTree/>\n      </hashTree>\n    </hashTree>\n  </hashTree>\n</jmeterTestPlan>\n` },
+  locust: { name: "locustfile.py", code: `from locust import HttpUser, between, task\n\nclass LocalUser(HttpUser):\n    host = "http://127.0.0.1:7999"\n    wait_time = between(1, 2)\n\n    @task\n    def health(self):\n        with self.client.get("/health", catch_response=True) as response:\n            if response.status_code != 200:\n                response.failure("Unexpected health status")\n` },
+};
 
 type Step = { name?: string; use: string; with?: Record<string, unknown>; check?: Record<string, unknown>; outputs?: string };
 
@@ -38,6 +35,7 @@ export function TestsEditor() {
   const [tests, setTests] = useState<LocalTest[]>([]);
   const [selectedId, setSelectedId] = useState("");
   const [search, setSearch] = useState("");
+  const [newEngine, setNewEngine] = useState<LocalTest["type"]>("native");
   const [tab, setTab] = useState<"code" | "visual">("code");
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -72,7 +70,8 @@ export function TestsEditor() {
 
   function createTest() {
     const id = `draft-${Date.now()}`;
-    const test: LocalTest = { id, name: "load-test.yaml", type: "native", updated_at: "", code: template, config: { vus: 10, duration: "30s" } };
+    const example = templates[newEngine];
+    const test: LocalTest = { id, name: example.name, type: newEngine, updated_at: "", code: example.code, config: { vus: 1, duration: "30s", host: "http://127.0.0.1:7999" } };
     setTests((items) => [test, ...items]);
     setSelectedId(id);
     setDirty(true);
@@ -167,7 +166,7 @@ export function TestsEditor() {
         <div><h1 className="text-xl font-bold">Tests</h1><p className="text-xs text-muted-foreground">Scenarios synchronized with local storage</p></div>
         <div className="flex gap-2">
           <button onClick={run} disabled={!selected} className="inline-flex items-center gap-2 rounded-md border border-border px-3 py-1.5 text-xs hover:bg-muted disabled:opacity-40"><Play className="h-3.5 w-3.5" />Run</button>
-          <button onClick={createTest} className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground"><Plus className="h-3.5 w-3.5" />New test</button>
+          <div className="flex overflow-hidden rounded-md border border-primary bg-primary"><select aria-label="New test engine" value={newEngine} onChange={(event) => setNewEngine(event.target.value as LocalTest["type"])} className="bg-primary px-2 text-xs text-primary-foreground outline-none"><option value="native">Native YAML</option><option value="k6">k6</option><option value="jmeter">JMeter</option><option value="locust">Locust</option></select><button onClick={createTest} className="inline-flex items-center gap-2 border-l border-primary-foreground/20 px-3 py-1.5 text-xs font-medium text-primary-foreground"><Plus className="h-3.5 w-3.5" />New test</button></div>
         </div>
       </div>
       <div className="flex min-h-0 flex-1">
