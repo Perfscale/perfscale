@@ -501,7 +501,7 @@ export function YamlWorkbench({
 
   const editor = (
     <div
-      className="min-w-0 flex-1 overflow-hidden rounded-lg border"
+      className="relative isolate z-0 h-full min-h-0 min-w-0 flex-1 overflow-hidden rounded-lg border"
       onDragOver={(e) => {
         if (e.dataTransfer.types.includes(DND_MIME)) e.preventDefault();
       }}

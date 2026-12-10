@@ -3,6 +3,7 @@ import { load, dump } from "js-yaml";
 import { ArrowDown, ArrowUp, Braces, Check, Code2, Copy, FileCode2, Loader2, Play, Plus, Save, Search, Trash2, Wand2, X } from "lucide-react";
 import { deleteTest, listTests, runTest, saveTest, type LocalTest } from "@/lib/tests-api";
 import { listConfigurations, type ServerConfiguration } from "@/lib/config-api";
+import { BUILTIN_CONFIGURATIONS, buildFlatStages } from "@/lib/configurations";
 import { YamlWorkbench } from "@/components/YamlWorkbench";
 import MonacoEditor from "@monaco-editor/react";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -106,7 +107,15 @@ export function TestsEditor() {
     if (!selected) return;
     setRunLogs("");
     setRunning(false);
-    void listConfigurations().then((items) => {
+    void listConfigurations().then((custom) => {
+      const builtins: ServerConfiguration[] = BUILTIN_CONFIGURATIONS.map((item) => ({
+        id: item.id,
+        name: item.name,
+        config: item.rampUpStages?.length || item.rampDownStages?.length || item.steadyDuration
+          ? { stages: buildFlatStages(item.rampUpStages ?? [], item.steadyDuration ?? "", item.vus, item.rampDownStages ?? []) }
+          : { vus: item.vus, duration: item.duration, stages: item.stages },
+      }));
+      const items = [...builtins, ...custom];
       setConfigurations(items);
       setSelectedConfigId((current) => items.some((item) => item.id === current) ? current : items[0]?.id ?? "");
     }).catch((error: Error) => setNotice(error.message));
@@ -183,7 +192,7 @@ export function TestsEditor() {
             <button onClick={() => setTab("visual")} className={`flex items-center gap-1.5 rounded px-3 py-1.5 text-xs ${tab === "visual" ? "bg-muted font-medium" : "text-muted-foreground"}`}><Wand2 className="h-3.5 w-3.5" />Visual</button>
             <span className="ml-auto text-[10px] text-muted-foreground">{dirty ? "Unsaved changes" : "Synchronized"}</span>
           </div>
-          {tab === "code" ? <div className="min-h-0 flex-1 bg-[#1e1e1e]">{selected.type === "native" ? <YamlWorkbench value={selected.code} onChange={(code) => patchSelected({ code })} theme="vs-dark" height="100%" blocks={TEST_BLOCKS} /> : <MonacoEditor height="100%" path={selected.id || selected.name} language={{ k6: "javascript", jmeter: "xml", locust: "python" }[selected.type]} value={selected.code} theme="vs-dark" onChange={(code) => patchSelected({ code: code ?? "" })} options={{ minimap: { enabled: false }, fontSize: 13, automaticLayout: true, wordWrap: "on", scrollBeyondLastLine: false }} />}</div> : <VisualSteps steps={steps} onChange={updateSteps} />}
+          {tab === "code" ? <div className="relative isolate min-h-0 min-w-0 flex-1 overflow-hidden bg-[#1e1e1e]">{selected.type === "native" ? <YamlWorkbench value={selected.code} onChange={(code) => patchSelected({ code })} theme="vs-dark" height="100%" blocks={TEST_BLOCKS} /> : <MonacoEditor height="100%" path={selected.id || selected.name} language={{ k6: "javascript", jmeter: "xml", locust: "python" }[selected.type]} value={selected.code} theme="vs-dark" onChange={(code) => patchSelected({ code: code ?? "" })} options={{ minimap: { enabled: false }, fontSize: 13, automaticLayout: true, wordWrap: "on", scrollBeyondLastLine: false }} />}</div> : <VisualSteps steps={steps} onChange={updateSteps} />}
         </section> : <div className="flex flex-1 flex-col items-center justify-center gap-3 text-muted-foreground"><Braces className="h-10 w-10 opacity-30" /><p className="text-sm">Create a test to start editing</p></div>}
         <TestEnvPanel engine={selected?.type ?? "native"} />
       </div>
