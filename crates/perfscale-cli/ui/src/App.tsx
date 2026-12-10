@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Toaster } from "sonner";
 import { Activity, BarChart3, BookOpen, FileText, LayoutGrid, Play, Radio, Server, Settings, SettingsIcon, WifiOff } from "lucide-react";
-import { Dashboard } from "@/components/Dashboard";
+import { MagicMetrics } from "@/components/MagicMetrics";
 import { Docs } from "@/components/Docs";
 import { RunDetail } from "@/components/RunDetail";
 import { RunsLogs } from "@/components/RunsLogs";
@@ -67,7 +67,7 @@ export function App() {
         {route.view === "tests" && <TestsEditor />}
         {route.view === "runs" && <RunsLogs reports={data.reports} openRun={openRun} />}
         {route.view === "run" && (selectedReport ? <RunDetail report={selectedReport} back={() => { window.location.hash = "/runs"; }} /> : <div className="py-20 text-center text-muted-foreground">Run not found in local history.</div>)}
-        {route.view === "live" && <Dashboard data={data} />}
+        {route.view === "live" && <MagicMetrics reports={data.reports} />}
         {route.view === "settings" && <SettingsPage />}
         {route.view === "docs" && <Docs slug={route.slug} />}
       </main>

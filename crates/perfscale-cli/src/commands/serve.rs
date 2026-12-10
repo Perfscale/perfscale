@@ -86,8 +86,11 @@ impl AppState {
         let mut reports = VecDeque::new();
         if let Ok(contents) = std::fs::read_to_string(&history_path) {
             for line in contents.lines().filter(|line| !line.trim().is_empty()) {
-                if let Ok(report) = serde_json::from_str(line) {
-                    reports.push_back(report);
+                if let Ok(report) = serde_json::from_str::<serde_json::Value>(line) {
+                    let run_id = report["run"]["run_id"].as_str();
+                    if !run_id.is_some_and(|id| reports.iter().any(|saved: &serde_json::Value| saved["run"]["run_id"] == id)) {
+                        reports.push_back(report);
+                    }
                 }
             }
         }
@@ -181,6 +184,13 @@ impl AppState {
     }
 
     fn push_report(&self, report: serde_json::Value) {
+        let run_id = report["run"]["run_id"].as_str();
+        {
+            let inner = self.inner.lock().unwrap();
+            if run_id.is_some_and(|id| inner.reports.iter().any(|saved| saved["run"]["run_id"] == id)) {
+                return;
+            }
+        }
         if let Some(path) = &self.history_path {
             if let Ok(mut line) = serde_json::to_string(&report) {
                 line.push('\n');
