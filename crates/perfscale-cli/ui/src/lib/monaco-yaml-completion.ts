@@ -69,7 +69,7 @@ export function registerPerfscaleYamlCompletion(monaco: Monaco) {
           "std/tcp-exchange@v1", "std/udp-send@v1", "std/sleep@v1",
           "std/check@v1", "std/thresholds@v1", "std/log@v1",
         ];
-        return { suggestions: actions.map((action) => valueSuggestion(action, `Perfscale action ${action}`)) };
+        return { suggestions: actions.map((action) => ({ ...valueSuggestion(action, `Perfscale action ${action}`), insertText: ` ${action}` })) };
       }
 
       if (property === "method") {

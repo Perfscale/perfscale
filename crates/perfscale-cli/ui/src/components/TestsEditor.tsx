@@ -31,6 +31,7 @@ const TEST_BLOCKS = [
   { id: "check", label: "Check", hint: "assert previous output", icon: Code2, iconCls: "text-emerald-500", text: "  - name: assert response\n    use: std/check@v1\n    with:\n      status: 200\n" },
   { id: "thresholds", label: "SLO thresholds", hint: "after: std/thresholds@v1", icon: Braces, iconCls: "text-emerald-500", text: "after:\n  - name: slo gate\n    use: std/thresholds@v1\n    with:\n      http_req_duration: [\"p95<500\"]\n      http_req_failed: [\"rate<0.01\"]\n" },
   { id: "variables", label: "Variables", hint: "static test variables", icon: Braces, iconCls: "text-purple-500", text: "variables:\n  api_url: https://api.example.com\n" },
+  { id: "shared-variables", label: "Shared variables", hint: "cross-VU mutable state", icon: Braces, iconCls: "text-fuchsia-500", text: "shared_variables:\n  pending_orders: []\n  approved_count: 0\n" },
 ];
 
 export function TestsEditor() {

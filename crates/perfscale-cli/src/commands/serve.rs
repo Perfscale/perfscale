@@ -403,6 +403,15 @@ async fn tests_run(
             Json(serde_json::json!({ "error": error.to_string() })),
         );
     }
+    let directory = match directory.canonicalize() {
+        Ok(directory) => directory,
+        Err(error) => {
+            return (
+                axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({ "error": error.to_string() })),
+            )
+        }
+    };
     let executable = match std::env::current_exe() {
         Ok(path) => path,
         Err(error) => {
