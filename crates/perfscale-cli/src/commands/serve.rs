@@ -636,6 +636,35 @@ async fn local_info(State(state): State<AppState>) -> Json<serde_json::Value> {
     }))
 }
 
+fn dashboard_path(state: &AppState) -> Option<std::path::PathBuf> {
+    let directory = state.data_dir.as_ref()?;
+    Some(if directory.file_name().is_some_and(|name| name == "serve") {
+        directory.parent().unwrap_or(directory).join("dashboard.json")
+    } else {
+        directory.join("dashboard.json")
+    })
+}
+
+async fn dashboard_get(State(state): State<AppState>) -> Json<serde_json::Value> {
+    Json(dashboard_path(&state)
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .and_then(|contents| serde_json::from_str(&contents).ok())
+        .unwrap_or_else(|| serde_json::json!({ "panels": [] })))
+}
+
+async fn dashboard_put(
+    State(state): State<AppState>,
+    Json(dashboard): Json<serde_json::Value>,
+) -> axum::http::StatusCode {
+    let Some(path) = dashboard_path(&state) else { return axum::http::StatusCode::BAD_REQUEST };
+    if let Some(parent) = path.parent() { let _ = std::fs::create_dir_all(parent); }
+    match serde_json::to_string_pretty(&dashboard).map_err(std::io::Error::other)
+        .and_then(|contents| std::fs::write(path, contents)) {
+        Ok(()) => axum::http::StatusCode::NO_CONTENT,
+        Err(_) => axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+    }
+}
+
 async fn settings_get(State(state): State<AppState>) -> Json<serde_json::Value> {
     let settings = state
         .data_dir
@@ -711,6 +740,7 @@ fn app_with_state(ui: bool, state: AppState) -> Router {
         .route("/api/v1/local", get(local_info))
         .route("/api/v1/events", get(events_list))
         .route("/api/v1/settings", get(settings_get).put(settings_put))
+        .route("/api/v1/dashboard", get(dashboard_get).put(dashboard_put))
         .route(
             "/api/v1/configurations",
             get(configurations_list).post(configurations_create),
