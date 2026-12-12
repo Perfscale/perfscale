@@ -21,6 +21,12 @@ Release notes for the next release, written as features land.
   lookups no longer take a process-wide lock per request, and VU exit now
   closes `pool: dedicated` HTTP/3 connections that used to stay open. No YAML
   changes.
+- **Response bodies are skipped when nothing reads them**: a step whose
+  `check:` looks only at `status` / `duration_ms_lt` (and has no `outputs:`,
+  no `__last__` reader, no `http_debug`) now reads the body off the socket
+  without keeping, decoding or copying it — like k6's `discardResponseBodies`,
+  but automatic. Checks also stop cloning the response they inspect and, with
+  `--quiet`, stop formatting passing-check lines that were thrown away.
 
 - **Local control-plane workspace**: `perfscale serve` now mirrors the
   Controlplane information architecture with Machines, Configurations, Tests,

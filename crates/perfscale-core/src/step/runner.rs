@@ -2302,7 +2302,7 @@ async fn execute_step(
         && step.with.as_ref().is_none_or(|w| !has_dollar_brace(w));
     ctx.lean_output = !ctx.test_reads_last
         && step.outputs.is_none()
-        && step.check.is_none()
+        && checks_read_only_lean_fields(step.check.as_ref())
         && !http_debug_errors;
 
     let step_start = Instant::now();
@@ -2488,6 +2488,20 @@ fn has_dollar_brace(v: &Value) -> bool {
         Value::Object(m) => m.values().any(has_dollar_brace),
         Value::Array(a) => a.iter().any(has_dollar_brace),
         _ => false,
+    }
+}
+
+/// Whether a step's inline `check:` reads only what the lean output keeps
+/// (`status`, `duration_ms`) — then the response body and headers are
+/// discarded like k6's `discardResponseBodies`, without the user opting in.
+/// `on:` addresses another variable, never this step's body.
+fn checks_read_only_lean_fields(check: Option<&Value>) -> bool {
+    match check {
+        None => true,
+        Some(Value::Object(m)) => m
+            .keys()
+            .all(|k| matches!(k.as_str(), "status" | "duration_ms_lt" | "on")),
+        Some(_) => false,
     }
 }
 
@@ -3252,6 +3266,25 @@ mod tests {
         };
         let lines = run_and_collect(steps, config, false).await;
         assert!(lines.iter().any(|l| l.text == "status was 200"));
+    }
+
+    #[test]
+    fn status_and_duration_checks_keep_lean_output() {
+        assert!(checks_read_only_lean_fields(None));
+        assert!(checks_read_only_lean_fields(Some(
+            &json!({ "status": 200 })
+        )));
+        assert!(checks_read_only_lean_fields(Some(
+            &json!({ "status": 200, "duration_ms_lt": 50, "on": "other" })
+        )));
+        // Anything that reads the body (or messages) needs the full output.
+        assert!(!checks_read_only_lean_fields(Some(
+            &json!({ "status": 200, "body_contains": "ok" })
+        )));
+        assert!(!checks_read_only_lean_fields(Some(
+            &json!({ "message_contains": "x" })
+        )));
+        assert!(!checks_read_only_lean_fields(Some(&json!("status"))));
     }
 
     #[tokio::test]

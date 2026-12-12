@@ -689,14 +689,19 @@ pub(crate) fn tcp_udp_err(proto: &str, addr: &str, detail: &str, duration_ms: f6
 //   messages_count_gte – the messages list has at least N entries
 
 fn check_action(params: &Value, ctx: &Context, step_name: &str) -> ActionOutput {
+    static NULL: Value = Value::Null;
     let on_var = params.get("on").and_then(|v| v.as_str());
-    let target = on_var
+    // Borrowed: a check reads the target, it never needs its own copy of a
+    // response (body included) on every iteration.
+    let target: &Value = on_var
         .and_then(|path| resolve_check_target(ctx, path))
-        .or_else(|| ctx.vars.get("__last__").map(|v| (**v).clone()))
-        .unwrap_or(Value::Null);
+        .or_else(|| ctx.vars.get("__last__").map(|v| &**v))
+        .unwrap_or(&NULL);
 
     let mut all_pass = true;
     let mut logs = Vec::new();
+    // `--quiet` drops passing check lines anyway: don't format them.
+    let keep = |ok: bool| !ok || !ctx.quiet;
 
     for (key, expected) in params.as_object().into_iter().flatten() {
         if key == "on" {
@@ -710,10 +715,12 @@ fn check_action(params: &Value, ctx: &Context, step_name: &str) -> ActionOutput 
                 let ok = got == want;
                 (
                     ok,
-                    format!(
-                        "status=={want} → {} (got {got})",
-                        if ok { "PASS" } else { "FAIL" }
-                    ),
+                    keep(ok).then(|| {
+                        format!(
+                            "status=={want} → {} (got {got})",
+                            if ok { "PASS" } else { "FAIL" }
+                        )
+                    }),
                 )
             }
             "duration_ms_lt" => {
@@ -722,10 +729,12 @@ fn check_action(params: &Value, ctx: &Context, step_name: &str) -> ActionOutput 
                 let ok = got < want;
                 (
                     ok,
-                    format!(
-                        "duration<{want}ms → {} ({got:.2}ms)",
-                        if ok { "PASS" } else { "FAIL" }
-                    ),
+                    keep(ok).then(|| {
+                        format!(
+                            "duration<{want}ms → {} ({got:.2}ms)",
+                            if ok { "PASS" } else { "FAIL" }
+                        )
+                    }),
                 )
             }
             "body_contains" => {
@@ -734,59 +743,69 @@ fn check_action(params: &Value, ctx: &Context, step_name: &str) -> ActionOutput 
                 let ok = body.contains(want);
                 (
                     ok,
-                    format!(
-                        "body contains {:?} → {}",
-                        want,
-                        if ok { "PASS" } else { "FAIL" }
-                    ),
+                    keep(ok).then(|| {
+                        format!(
+                            "body contains {:?} → {}",
+                            want,
+                            if ok { "PASS" } else { "FAIL" }
+                        )
+                    }),
                 )
             }
             "message_contains" => {
                 let want = expected.as_str().unwrap_or("");
-                let ok = message_candidates(&target)
+                let ok = message_candidates(target)
                     .iter()
                     .any(|m| message_text(m).contains(want));
                 (
                     ok,
-                    format!(
-                        "some message contains {:?} → {}",
-                        want,
-                        if ok { "PASS" } else { "FAIL" }
-                    ),
+                    keep(ok).then(|| {
+                        format!(
+                            "some message contains {:?} → {}",
+                            want,
+                            if ok { "PASS" } else { "FAIL" }
+                        )
+                    }),
                 )
             }
             "message_matches" => {
-                let ok = message_candidates(&target)
+                let ok = message_candidates(target)
                     .iter()
                     .any(|m| message_json_matches(expected, m));
                 (
                     ok,
-                    format!(
-                        "some message matches {expected} → {}",
-                        if ok { "PASS" } else { "FAIL" }
-                    ),
+                    keep(ok).then(|| {
+                        format!(
+                            "some message matches {expected} → {}",
+                            if ok { "PASS" } else { "FAIL" }
+                        )
+                    }),
                 )
             }
             "messages_count_gte" => {
-                let got = message_candidates(&target).len() as u64;
+                let got = message_candidates(target).len() as u64;
                 let want = expected.as_u64().unwrap_or(u64::MAX);
                 let ok = got >= want;
                 (
                     ok,
-                    format!(
-                        "messages count>={want} → {} (got {got})",
-                        if ok { "PASS" } else { "FAIL" }
-                    ),
+                    keep(ok).then(|| {
+                        format!(
+                            "messages count>={want} → {} (got {got})",
+                            if ok { "PASS" } else { "FAIL" }
+                        )
+                    }),
                 )
             }
-            other => (false, format!("unknown check type '{other}'")),
+            other => (false, Some(format!("unknown check type '{other}'"))),
         };
 
         all_pass &= pass;
-        logs.push((
-            if pass { LogTag::Out } else { LogTag::Err },
-            format!("[check] {step_name}: {detail}"),
-        ));
+        if let Some(detail) = detail {
+            logs.push((
+                if pass { LogTag::Out } else { LogTag::Err },
+                format!("[check] {step_name}: {detail}"),
+            ));
+        }
     }
 
     ActionOutput {
@@ -800,7 +819,7 @@ fn check_action(params: &Value, ctx: &Context, step_name: &str) -> ActionOutput 
 /// Resolve the `on:` path — a variable name, optionally descending into the
 /// stored value one JSON level per `.` (array indices included), so
 /// `on: got.messages.0` checks a single message.
-fn resolve_check_target(ctx: &Context, path: &str) -> Option<Value> {
+fn resolve_check_target<'a>(ctx: &'a Context, path: &str) -> Option<&'a Value> {
     let mut segments = path.split('.');
     let mut current = ctx.vars.get(segments.next()?).map(|v| &**v)?;
     for seg in segments {
@@ -809,7 +828,7 @@ fn resolve_check_target(ctx: &Context, path: &str) -> Option<Value> {
             other => other.get(seg)?,
         };
     }
-    Some(current.clone())
+    Some(current)
 }
 
 /// The messages a message-assert quantifies over: the target's `messages`
