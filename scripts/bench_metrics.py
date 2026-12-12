@@ -639,6 +639,16 @@ def parse_h2load_text(content):
     out["parse_ok"] = 1 if total else 0
     return out
 
+def parse_k6_arrival_text(content):
+    """Parse a k6 constant-arrival-rate summary for the latency suite: the
+    usual `parse_text` fields (latency from `http_req_duration`, i.e. measured
+    from the actual send, not the scheduled start) plus `dropped_iterations`
+    as `dropped` — k6 drops permits a saturated VU pool cannot take."""
+    out = parse_text(content)
+    m = re.search(r"dropped_iterations[.\s]*:\s*(\d+)", content)
+    return out, {"dropped": int(m.group(1)) if m else 0}
+
+
 def parse_arrival_text(content):
     """Parse a perfscale arrival-rate summary for the latency suite: counts
     and errors as `parse_text`, but the latency fields come from the
@@ -759,6 +769,9 @@ def cmd_parse(kind, path):
         elif kind == "zrk-json":
             with open(path, encoding="utf-8", errors="replace") as f:
                 metrics, extra = parse_zrk_json(f.read())
+        elif kind == "k6-arrival-text":
+            with open(path, encoding="utf-8", errors="replace") as f:
+                metrics, extra = parse_k6_arrival_text(f.read())
         elif kind == "arrival-text":
             with open(path, encoding="utf-8", errors="replace") as f:
                 metrics, extra = parse_arrival_text(f.read())

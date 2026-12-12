@@ -727,6 +727,54 @@ export default function () {
 }
 EOF
 
+# k6's default open model: constant-arrival-rate drops iterations when the
+# pre-allocated pool is busy (the k6-style twin of perfscale-drop).
+cat >"$WORKDIR/script-arrival.js" <<'EOF'
+import http from 'k6/http';
+export const options = {
+  scenarios: {
+    fixed: {
+      executor: 'constant-arrival-rate',
+      rate: Number(__ENV.BENCH_RATE),
+      timeUnit: '1s',
+      duration: __ENV.BENCH_DURATION,
+      preAllocatedVUs: Number(__ENV.BENCH_VUS),
+      maxVUs: Number(__ENV.BENCH_VUS),
+    },
+  },
+  summaryTrendStats: ['avg', 'min', 'med', 'max', 'p(50)', 'p(90)', 'p(95)', 'p(99)'],
+};
+export default function () {
+  http.get(__ENV.BENCH_TARGET);
+}
+EOF
+
+# k6 native gRPC, shaped like perfscale's "channel unary": one channel per
+# iteration, BENCH_CALLS unary calls over it. Counter names match the
+# perfscale summary so parse_grpc_text reads both.
+cat >"$WORKDIR/script-grpc.js" <<'EOF'
+import grpc from 'k6/net/grpc';
+import { Counter } from 'k6/metrics';
+const sent = new Counter('grpc_msgs_sent');
+const failed = new Counter('grpc_req_failed');
+const client = new grpc.Client();
+client.load([__ENV.BENCH_PROTO_DIR], 'echo.proto');
+export const options = {
+  vus: Number(__ENV.BENCH_VUS || 1),
+  duration: __ENV.BENCH_DURATION || '10s',
+  summaryTrendStats: ['avg', 'min', 'med', 'max', 'p(50)', 'p(90)', 'p(95)', 'p(99)'],
+};
+export default function () {
+  client.connect(__ENV.BENCH_GRPC_ADDR, { plaintext: true });
+  for (let i = 0; i < Number(__ENV.BENCH_CALLS || 1); i++) {
+    const res = client.invoke('perfscale.test.v1.Echo/Unary', { message: 'ping' });
+    sent.add(1);
+    if (!res || res.status !== grpc.StatusOK) failed.add(1);
+  }
+  client.close();
+}
+EOF
+
 cat >"$WORKDIR/locustfile.py" <<'EOF'
 import os
 
@@ -2577,14 +2625,16 @@ if has_suite latency; then
     echo "| Engine | Achieved RPS | p50 ms | p90 ms | p99 ms | max ms | Dropped | CPU (u+s) |"
     echo "|---|---:|---:|---:|---:|---:|---:|---:|"
   } >>"$OUTPUT"
-  for engine in zrk perfscale-co perfscale-drop; do
+  for engine in zrk perfscale-co perfscale-drop k6-drop; do
     [[ "$engine" == zrk && "$HAS_ZRK" != 1 ]] && continue
+    [[ "$engine" == k6-drop && "$HAS_K6" != 1 ]] && continue
     echo "  $engine" >&2
     dropped=0
     case "$engine" in
       zrk) measure "zrk-lat" "$(cmd_zrk_native "$LAT_CONNS" "$LAT_DURATION" "$LAT_RATE")" zrk-json ;;
       perfscale-co) measure "perfscale-co-lat" "$BIN run -f $WORKDIR/yaml-get.yaml -c $WORKDIR/lat-co.yaml --quiet" arrival-text ;;
       perfscale-drop) measure "perfscale-drop-lat" "$BIN run -f $WORKDIR/yaml-get.yaml -c $WORKDIR/lat-drop.yaml --quiet" arrival-text ;;
+      k6-drop) measure "k6-drop-lat" "env BENCH_RATE=$LAT_RATE BENCH_VUS=$LAT_CONNS BENCH_DURATION=$LAT_DURATION BENCH_TARGET=$TARGET/health k6 run --quiet $WORKDIR/script-arrival.js" k6-arrival-text ;;
     esac
     json_row latency.json "$engine"
     cpu_total=$(awk "BEGIN{printf \"%.1fs\", ${T_USER_S:-0}+${T_SYS_S:-0}}")
@@ -2599,7 +2649,9 @@ if has_suite latency; then
     echo "**perfscale-drop** is the default k6-style arrival, which drops permits"
     echo "a saturated pool cannot take — its tail looks shorter by exactly the"
     echo "requests in the Dropped column. Achieved RPS includes the 1s ramp for"
-    echo "the perfscale rows._"
+    echo "the perfscale rows. **k6-drop** is k6's constant-arrival-rate executor"
+    echo "(same pool size, no ramp); its latency is \`http_req_duration\`, timed"
+    echo "from the actual send rather than the scheduled start._"
   } >>"$OUTPUT"
 fi
 
@@ -3010,6 +3062,13 @@ if has_suite grpc && [[ "$HAS_GRPC" == 1 ]]; then
   measure "grpc-bidi" "$(cmd_yaml "$VUS" "$GRPC_DURATION" "$WORKDIR/yaml-grpc-bidi.yaml")" grpc-stream-text
   json_row grpc.json "perfscale (bidi)"
   echo "| perfscale (bidi x${GRPC_STREAM_MESSAGES}) | $requests | $rps | $p95_ms | $err_pct% | $(cpu_per_req "$requests") µs | $T_RSS |" >>"$OUTPUT"
+  if [[ "$HAS_K6" == 1 ]]; then
+    echo "  k6 (channel unary)" >&2
+    measure "grpc-k6" "env BENCH_VUS=$VUS BENCH_DURATION=$GRPC_DURATION BENCH_CALLS=$GRPC_WARM_CALLS BENCH_GRPC_ADDR=$GRPC_ADDR BENCH_PROTO_DIR=$ROOT/crates/perfscale-core/proto k6 run --quiet $WORKDIR/script-grpc.js" grpc-text
+    json_row grpc.json "k6 (channel unary)"
+    awk "BEGIN { exit !($err_pct > 0) }" && strict_fail "k6 gRPC client reported $err_pct% errors"
+    echo "| k6 (channel unary x${GRPC_WARM_CALLS}) | $requests | $rps | $p95_ms | $err_pct% | $(cpu_per_req "$requests") µs | $T_RSS |" >>"$OUTPUT"
+  fi
   if [[ "$SYT_ON" == 1 ]]; then
     tw_settle "${GRPC_ADDR##*:}" grpc
     echo "  $SYT_LABEL" >&2
@@ -3025,7 +3084,8 @@ if has_suite grpc && [[ "$HAS_GRPC" == 1 ]]; then
     echo "${GRPC_STREAM_MESSAGES} messages on one stream. All rows use the"
     echo "repo's \`grpc_echo_server\` (plaintext, reflection cached per run)."
     echo "Stream latency is send→receive RTT; unary latency is request duration."
-    echo "No k6 row: k6's gRPC module would measure k6, not this engine._"
+    echo "The k6 row is k6's native \`k6/net/grpc\` client in the same shape as"
+    echo "channel unary (one channel per iteration, ${GRPC_WARM_CALLS} calls)._"
     if [[ "$SYT_ON" == 1 ]]; then
       echo
       echo "_SyTester's gRPC row (gen-grpc-unary plan, echo.proto uploaded as a"

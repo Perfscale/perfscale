@@ -12,6 +12,9 @@ on:
       scenario:
         description: "Scenario to run, or all"
         default: "all"
+      rss_growth_limit:
+        description: "Fail when peak RSS after warm-up exceeds the warm-up RSS by more than this many percent"
+        default: "100"
   schedule:
     - cron: "17 2 * * *"
 
@@ -25,7 +28,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: ${{ fromJSON((github.event_name == 'schedule' || inputs.scenario == 'all') && '["raw","tls","auth","http2","http3","grpc","websocket","sql","pubsub","llm"]' || format('["{0}"]', inputs.scenario)) }}
+        scenario: ${{ fromJSON((github.event_name == 'schedule' || inputs.scenario == 'all') && '["http","raw","tls","auth","http2","http3","grpc","websocket","sql","pubsub","llm"]' || format('["{0}"]', inputs.scenario)) }}
     services:
       nats:
         image: nats:2.15-alpine
@@ -60,8 +63,8 @@ jobs:
         run: |
           target/release/examples/grpc_echo_server &
           echo $! > /tmp/perfscale-soak-target.pid
-      - name: Start WebSocket target
-        if: matrix.scenario == 'websocket'
+      - name: Start HTTP/WebSocket target
+        if: matrix.scenario == 'http' || matrix.scenario == 'websocket'
         run: |
           target/release/perfscale serve --port 7999 &
           echo $! > /tmp/perfscale-soak-target.pid
@@ -90,7 +93,7 @@ jobs:
               nc -z 127.0.0.1 "${{ matrix.scenario == 'http2' && 50053 || 50052 }}" && exit 0
             elif [ "${{ matrix.scenario }}" = grpc ]; then
               nc -z 127.0.0.1 50051 && exit 0
-            elif [ "${{ matrix.scenario }}" = websocket ]; then
+            elif [ "${{ matrix.scenario }}" = websocket ] || [ "${{ matrix.scenario }}" = http ]; then
               curl -fs http://127.0.0.1:7999/health && exit 0
             elif [ "${{ matrix.scenario }}" = pubsub ]; then
               nc -z 127.0.0.1 4222 && exit 0
@@ -116,13 +119,48 @@ jobs:
           target/release/perfscale run \
             -c /tmp/perfscale-soak-config.yaml \
             -f "examples/soak/${{ matrix.scenario }}.test.yaml" \
-            --summary-export "soak-${{ matrix.scenario }}.json"
+            --summary-export "soak-${{ matrix.scenario }}.json" &
+          pid=$!
+          # RSS of the load generator itself, sampled every 15s: a leak shows
+          # up as steady growth after warm-up, which a summary never reveals.
+          echo "elapsed_s,rss_kib" > "soak-${{ matrix.scenario }}-rss.csv"
+          start=$(date +%s)
+          while kill -0 "$pid" 2>/dev/null; do
+            rss=$(ps -o rss= -p "$pid" 2>/dev/null | tr -d ' ')
+            [ -n "$rss" ] && echo "$(( $(date +%s) - start )),$rss" >> "soak-${{ matrix.scenario }}-rss.csv"
+            sleep 15
+          done
+          wait "$pid"
+      - name: Check RSS drift
+        if: success()
+        env:
+          LIMIT: ${{ inputs.rss_growth_limit || '100' }}
+        run: |
+          # Warm-up = the first 10% of samples (pools, caches and histograms
+          # fill there); growth is the post-warm-up peak against its end.
+          python3 - "soak-${{ matrix.scenario }}-rss.csv" "$LIMIT" <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
+          import csv, sys
+          rows = [int(r["rss_kib"]) for r in csv.DictReader(open(sys.argv[1]))]
+          limit = float(sys.argv[2])
+          if len(rows) < 10:
+              print(f"RSS drift: only {len(rows)} samples, skipped")
+              sys.exit(0)
+          warm = max(1, len(rows) // 10)
+          base, peak, last = rows[warm - 1], max(rows[warm:]), rows[-1]
+          growth = (peak - base) / base * 100
+          print(f"### RSS drift: ${{ matrix.scenario }}")
+          print(f"warm-up {base / 1024:.1f} MiB → peak {peak / 1024:.1f} MiB, end {last / 1024:.1f} MiB "
+                f"({growth:+.1f}%, limit {limit:.0f}%, {len(rows)} samples)")
+          sys.exit(1 if growth > limit else 0)
+          PY
       - name: Upload result
         if: always()
         uses: actions/upload-artifact@v5
         with:
           name: soak-${{ matrix.scenario }}-${{ github.run_id }}
-          path: soak-${{ matrix.scenario }}.json
+          path: |
+            soak-${{ matrix.scenario }}.json
+            soak-${{ matrix.scenario }}-rss.csv
           if-no-files-found: warn
           retention-days: 30
       - name: Stop target
