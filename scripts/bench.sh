@@ -119,7 +119,7 @@ set -euo pipefail
 # warm-up → measured plan → report → kill); CPU/RSS cover the JVM lifetime.
 #
 # APPS selects the competitor engines (default: all of "k6 jmeter locust
-# sytester gcannon zrk"; perfscale's own rows always run). An unknown suite or app name
+# sytester gcannon zrk oha h2load"; perfscale's own rows always run). An unknown suite or app name
 # is an error (exit 2).
 # Scenarios whose engine isn't selected or isn't on PATH are skipped, not
 # failed. hyperfine is
@@ -143,7 +143,7 @@ DEFAULT_SUITES="overhead throughput startup scaling saturation latency yaml ws b
 SUITES="${SUITES:-$DEFAULT_SUITES}"
 # Competitor engines whose rows join the tables, space-separated (perfscale's
 # own rows always run). k6 also gates its custom xk6-sql / xk6-nats builds.
-KNOWN_APPS="k6 jmeter locust sytester gcannon zrk"
+KNOWN_APPS="k6 jmeter locust sytester gcannon zrk oha h2load"
 APPS="${APPS:-$KNOWN_APPS}"
 
 STARTUP_DURATION="${STARTUP_DURATION:-1s}"
@@ -316,6 +316,12 @@ HAS_GCANNON=$(probe_app gcannon)
 # generator (its Latency-1M profile) — runs --closed in throughput/saturation
 # and -R (fixed rate) in the latency suite.
 HAS_ZRK=$(probe_app zrk)
+# oha (github.com/hatoo/oha, Rust/hyper) and h2load (nghttp2): independent
+# HTTP/1.1 + HTTP/2 clients for the http2 suite. oha's HTTP/3 needs a build
+# with the `http3` feature (OHA_H3_BIN); the release binary has no QUIC.
+HAS_OHA=$(probe_app oha)
+HAS_H2LOAD=$(probe_app h2load)
+OHA_H3_BIN="${OHA_H3_BIN:-$ROOT/target/oha-h3/bin/oha}"
 command -v hyperfine >/dev/null 2>&1 && HAS_HYPERFINE=1
 
 # perfscale's wasm engine (scripts/build-wasm.sh nodejs) under node — the
@@ -511,6 +517,19 @@ EOF
 fi
 
 if has_suite http2; then
+  # HTTP/2 negotiated by ALPN over TLS — the same transport k6 / oha / h2load
+  # use against serve --tls, so client costs compare like for like.
+  cat >"$WORKDIR/yaml-http2-tls.yaml" <<EOF
+steps:
+  - name: HTTP/2 TLS health
+    use: std/http@v1
+    with:
+      url: "${TLS_TARGET}/health"
+      version: "http2"
+      insecure: true
+    check:
+      status: 200
+EOF
   for version in http1 http2-prior; do
     cat >"$WORKDIR/yaml-$version.yaml" <<EOF
 steps:
@@ -705,6 +724,54 @@ export const options = {
 };
 export default function () {
   http.get(__ENV.BENCH_TARGET);
+}
+EOF
+
+# k6's default open model: constant-arrival-rate drops iterations when the
+# pre-allocated pool is busy (the k6-style twin of perfscale-drop).
+cat >"$WORKDIR/script-arrival.js" <<'EOF'
+import http from 'k6/http';
+export const options = {
+  scenarios: {
+    fixed: {
+      executor: 'constant-arrival-rate',
+      rate: Number(__ENV.BENCH_RATE),
+      timeUnit: '1s',
+      duration: __ENV.BENCH_DURATION,
+      preAllocatedVUs: Number(__ENV.BENCH_VUS),
+      maxVUs: Number(__ENV.BENCH_VUS),
+    },
+  },
+  summaryTrendStats: ['avg', 'min', 'med', 'max', 'p(50)', 'p(90)', 'p(95)', 'p(99)'],
+};
+export default function () {
+  http.get(__ENV.BENCH_TARGET);
+}
+EOF
+
+# k6 native gRPC, shaped like perfscale's "channel unary": one channel per
+# iteration, BENCH_CALLS unary calls over it. Counter names match the
+# perfscale summary so parse_grpc_text reads both.
+cat >"$WORKDIR/script-grpc.js" <<'EOF'
+import grpc from 'k6/net/grpc';
+import { Counter } from 'k6/metrics';
+const sent = new Counter('grpc_msgs_sent');
+const failed = new Counter('grpc_req_failed');
+const client = new grpc.Client();
+client.load([__ENV.BENCH_PROTO_DIR], 'echo.proto');
+export const options = {
+  vus: Number(__ENV.BENCH_VUS || 1),
+  duration: __ENV.BENCH_DURATION || '10s',
+  summaryTrendStats: ['avg', 'min', 'med', 'max', 'p(50)', 'p(90)', 'p(95)', 'p(99)'],
+};
+export default function () {
+  client.connect(__ENV.BENCH_GRPC_ADDR, { plaintext: true });
+  for (let i = 0; i < Number(__ENV.BENCH_CALLS || 1); i++) {
+    const res = client.invoke('perfscale.test.v1.Echo/Unary', { message: 'ping' });
+    sent.add(1);
+    if (!res || res.status !== grpc.StatusOK) failed.add(1);
+  }
+  client.close();
 }
 EOF
 
@@ -2558,14 +2625,16 @@ if has_suite latency; then
     echo "| Engine | Achieved RPS | p50 ms | p90 ms | p99 ms | max ms | Dropped | CPU (u+s) |"
     echo "|---|---:|---:|---:|---:|---:|---:|---:|"
   } >>"$OUTPUT"
-  for engine in zrk perfscale-co perfscale-drop; do
+  for engine in zrk perfscale-co perfscale-drop k6-drop; do
     [[ "$engine" == zrk && "$HAS_ZRK" != 1 ]] && continue
+    [[ "$engine" == k6-drop && "$HAS_K6" != 1 ]] && continue
     echo "  $engine" >&2
     dropped=0
     case "$engine" in
       zrk) measure "zrk-lat" "$(cmd_zrk_native "$LAT_CONNS" "$LAT_DURATION" "$LAT_RATE")" zrk-json ;;
       perfscale-co) measure "perfscale-co-lat" "$BIN run -f $WORKDIR/yaml-get.yaml -c $WORKDIR/lat-co.yaml --quiet" arrival-text ;;
       perfscale-drop) measure "perfscale-drop-lat" "$BIN run -f $WORKDIR/yaml-get.yaml -c $WORKDIR/lat-drop.yaml --quiet" arrival-text ;;
+      k6-drop) measure "k6-drop-lat" "env BENCH_RATE=$LAT_RATE BENCH_VUS=$LAT_CONNS BENCH_DURATION=$LAT_DURATION BENCH_TARGET=$TARGET/health k6 run --quiet $WORKDIR/script-arrival.js" k6-arrival-text ;;
     esac
     json_row latency.json "$engine"
     cpu_total=$(awk "BEGIN{printf \"%.1fs\", ${T_USER_S:-0}+${T_SYS_S:-0}}")
@@ -2580,7 +2649,9 @@ if has_suite latency; then
     echo "**perfscale-drop** is the default k6-style arrival, which drops permits"
     echo "a saturated pool cannot take — its tail looks shorter by exactly the"
     echo "requests in the Dropped column. Achieved RPS includes the 1s ramp for"
-    echo "the perfscale rows._"
+    echo "the perfscale rows. **k6-drop** is k6's constant-arrival-rate executor"
+    echo "(same pool size, no ramp); its latency is \`http_req_duration\`, timed"
+    echo "from the actual send rather than the scheduled start._"
   } >>"$OUTPUT"
 fi
 
@@ -2991,6 +3062,13 @@ if has_suite grpc && [[ "$HAS_GRPC" == 1 ]]; then
   measure "grpc-bidi" "$(cmd_yaml "$VUS" "$GRPC_DURATION" "$WORKDIR/yaml-grpc-bidi.yaml")" grpc-stream-text
   json_row grpc.json "perfscale (bidi)"
   echo "| perfscale (bidi x${GRPC_STREAM_MESSAGES}) | $requests | $rps | $p95_ms | $err_pct% | $(cpu_per_req "$requests") µs | $T_RSS |" >>"$OUTPUT"
+  if [[ "$HAS_K6" == 1 ]]; then
+    echo "  k6 (channel unary)" >&2
+    measure "grpc-k6" "env BENCH_VUS=$VUS BENCH_DURATION=$GRPC_DURATION BENCH_CALLS=$GRPC_WARM_CALLS BENCH_GRPC_ADDR=$GRPC_ADDR BENCH_PROTO_DIR=$ROOT/crates/perfscale-core/proto k6 run --quiet $WORKDIR/script-grpc.js" grpc-text
+    json_row grpc.json "k6 (channel unary)"
+    awk "BEGIN { exit !($err_pct > 0) }" && strict_fail "k6 gRPC client reported $err_pct% errors"
+    echo "| k6 (channel unary x${GRPC_WARM_CALLS}) | $requests | $rps | $p95_ms | $err_pct% | $(cpu_per_req "$requests") µs | $T_RSS |" >>"$OUTPUT"
+  fi
   if [[ "$SYT_ON" == 1 ]]; then
     tw_settle "${GRPC_ADDR##*:}" grpc
     echo "  $SYT_LABEL" >&2
@@ -3006,7 +3084,8 @@ if has_suite grpc && [[ "$HAS_GRPC" == 1 ]]; then
     echo "${GRPC_STREAM_MESSAGES} messages on one stream. All rows use the"
     echo "repo's \`grpc_echo_server\` (plaintext, reflection cached per run)."
     echo "Stream latency is send→receive RTT; unary latency is request duration."
-    echo "No k6 row: k6's gRPC module would measure k6, not this engine._"
+    echo "The k6 row is k6's native \`k6/net/grpc\` client in the same shape as"
+    echo "channel unary (one channel per iteration, ${GRPC_WARM_CALLS} calls)._"
     if [[ "$SYT_ON" == 1 ]]; then
       echo
       echo "_SyTester's gRPC row (gen-grpc-unary plan, echo.proto uploaded as a"
@@ -3057,6 +3136,44 @@ if has_suite http2 && [[ "$HAS_H2" == 1 ]]; then
     json_row http2.json "$version"
     echo "| $version | $requests | $rps | $p50_ms | $p95_ms | $p99_ms | $err_pct% | $(cpu_per_req "$requests") µs | $T_RSS |" >>"$OUTPUT"
   done
+  # oha / h2load: one keep-alive connection per VU, no pipelining or extra
+  # streams per connection — the closed-VU model of the perfscale rows.
+  cmd_oha() { # $1 extra flags, $2 url
+    echo "oha --no-tui --output-format json -z $RAW_DURATION -c $VUS $1 $2"
+  }
+  cmd_h2load() { # $1 extra flags, $2 url
+    echo "h2load -D ${RAW_DURATION%s} -c $VUS -m 1 -t $VUS $1 $2"
+  }
+  h2_row() { # $1 label — after measure(): JSON + report row + strict error gate
+    json_row http2.json "$1"
+    awk "BEGIN { exit !($err_pct > 0) }" && strict_fail "$1 reported $err_pct% errors"
+    echo "| $1 | $requests | $rps | $p50_ms | $p95_ms | $p99_ms | $err_pct% | $(cpu_per_req "$requests") µs | $T_RSS |" >>"$OUTPUT"
+  }
+  if [[ "$HAS_OHA" == 1 ]]; then
+    measure "http2-oha-h1" "$(cmd_oha "" "http://${H2_ADDR}/health")" oha-json
+    h2_row "oha (HTTP/1.1)"
+    measure "http2-oha-h2c" "$(cmd_oha "--http2" "http://${H2_ADDR}/health")" oha-json
+    h2_row "oha (HTTP/2 prior)"
+  fi
+  if [[ "$HAS_H2LOAD" == 1 ]]; then
+    measure "http2-h2load-h1" "$(cmd_h2load "--h1" "http://${H2_ADDR}/health")" h2load-text
+    h2_row "h2load (HTTP/1.1)"
+    measure "http2-h2load-h2c" "$(cmd_h2load "" "http://${H2_ADDR}/health")" h2load-text
+    h2_row "h2load (HTTP/2 prior)"
+  fi
+  if [[ "$HAS_TLS" == 1 ]]; then
+    echo "  http2 (TLS)" >&2
+    measure "http2-tls" "$(cmd_yaml "$VUS" "$RAW_DURATION" "$WORKDIR/yaml-http2-tls.yaml")"
+    h2_row "http2 (TLS)"
+    if [[ "$HAS_OHA" == 1 ]]; then
+      measure "http2-oha-tls" "$(cmd_oha "--http2 --insecure" "$TLS_TARGET/health")" oha-json
+      h2_row "oha (HTTP/2 TLS)"
+    fi
+    if [[ "$HAS_H2LOAD" == 1 ]]; then
+      measure "http2-h2load-tls" "$(cmd_h2load "" "$TLS_TARGET/health")" h2load-text
+      h2_row "h2load (HTTP/2 TLS)"
+    fi
+  fi
   if [[ "$HAS_K6" == 1 && "$HAS_TLS" == 1 ]]; then
     measure "http2-k6" "env BENCH_VUS=$VUS BENCH_DURATION=$RAW_DURATION BENCH_TARGET=$TLS_TARGET/health BENCH_INSECURE=1 k6 run --quiet $WORKDIR/script.js"
     json_row http2.json "k6 (HTTP/2 TLS)"
@@ -3065,9 +3182,10 @@ if has_suite http2 && [[ "$HAS_H2" == 1 ]]; then
   fi
   {
     echo
-    echo "_The perfscale rows call the same h2_server /health endpoint. http1 uses HTTP/1.1;"
-    echo "http2-prior uses HTTP/2 frames without TLS. The independent k6 row negotiates"
-    echo "HTTP/2 over TLS against serve --tls, isolating client implementation costs._"
+    echo "_Cleartext rows (http1, http2-prior and the matching oha / h2load rows) call the"
+    echo "same h2_server /health endpoint. TLS rows (http2 (TLS), oha, h2load, k6) negotiate"
+    echo "HTTP/2 by ALPN against serve --tls. Every client runs one connection per VU and"
+    echo "one request in flight. h2load prints no latency percentiles (shown as 0)._"
   } >>"$OUTPUT"
 fi
 
@@ -3090,6 +3208,14 @@ if has_suite http3 && [[ "$HAS_H3" == 1 ]]; then
     awk "BEGIN { exit !($err_pct > 0) }" && strict_fail "quic-go HTTP/3 client reported $err_pct% errors"
     echo "| quic-go (HTTP/3) | $requests | $rps | $p50_ms | $p95_ms | $p99_ms | $err_pct% | $(cpu_per_req "$requests") µs | $T_RSS |" >>"$OUTPUT"
   fi
+  if [[ -x "$OHA_H3_BIN" ]]; then
+    measure "http3-oha" "$OHA_H3_BIN --no-tui --output-format json -z $RAW_DURATION -c $VUS --http-version 3 --insecure https://$H3_ADDR/health" oha-json
+    json_row http3.json "oha (HTTP/3)"
+    awk "BEGIN { exit !($err_pct > 0) }" && strict_fail "oha HTTP/3 client reported $err_pct% errors"
+    echo "| oha (HTTP/3) | $requests | $rps | $p50_ms | $p95_ms | $p99_ms | $err_pct% | $(cpu_per_req "$requests") µs | $T_RSS |" >>"$OUTPUT"
+  else
+    echo "skipping oha HTTP/3 row: no $OHA_H3_BIN (cargo install oha --features http3)" >&2
+  fi
   measure "http3-multiplexed" "$(cmd_yaml "$H3_MULTIPLEX_VUS" "$RAW_DURATION" "$WORKDIR/yaml-http3-shared.yaml")"
   json_row http3.json "perfscale (multiplexed, $H3_MULTIPLEX_VUS streams)"
   echo "| perfscale (multiplexed, $H3_MULTIPLEX_VUS streams) | $requests | $rps | $p50_ms | $p95_ms | $p99_ms | $err_pct% | $(cpu_per_req "$requests") µs | $T_RSS |" >>"$OUTPUT"
@@ -3102,7 +3228,8 @@ if has_suite http3 && [[ "$HAS_H3" == 1 ]]; then
   {
     echo
     echo "_The target is h3_server with a self-signed certificate and QUIC connection reuse."
-    echo "The independent quic-go client uses the same closed-VU request/response model."
+    echo "The independent quic-go and oha (h3 crate) clients use the same closed-VU"
+    echo "request/response model."
     echo "TLS verification is disabled only for this loopback fixture._"
   } >>"$OUTPUT"
 fi
