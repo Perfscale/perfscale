@@ -12,14 +12,15 @@ Release notes for the next release, written as features land.
   auto-generated notes and the workflow prints a warning.
 -->
 
-- **Faster HTTP/2 and HTTP/3**: `version: http2` and `http2-prior` now run on
-  a native HTTP/2 client (no reqwest/tower layers on the hot path), and every
-  VU holds its own HTTP/2 or HTTP/3 connection per origin on the default
-  `per-vu` pool instead of several VUs sharing one per core — the connection
-  model of a real client, and of h2load / oha. `pool: shared` keeps the old
-  multiplexed behaviour. HTTP/2 and HTTP/3 client lookups no longer take a
-  process-wide lock per request, and VU exit now closes `pool: dedicated`
-  HTTP/3 connections that used to stay open. No YAML changes.
+- **Faster HTTP/2**: `version: http2` and `http2-prior` now run on a native
+  HTTP/2 client (no reqwest/tower layers on the hot path; static steps resend
+  a pre-assembled request), and every VU holds its own HTTP/2 connection per
+  origin on the default `per-vu` pool instead of several VUs sharing one per
+  core — the connection model of a real client, and of h2load / oha.
+  `pool: shared` keeps the old multiplexed behaviour. HTTP/2 and HTTP/3 client
+  lookups no longer take a process-wide lock per request, and VU exit now
+  closes `pool: dedicated` HTTP/3 connections that used to stay open. No YAML
+  changes.
 
 - **Local control-plane workspace**: `perfscale serve` now mirrors the
   Controlplane information architecture with Machines, Configurations, Tests,

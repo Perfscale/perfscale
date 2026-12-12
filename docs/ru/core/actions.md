@@ -31,7 +31,7 @@
 |---|---|---|---|
 | `url` | string | **обязателен** | Абсолютный URL |
 | `method` | string | `GET` | Любой HTTP-метод, включая расширенные методы вроде `QUERY` (безопасный метод с телом, [draft-ietf-httpbis-safe-method-w-body](https://datatracker.ietf.org/doc/draft-ietf-httpbis-safe-method-w-body/)) |
-| `version` | string | `http1` | `http1` / `http1.1`, `http2` (TLS ALPN), `http2-prior` (plaintext HTTP/2 prior knowledge) или `http3` (QUIC, только HTTPS). С пулом по умолчанию `per-vu` (и с `dedicated`) у каждого VU **одно HTTP/2- или HTTP/3-соединение на origin**, как у реального клиента; `shared` мультиплексирует всех VU в одно соединение. Если origin не согласует `h2` для `http2`, запрос уходит по HTTP/1.1. Совместим с `source_ips`. HTTP/3 доступен только в нативной сборке |
+| `version` | string | `http1` | `http1` / `http1.1`, `http2` (TLS ALPN), `http2-prior` (plaintext HTTP/2 prior knowledge) или `http3` (QUIC, только HTTPS). С пулом по умолчанию `per-vu` (и с `dedicated`) у каждого VU **собственное HTTP/2-соединение на origin**, как у реального клиента; `shared` мультиплексирует всех VU в одно. HTTP/3 на `per-vu` мультиплексирует VU шарда в одно QUIC-соединение, на `dedicated` выдаёт каждому VU своё. Если origin не согласует `h2` для `http2`, запрос уходит по HTTP/1.1. Совместим с `source_ips`. HTTP/3 доступен только в нативной сборке |
 | `headers` | object | — | `{ "Name": "Value" }`, значения — только строки |
 | `body` | string \| object | — | Строка → `text/plain`; объект → сериализованный JSON с `application/json`. Взаимоисключающий с `multipart` |
 | `multipart` | array | — | Отправка `multipart/form-data` — см. [Multipart-загрузки](#multipart-загрузки). Взаимоисключающий с `body` |

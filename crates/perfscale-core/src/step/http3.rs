@@ -135,13 +135,14 @@ async fn exchange_inner(request: Http3Request<'_>) -> Result<HttpOutcome, Http3E
             } else {
                 0
             },
-            // `per-vu` and `dedicated` both give each VU its own QUIC
-            // connection — the VU is one client, as for HTTP/1.1 and the
-            // HTTP/2 fast path; `shared` multiplexes every VU on one.
-            vu_id: if request.pool == ClientPool::Shared {
-                0
-            } else {
+            // `dedicated` gives each VU its own QUIC connection. `per-vu`
+            // keeps one per shard: QUIC multiplexes without head-of-line
+            // blocking, and a connection (with its own UDP endpoint) per VU
+            // measured slower in the http3 bench suite.
+            vu_id: if request.pool == ClientPool::Dedicated {
                 request.vu_id
+            } else {
+                0
             },
             source_ip: request.source_ip,
         };
