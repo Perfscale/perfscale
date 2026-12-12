@@ -5,7 +5,7 @@ Subcommands:
   parse <kind> <file>            kind: text | locust-csv | ws-text |
                                  grpc-text | grpc-stream-text | db-text |
                                  pubsub-text | llm-text | tpc-text | jmeter-summary | jmeter-jtl | sytester-json |
-                                 sharedvars-text | gcannon-json | zrk-json |
+                                 sharedvars-text | gcannon-json | zrk-json | oha-json | h2load-text |
                                  arrival-text | specjbb-text | renaissance-text
                                  prints shell-evalable `key=value` lines
   append <json> <label> [k=v..]  append a row object to a JSON array file
@@ -581,6 +581,64 @@ def parse_zrk_json(content):
     return out, {"dropped": 0}
 
 
+def parse_oha_json(content):
+    """Parse oha's `--output-format json` summary (hatoo/oha, Rust/hyper):
+    `summary.requestsPerSec`, `summary.successRate` (0..1) and
+    `latencyPercentiles` / `summary.average` in seconds. Requests are the sum
+    of `statusCodeDistribution`; `errorDistribution` counts transport errors."""
+    out = zeroed()
+    start = content.find("{")
+    if start < 0:
+        out["parse_ok"] = 0
+        return out
+    doc = json.loads(content[start:content.rindex("}") + 1])
+    summary = doc.get("summary") or {}
+    codes = doc.get("statusCodeDistribution") or {}
+    errors = sum(int(v) for v in (doc.get("errorDistribution") or {}).values())
+    ok = sum(int(v) for k, v in codes.items() if str(k).startswith("2"))
+    total = sum(int(v) for v in codes.values()) + errors
+    pct = doc.get("latencyPercentiles") or {}
+    out["requests"] = total
+    out["rps"] = float(summary.get("requestsPerSec") or 0)
+    out["avg_ms"] = float(summary.get("average") or 0) * 1000.0
+    for key, name in (("p50_ms", "p50"), ("p90_ms", "p90"), ("p95_ms", "p95"), ("p99_ms", "p99")):
+        out[key] = float(pct.get(name) or 0) * 1000.0
+    out["min_ms"] = float(summary.get("fastest") or 0) * 1000.0
+    out["max_ms"] = float(summary.get("slowest") or 0) * 1000.0
+    out["err_pct"] = round((total - ok) / total * 100, 2) if total else 0.0
+    out["parse_ok"] = 1 if total else 0
+    return out
+
+
+def parse_h2load_text(content):
+    """Parse h2load (nghttp2) stdout: `finished in 10.00s, 37000.10 req/s`,
+    `requests: N total, … S succeeded, F failed, E errored, T timeout` and the
+    `time for request:` row (min, max, mean, sd). h2load prints no latency
+    percentiles, so p50/p95/p99 stay 0 like gcannon's p95."""
+    out = zeroed()
+
+    def to_ms(tok):
+        m = re.match(r"([0-9.]+)(us|ms|s)$", tok)
+        if not m:
+            return 0.0
+        v = float(m.group(1))
+        return v / 1000.0 if m.group(2) == "us" else v * 1000.0 if m.group(2) == "s" else v
+
+    rate = re.search(r"finished in [0-9.]+m?s, ([0-9.]+) req/s", content)
+    req = re.search(r"requests: (\d+) total, \d+ started, \d+ done, (\d+) succeeded", content)
+    if not rate or not req:
+        out["parse_ok"] = 0
+        return out
+    total, succeeded = int(req.group(1)), int(req.group(2))
+    out["requests"] = total
+    out["rps"] = float(rate.group(1))
+    row = re.search(r"time for request:\s+(\S+)\s+(\S+)\s+(\S+)", content)
+    if row:
+        out["min_ms"], out["max_ms"], out["avg_ms"] = (to_ms(t) for t in row.groups())
+    out["err_pct"] = round((total - succeeded) / total * 100, 2) if total else 0.0
+    out["parse_ok"] = 1 if total else 0
+    return out
+
 def parse_arrival_text(content):
     """Parse a perfscale arrival-rate summary for the latency suite: counts
     and errors as `parse_text`, but the latency fields come from the
@@ -704,6 +762,12 @@ def cmd_parse(kind, path):
         elif kind == "arrival-text":
             with open(path, encoding="utf-8", errors="replace") as f:
                 metrics, extra = parse_arrival_text(f.read())
+        elif kind == "oha-json":
+            with open(path, encoding="utf-8", errors="replace") as f:
+                metrics = parse_oha_json(f.read())
+        elif kind == "h2load-text":
+            with open(path, encoding="utf-8", errors="replace") as f:
+                metrics = parse_h2load_text(f.read())
         elif kind == "gcannon-json":
             with open(path, encoding="utf-8", errors="replace") as f:
                 metrics = parse_gcannon_json(f.read())

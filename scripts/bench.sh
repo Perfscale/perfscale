@@ -119,7 +119,7 @@ set -euo pipefail
 # warm-up → measured plan → report → kill); CPU/RSS cover the JVM lifetime.
 #
 # APPS selects the competitor engines (default: all of "k6 jmeter locust
-# sytester gcannon zrk"; perfscale's own rows always run). An unknown suite or app name
+# sytester gcannon zrk oha h2load"; perfscale's own rows always run). An unknown suite or app name
 # is an error (exit 2).
 # Scenarios whose engine isn't selected or isn't on PATH are skipped, not
 # failed. hyperfine is
@@ -143,7 +143,7 @@ DEFAULT_SUITES="overhead throughput startup scaling saturation latency yaml ws b
 SUITES="${SUITES:-$DEFAULT_SUITES}"
 # Competitor engines whose rows join the tables, space-separated (perfscale's
 # own rows always run). k6 also gates its custom xk6-sql / xk6-nats builds.
-KNOWN_APPS="k6 jmeter locust sytester gcannon zrk"
+KNOWN_APPS="k6 jmeter locust sytester gcannon zrk oha h2load"
 APPS="${APPS:-$KNOWN_APPS}"
 
 STARTUP_DURATION="${STARTUP_DURATION:-1s}"
@@ -316,6 +316,12 @@ HAS_GCANNON=$(probe_app gcannon)
 # generator (its Latency-1M profile) — runs --closed in throughput/saturation
 # and -R (fixed rate) in the latency suite.
 HAS_ZRK=$(probe_app zrk)
+# oha (github.com/hatoo/oha, Rust/hyper) and h2load (nghttp2): independent
+# HTTP/1.1 + HTTP/2 clients for the http2 suite. oha's HTTP/3 needs a build
+# with the `http3` feature (OHA_H3_BIN); the release binary has no QUIC.
+HAS_OHA=$(probe_app oha)
+HAS_H2LOAD=$(probe_app h2load)
+OHA_H3_BIN="${OHA_H3_BIN:-$ROOT/target/oha-h3/bin/oha}"
 command -v hyperfine >/dev/null 2>&1 && HAS_HYPERFINE=1
 
 # perfscale's wasm engine (scripts/build-wasm.sh nodejs) under node — the
@@ -511,6 +517,19 @@ EOF
 fi
 
 if has_suite http2; then
+  # HTTP/2 negotiated by ALPN over TLS — the same transport k6 / oha / h2load
+  # use against serve --tls, so client costs compare like for like.
+  cat >"$WORKDIR/yaml-http2-tls.yaml" <<EOF
+steps:
+  - name: HTTP/2 TLS health
+    use: std/http@v1
+    with:
+      url: "${TLS_TARGET}/health"
+      version: "http2"
+      insecure: true
+    check:
+      status: 200
+EOF
   for version in http1 http2-prior; do
     cat >"$WORKDIR/yaml-$version.yaml" <<EOF
 steps:
@@ -3057,6 +3076,44 @@ if has_suite http2 && [[ "$HAS_H2" == 1 ]]; then
     json_row http2.json "$version"
     echo "| $version | $requests | $rps | $p50_ms | $p95_ms | $p99_ms | $err_pct% | $(cpu_per_req "$requests") µs | $T_RSS |" >>"$OUTPUT"
   done
+  # oha / h2load: one keep-alive connection per VU, no pipelining or extra
+  # streams per connection — the closed-VU model of the perfscale rows.
+  cmd_oha() { # $1 extra flags, $2 url
+    echo "oha --no-tui --output-format json -z $RAW_DURATION -c $VUS $1 $2"
+  }
+  cmd_h2load() { # $1 extra flags, $2 url
+    echo "h2load -D ${RAW_DURATION%s} -c $VUS -m 1 -t $VUS $1 $2"
+  }
+  h2_row() { # $1 label — after measure(): JSON + report row + strict error gate
+    json_row http2.json "$1"
+    awk "BEGIN { exit !($err_pct > 0) }" && strict_fail "$1 reported $err_pct% errors"
+    echo "| $1 | $requests | $rps | $p50_ms | $p95_ms | $p99_ms | $err_pct% | $(cpu_per_req "$requests") µs | $T_RSS |" >>"$OUTPUT"
+  }
+  if [[ "$HAS_OHA" == 1 ]]; then
+    measure "http2-oha-h1" "$(cmd_oha "" "http://${H2_ADDR}/health")" oha-json
+    h2_row "oha (HTTP/1.1)"
+    measure "http2-oha-h2c" "$(cmd_oha "--http2" "http://${H2_ADDR}/health")" oha-json
+    h2_row "oha (HTTP/2 prior)"
+  fi
+  if [[ "$HAS_H2LOAD" == 1 ]]; then
+    measure "http2-h2load-h1" "$(cmd_h2load "--h1" "http://${H2_ADDR}/health")" h2load-text
+    h2_row "h2load (HTTP/1.1)"
+    measure "http2-h2load-h2c" "$(cmd_h2load "" "http://${H2_ADDR}/health")" h2load-text
+    h2_row "h2load (HTTP/2 prior)"
+  fi
+  if [[ "$HAS_TLS" == 1 ]]; then
+    echo "  http2 (TLS)" >&2
+    measure "http2-tls" "$(cmd_yaml "$VUS" "$RAW_DURATION" "$WORKDIR/yaml-http2-tls.yaml")"
+    h2_row "http2 (TLS)"
+    if [[ "$HAS_OHA" == 1 ]]; then
+      measure "http2-oha-tls" "$(cmd_oha "--http2 --insecure" "$TLS_TARGET/health")" oha-json
+      h2_row "oha (HTTP/2 TLS)"
+    fi
+    if [[ "$HAS_H2LOAD" == 1 ]]; then
+      measure "http2-h2load-tls" "$(cmd_h2load "" "$TLS_TARGET/health")" h2load-text
+      h2_row "h2load (HTTP/2 TLS)"
+    fi
+  fi
   if [[ "$HAS_K6" == 1 && "$HAS_TLS" == 1 ]]; then
     measure "http2-k6" "env BENCH_VUS=$VUS BENCH_DURATION=$RAW_DURATION BENCH_TARGET=$TLS_TARGET/health BENCH_INSECURE=1 k6 run --quiet $WORKDIR/script.js"
     json_row http2.json "k6 (HTTP/2 TLS)"
@@ -3065,9 +3122,10 @@ if has_suite http2 && [[ "$HAS_H2" == 1 ]]; then
   fi
   {
     echo
-    echo "_The perfscale rows call the same h2_server /health endpoint. http1 uses HTTP/1.1;"
-    echo "http2-prior uses HTTP/2 frames without TLS. The independent k6 row negotiates"
-    echo "HTTP/2 over TLS against serve --tls, isolating client implementation costs._"
+    echo "_Cleartext rows (http1, http2-prior and the matching oha / h2load rows) call the"
+    echo "same h2_server /health endpoint. TLS rows (http2 (TLS), oha, h2load, k6) negotiate"
+    echo "HTTP/2 by ALPN against serve --tls. Every client runs one connection per VU and"
+    echo "one request in flight. h2load prints no latency percentiles (shown as 0)._"
   } >>"$OUTPUT"
 fi
 
@@ -3090,6 +3148,14 @@ if has_suite http3 && [[ "$HAS_H3" == 1 ]]; then
     awk "BEGIN { exit !($err_pct > 0) }" && strict_fail "quic-go HTTP/3 client reported $err_pct% errors"
     echo "| quic-go (HTTP/3) | $requests | $rps | $p50_ms | $p95_ms | $p99_ms | $err_pct% | $(cpu_per_req "$requests") µs | $T_RSS |" >>"$OUTPUT"
   fi
+  if [[ -x "$OHA_H3_BIN" ]]; then
+    measure "http3-oha" "$OHA_H3_BIN --no-tui --output-format json -z $RAW_DURATION -c $VUS --http-version 3 --insecure https://$H3_ADDR/health" oha-json
+    json_row http3.json "oha (HTTP/3)"
+    awk "BEGIN { exit !($err_pct > 0) }" && strict_fail "oha HTTP/3 client reported $err_pct% errors"
+    echo "| oha (HTTP/3) | $requests | $rps | $p50_ms | $p95_ms | $p99_ms | $err_pct% | $(cpu_per_req "$requests") µs | $T_RSS |" >>"$OUTPUT"
+  else
+    echo "skipping oha HTTP/3 row: no $OHA_H3_BIN (cargo install oha --features http3)" >&2
+  fi
   measure "http3-multiplexed" "$(cmd_yaml "$H3_MULTIPLEX_VUS" "$RAW_DURATION" "$WORKDIR/yaml-http3-shared.yaml")"
   json_row http3.json "perfscale (multiplexed, $H3_MULTIPLEX_VUS streams)"
   echo "| perfscale (multiplexed, $H3_MULTIPLEX_VUS streams) | $requests | $rps | $p50_ms | $p95_ms | $p99_ms | $err_pct% | $(cpu_per_req "$requests") µs | $T_RSS |" >>"$OUTPUT"
@@ -3102,7 +3168,8 @@ if has_suite http3 && [[ "$HAS_H3" == 1 ]]; then
   {
     echo
     echo "_The target is h3_server with a self-signed certificate and QUIC connection reuse."
-    echo "The independent quic-go client uses the same closed-VU request/response model."
+    echo "The independent quic-go and oha (h3 crate) clients use the same closed-VU"
+    echo "request/response model."
     echo "TLS verification is disabled only for this loopback fixture._"
   } >>"$OUTPUT"
 fi
