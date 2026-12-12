@@ -1,0 +1,6 @@
+steps:
+  - use: std/http@v1
+    with:
+      url: http://127.0.0.1:7999/health
+    check:
+      status: 200
