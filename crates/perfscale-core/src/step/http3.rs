@@ -45,10 +45,30 @@ struct Http3Connection {
     _endpoint: quinn::Endpoint,
 }
 
-fn connections() -> &'static std::sync::RwLock<HashMap<ConnectionKey, Arc<Http3Connection>>> {
-    static CONNECTIONS: OnceLock<std::sync::RwLock<HashMap<ConnectionKey, Arc<Http3Connection>>>> =
-        OnceLock::new();
-    CONNECTIONS.get_or_init(|| std::sync::RwLock::new(HashMap::new()))
+type ConnectionMap = std::sync::RwLock<HashMap<ConnectionKey, Arc<Http3Connection>>>;
+
+/// Live connections of client shard `shard`. One map per shard (one thread
+/// under the thread-per-core executor) keeps the per-request lookup off a
+/// lock every core contends on.
+fn connections(shard: usize) -> &'static ConnectionMap {
+    static CONNECTIONS: OnceLock<Vec<ConnectionMap>> = OnceLock::new();
+    let maps = CONNECTIONS.get_or_init(|| {
+        (0..super::actions::client_shard_count() + 1)
+            .map(|_| ConnectionMap::default())
+            .collect()
+    });
+    &maps[shard % maps.len()]
+}
+
+/// Close every HTTP/3 connection of an exited VU (`per-vu` and `dedicated`
+/// pools both keep one per VU).
+pub(crate) fn drop_vu(vu_id: u64) {
+    for shard in 0..super::actions::client_shard_count() + 1 {
+        connections(shard)
+            .write()
+            .unwrap()
+            .retain(|key, _| key.vu_id != vu_id);
+    }
 }
 
 pub(crate) async fn exchange(
@@ -115,14 +135,22 @@ async fn exchange_inner(request: Http3Request<'_>) -> Result<HttpOutcome, Http3E
             } else {
                 0
             },
-            vu_id: if request.pool == ClientPool::Dedicated {
-                request.vu_id
-            } else {
+            // `per-vu` and `dedicated` both give each VU its own QUIC
+            // connection — the VU is one client, as for HTTP/1.1 and the
+            // HTTP/2 fast path; `shared` multiplexes every VU on one.
+            vu_id: if request.pool == ClientPool::Shared {
                 0
+            } else {
+                request.vu_id
             },
             source_ip: request.source_ip,
         };
-        let connection = connection(key, &host, &url).await?;
+        let map_shard = if request.pool == ClientPool::Shared {
+            super::actions::client_shard_count()
+        } else {
+            request.shard
+        };
+        let connection = connection(map_shard, key, &host, &url).await?;
         let outgoing_method = http::Method::from_bytes(method.as_bytes())
             .map_err(|error| Http3Error::Protocol(error.to_string()))?;
         let mut builder = http::Request::builder()
@@ -260,11 +288,16 @@ async fn exchange_inner(request: Http3Request<'_>) -> Result<HttpOutcome, Http3E
 }
 
 async fn connection(
+    map_shard: usize,
     key: ConnectionKey,
     host: &str,
     url: &reqwest::Url,
 ) -> Result<Arc<Http3Connection>, Http3Error> {
-    let cached = connections().read().unwrap().get(&key).map(Arc::clone);
+    let cached = connections(map_shard)
+        .read()
+        .unwrap()
+        .get(&key)
+        .map(Arc::clone);
     if let Some(connection) = cached {
         return Ok(connection);
     }
@@ -336,7 +369,7 @@ async fn connection(
         sender,
         _endpoint: endpoint,
     });
-    let mut pool = connections().write().unwrap();
+    let mut pool = connections(map_shard).write().unwrap();
     Ok(pool
         .entry(key)
         .or_insert_with(|| Arc::clone(&connection))

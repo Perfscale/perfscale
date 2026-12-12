@@ -29,7 +29,7 @@ Perform one HTTP request per iteration. Timing feeds the run's metrics.
 |---|---|---|---|
 | `url` | string | **required** | Absolute URL |
 | `method` | string | `GET` | Any HTTP method, including extension methods like `QUERY` (safe method with a body, [draft-ietf-httpbis-safe-method-w-body](https://datatracker.ietf.org/doc/draft-ietf-httpbis-safe-method-w-body/)) |
-| `version` | string | `http1` | `http1` / `http1.1`, `http2` (TLS ALPN), `http2-prior` (plaintext HTTP/2 prior knowledge), or `http3` (QUIC, HTTPS only). HTTP/2 and HTTP/3 clients reuse their own pools and compose with `pool` and `source_ips`. HTTP/3 requires the native build |
+| `version` | string | `http1` | `http1` / `http1.1`, `http2` (TLS ALPN), `http2-prior` (plaintext HTTP/2 prior knowledge), or `http3` (QUIC, HTTPS only). With the default `per-vu` pool (and `dedicated`) each VU holds **one HTTP/2 or HTTP/3 connection per origin**, as a real client would; `shared` multiplexes every VU onto one connection. An `http2` origin that does not negotiate `h2` falls back to HTTP/1.1. Composes with `source_ips`. HTTP/3 requires the native build |
 | `headers` | object | — | `{ "Name": "Value" }`, string values only |
 | `body` | string \| object | — | String → `text/plain`; object → serialized JSON with `application/json`. Mutually exclusive with `multipart` |
 | `multipart` | array | — | Send `multipart/form-data` — see [Multipart uploads](#multipart-uploads). Mutually exclusive with `body` |
