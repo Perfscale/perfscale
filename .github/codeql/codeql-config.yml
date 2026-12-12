@@ -1,0 +1,2 @@
+paths-ignore:
+  - crates/perfscale-cli/src/commands/serve_ui.html

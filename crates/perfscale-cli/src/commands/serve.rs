@@ -88,7 +88,11 @@ impl AppState {
             for line in contents.lines().filter(|line| !line.trim().is_empty()) {
                 if let Ok(report) = serde_json::from_str::<serde_json::Value>(line) {
                     let run_id = report["run"]["run_id"].as_str();
-                    if !run_id.is_some_and(|id| reports.iter().any(|saved: &serde_json::Value| saved["run"]["run_id"] == id)) {
+                    if !run_id.is_some_and(|id| {
+                        reports
+                            .iter()
+                            .any(|saved: &serde_json::Value| saved["run"]["run_id"] == id)
+                    }) {
                         reports.push_back(report);
                     }
                 }
@@ -186,7 +190,12 @@ impl AppState {
     fn push_report(&self, report: serde_json::Value) {
         let run_id = report["run"]["run_id"].as_str();
         let mut inner = self.inner.lock().unwrap();
-        if let Some(existing) = run_id.and_then(|id| inner.reports.iter_mut().find(|saved| saved["run"]["run_id"] == id)) {
+        if let Some(existing) = run_id.and_then(|id| {
+            inner
+                .reports
+                .iter_mut()
+                .find(|saved| saved["run"]["run_id"] == id)
+        }) {
             if report.get("resources").is_some() {
                 existing["resources"] = report["resources"].clone();
             }
@@ -197,7 +206,13 @@ impl AppState {
             inner.reports.pop_front();
         }
         if let Some(path) = &self.history_path {
-            let contents = inner.reports.iter().filter_map(|report| serde_json::to_string(report).ok()).collect::<Vec<_>>().join("\n") + "\n";
+            let contents = inner
+                .reports
+                .iter()
+                .filter_map(|report| serde_json::to_string(report).ok())
+                .collect::<Vec<_>>()
+                .join("\n")
+                + "\n";
             let _ = std::fs::write(path.as_ref(), contents);
         }
     }
@@ -293,17 +308,18 @@ fn save_test(state: &AppState, test: &LocalTest) -> std::io::Result<()> {
     }
     std::fs::write(&path, serde_json::to_vec_pretty(test)?)?;
     let directory = path.parent().unwrap();
+    let id = path.file_stem().unwrap().to_string_lossy();
     match test.engine.as_str() {
         "native" => {
-            std::fs::write(directory.join(format!("{}.test.yaml", test.id)), &test.code)?;
+            std::fs::write(directory.join(format!("{id}.test.yaml")), &test.code)?;
             std::fs::write(
-                directory.join(format!("{}.config.yaml", test.id)),
+                directory.join(format!("{id}.config.yaml")),
                 serde_yaml::to_string(&test.config).map_err(std::io::Error::other)?,
             )?;
         }
-        "k6" => std::fs::write(directory.join(format!("{}.js", test.id)), &test.code)?,
-        "jmeter" => std::fs::write(directory.join(format!("{}.jmx", test.id)), &test.code)?,
-        "locust" => std::fs::write(directory.join(format!("{}.py", test.id)), &test.code)?,
+        "k6" => std::fs::write(directory.join(format!("{id}.js")), &test.code)?,
+        "jmeter" => std::fs::write(directory.join(format!("{id}.jmx")), &test.code)?,
+        "locust" => std::fs::write(directory.join(format!("{id}.py")), &test.code)?,
         _ => {}
     }
     Ok(())
@@ -377,6 +393,13 @@ async fn tests_run(
     axum::extract::Path(id): axum::extract::Path<String>,
     options: Option<Json<RunTestOptions>>,
 ) -> (axum::http::StatusCode, Json<serde_json::Value>) {
+    let Some(path) = test_path(&state, &id) else {
+        return (
+            axum::http::StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": "invalid test id" })),
+        );
+    };
+    let id = path.file_stem().unwrap().to_string_lossy().into_owned();
     let Some(test) = list_tests(&state)
         .unwrap_or_default()
         .into_iter()
@@ -428,7 +451,9 @@ async fn tests_run(
         "native" => {
             let test_path = directory.join("test.yaml");
             let config_path = directory.join("config.yaml");
-            let config = options.as_ref().map_or(&test.config, |options| &options.config);
+            let config = options
+                .as_ref()
+                .map_or(&test.config, |options| &options.config);
             let config = match serde_yaml::to_string(config) {
                 Ok(config) => config,
                 Err(error) => {
@@ -494,26 +519,41 @@ async fn tests_run(
             let pid = child.id();
             let resources = std::sync::Arc::new(std::sync::Mutex::new((0.0_f32, 0_u64)));
             let sampled = resources.clone();
-            let sampler = pid.map(|pid| tokio::spawn(async move {
-                let mut system = sysinfo::System::new();
-                let pid = sysinfo::Pid::from_u32(pid);
-                let mut interval = tokio::time::interval(std::time::Duration::from_millis(250));
-                loop {
-                    interval.tick().await;
-                    system.refresh_processes(sysinfo::ProcessesToUpdate::Some(&[pid]), true);
-                    let Some(process) = system.process(pid) else { break };
-                    let mut peak = sampled.lock().unwrap();
-                    peak.0 = peak.0.max(process.cpu_usage());
-                    peak.1 = peak.1.max(process.memory());
-                }
-            }));
+            let sampler = pid.map(|pid| {
+                tokio::spawn(async move {
+                    let mut system = sysinfo::System::new();
+                    let pid = sysinfo::Pid::from_u32(pid);
+                    let mut interval = tokio::time::interval(std::time::Duration::from_millis(250));
+                    loop {
+                        interval.tick().await;
+                        system.refresh_processes(sysinfo::ProcessesToUpdate::Some(&[pid]), true);
+                        let Some(process) = system.process(pid) else {
+                            break;
+                        };
+                        let mut peak = sampled.lock().unwrap();
+                        peak.0 = peak.0.max(process.cpu_usage());
+                        peak.1 = peak.1.max(process.memory());
+                    }
+                })
+            });
             let run_id = id.clone();
             let run_name = test.name.clone();
             tokio::spawn(async move {
                 let result = child.wait_with_output().await;
-                if let Some(sampler) = sampler { sampler.abort(); }
+                if let Some(sampler) = sampler {
+                    sampler.abort();
+                }
                 let succeeded = result.as_ref().is_ok_and(|output| output.status.success());
-                record_event(&state, if succeeded { "run.finished" } else { "run.failed" }, &run_id, &run_name);
+                record_event(
+                    &state,
+                    if succeeded {
+                        "run.finished"
+                    } else {
+                        "run.failed"
+                    },
+                    &run_id,
+                    &run_name,
+                );
                 if let Ok(contents) = std::fs::read_to_string(artifact) {
                     if let Ok(mut report) = serde_json::from_str::<serde_json::Value>(&contents) {
                         let (cpu, memory) = *resources.lock().unwrap();
@@ -660,28 +700,41 @@ async fn local_info(State(state): State<AppState>) -> Json<serde_json::Value> {
 
 fn dashboard_path(state: &AppState) -> Option<std::path::PathBuf> {
     let directory = state.data_dir.as_ref()?;
-    Some(if directory.file_name().is_some_and(|name| name == "serve") {
-        directory.parent().unwrap_or(directory).join("dashboard.json")
-    } else {
-        directory.join("dashboard.json")
-    })
+    Some(
+        if directory.file_name().is_some_and(|name| name == "serve") {
+            directory
+                .parent()
+                .unwrap_or(directory)
+                .join("dashboard.json")
+        } else {
+            directory.join("dashboard.json")
+        },
+    )
 }
 
 async fn dashboard_get(State(state): State<AppState>) -> Json<serde_json::Value> {
-    Json(dashboard_path(&state)
-        .and_then(|path| std::fs::read_to_string(path).ok())
-        .and_then(|contents| serde_json::from_str(&contents).ok())
-        .unwrap_or_else(|| serde_json::json!({ "panels": [] })))
+    Json(
+        dashboard_path(&state)
+            .and_then(|path| std::fs::read_to_string(path).ok())
+            .and_then(|contents| serde_json::from_str(&contents).ok())
+            .unwrap_or_else(|| serde_json::json!({ "panels": [] })),
+    )
 }
 
 async fn dashboard_put(
     State(state): State<AppState>,
     Json(dashboard): Json<serde_json::Value>,
 ) -> axum::http::StatusCode {
-    let Some(path) = dashboard_path(&state) else { return axum::http::StatusCode::BAD_REQUEST };
-    if let Some(parent) = path.parent() { let _ = std::fs::create_dir_all(parent); }
-    match serde_json::to_string_pretty(&dashboard).map_err(std::io::Error::other)
-        .and_then(|contents| std::fs::write(path, contents)) {
+    let Some(path) = dashboard_path(&state) else {
+        return axum::http::StatusCode::BAD_REQUEST;
+    };
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    match serde_json::to_string_pretty(&dashboard)
+        .map_err(std::io::Error::other)
+        .and_then(|contents| std::fs::write(path, contents))
+    {
         Ok(()) => axum::http::StatusCode::NO_CONTENT,
         Err(_) => axum::http::StatusCode::INTERNAL_SERVER_ERROR,
     }
@@ -732,9 +785,11 @@ async fn test_log(
     State(state): State<AppState>,
     axum::extract::Path(id): axum::extract::Path<String>,
 ) -> (axum::http::StatusCode, String) {
-    let Some(directory) = state.tests_dir.as_ref() else {
-        return (axum::http::StatusCode::NOT_FOUND, String::new());
+    let Some(path) = test_path(&state, &id) else {
+        return (axum::http::StatusCode::BAD_REQUEST, String::new());
     };
+    let directory = path.parent().unwrap();
+    let id = path.file_stem().unwrap();
     match std::fs::read_to_string(directory.join("runs").join(id).join("run.log")) {
         Ok(log) => (axum::http::StatusCode::OK, log),
         Err(_) => (axum::http::StatusCode::NOT_FOUND, String::new()),
@@ -1070,6 +1125,17 @@ mod tests {
             tests_delete(State(state), axum::extract::Path(id)).await,
             StatusCode::NO_CONTENT
         );
+    }
+
+    #[tokio::test]
+    async fn local_run_and_log_reject_path_traversal_ids() {
+        let directory = tempfile::tempdir().unwrap();
+        let state = AppState::persistent(directory.path()).unwrap();
+        let id = "../outside".to_string();
+        let run = tests_run(State(state.clone()), axum::extract::Path(id.clone()), None).await;
+        assert_eq!(run.0, StatusCode::BAD_REQUEST);
+        let log = test_log(State(state), axum::extract::Path(id)).await;
+        assert_eq!(log.0, StatusCode::BAD_REQUEST);
     }
 
     #[tokio::test]
