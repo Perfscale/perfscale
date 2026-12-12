@@ -8,9 +8,22 @@ export function MetricQueryInput({ value, onChange, reports, label }: { value: s
   const cursor = inputRef.current?.selectionStart ?? value.length;
   const token = value.slice(0, cursor).match(/[a-zA-Z_:][a-zA-Z0-9_:]*$/)?.[0] ?? "";
   const functions = ["sum", "avg", "min", "max", "rate", "histogram_quantile"];
+  const operational = [
+    ["perfscale_dropped_iterations", "Iterations dropped because all VUs were busy"],
+    ["perfscale_report_dropped_series", "Metric series dropped during report delivery"],
+    ["perfscale_report_dropped_snapshots", "Snapshots dropped during report delivery"],
+    ["perfscale_report_errors", "Report delivery errors"],
+    ["engine_log_lines_dropped", "Per-step log lines dropped after channel overflow"],
+    ["engine_log_channel_depth_max", "Maximum engine log channel backlog"],
+    ["engine_scheduler_lag_ms", "Virtual-user scheduler lag"],
+    ["engine_arrival_queue_wait_ms", "Arrival-rate queue wait"],
+    ["http_req_failed", "Failed HTTP requests"],
+    ["pubsub_errors", "Pub/Sub operation errors"],
+  ].map(([name, description]) => ({ name, description, family: "operations", unit: "", recorded: true, kind: "gauge" }));
+  const allMetrics = [...metrics, ...operational.filter((item) => !metrics.some((metric) => metric.name === item.name))];
   const suggestions = [
     ...functions.filter((name) => name.startsWith(token)).map((name) => ({ name, description: "PromQL function", suffix: "(" })),
-    ...metrics.filter((metric) => metric.name.includes(token)).map((metric) => ({ name: metric.name, description: `${metric.family} · ${metric.unit} · ${metric.description}`, suffix: "" })),
+    ...allMetrics.filter((metric) => metric.name.includes(token)).map((metric) => ({ name: metric.name, description: `${metric.family} · ${metric.unit} · ${metric.description}`, suffix: "" })),
   ].slice(0, 12);
 
   function select(name: string, suffix: string) {

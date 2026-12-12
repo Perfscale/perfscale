@@ -17,7 +17,8 @@ export function evaluateMetricQuery(report: RunReport | undefined, query: string
     metricName = names.at(-1)?.[1];
   }
   if (!metricName) return undefined;
-  const metric = report.metrics?.find((item) => item.name === metricName || item.name === metricName.replace(/_total$/, ""));
+  const canonicalName = metricName.replace(/^perfscale_/, "").replace(/_total$/, "");
+  const metric = report.metrics?.find((item) => item.name === metricName || item.name === canonicalName);
   if (!metric) return undefined;
   const labels = Object.fromEntries([...query.matchAll(/(\w+)\s*=\s*"([^"]*)"/g)].map((match) => [match[1], match[2]]));
   const filtered = (metric.series ?? []).filter((series) => Object.entries(labels).every(([key, value]) => series.labels?.[key] === value));
