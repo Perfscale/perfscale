@@ -3,26 +3,10 @@ import react from "@vitejs/plugin-react";
 import { viteSingleFile } from "vite-plugin-singlefile";
 import { fileURLToPath } from "node:url";
 
-function preserveMonacoSecuritySuppressions() {
-  return {
-    name: "preserve-monaco-security-suppressions",
-    generateBundle(_options: unknown, bundle: Record<string, { type: string; code?: string }>) {
-      const appendText = "appendText(e,t=0){return this.value+=ijt(";
-      for (const output of Object.values(bundle)) {
-        if (output.type !== "chunk" || !output.code?.includes(appendText)) continue;
-        output.code = output.code.replace(
-          appendText,
-          `// codeql[js/incomplete-sanitization]\n${appendText}`,
-        );
-      }
-    },
-  };
-}
-
 // The dashboard ships as ONE self-contained HTML file: the CLI embeds it via
 // include_str! and must not depend on any CDN or static asset server.
 export default defineConfig({
-  plugins: [react(), viteSingleFile(), preserveMonacoSecuritySuppressions()],
+  plugins: [react(), viteSingleFile()],
   resolve: {
     alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },
   },
