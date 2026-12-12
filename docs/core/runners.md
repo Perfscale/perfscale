@@ -61,9 +61,10 @@ Two further optimisations apply automatically:
 - **Static steps.** A step whose raw `with:` has no `${…}` (no
   interpolation, no generator tokens) reuses its assembled request.
 - **Lean outputs.** When no step reads `__last__` and there is no standalone
-  `std/check` step, a step without `outputs:` / `check:` records only
-  `status` and `duration_ms`. The body is still read in full, just not
-  decoded.
+  `std/check` step, a step without `outputs:` — and whose inline `check:`, if
+  any, looks only at `status` / `duration_ms_lt` — records only `status` and
+  `duration_ms`. The body is still read in full (keep-alive, size cap), just
+  not kept or decoded — k6's `discardResponseBodies`, applied automatically.
 
 VUs run on one single-threaded event loop per HTTP client shard (the
 gcannon/zrk model) instead of the work-stealing runtime.
