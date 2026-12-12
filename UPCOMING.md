@@ -11,3 +11,19 @@ Release notes for the next release, written as features land.
 - If this file has no entries at tag time, the release falls back to
   auto-generated notes and the workflow prints a warning.
 -->
+
+- **Local control-plane workspace**: `perfscale serve` now mirrors the
+  Controlplane information architecture with Machines, Configurations, Tests,
+  Runs & Logs, Metrics, Settings, and a Resource Hub. The Tests workspace
+  includes scenario CRUD, synchronized Code/Visual editing, load settings, and
+  local execution for native YAML, k6, JMeter, and Locust. Scenarios, settings,
+  run artifacts, and logs persist under `--data-dir`. A `.env` file in the
+  serve working directory is imported into Configurations → Environment
+  Variables without overwriting existing values; sensitive keys default to
+  masked. Tests use bundled Monaco with snippets, real YAML/script files on
+  disk, and a run dialog with live logs. Runs & Logs includes system activity,
+  Settings includes MCP configuration, and Configurations supports clear
+  Visual/YAML tabs in light and dark themes. Configuration dialogs have opaque
+  themed backdrops and bounded scrolling; test-specific building blocks,
+  synchronous Monaco completion, and an environment-variable reference panel
+  are included.

@@ -28,6 +28,7 @@ export function RunDetail({ report, back }: { report: RunReport; back: () => voi
         <StatCard label="Average RPS" value={`${formatNumber(runRps(report))}/s`} icon={Zap} />
         <StatCard label="Error rate" value={`${formatNumber(errors * 100, 2)}%`} icon={AlertTriangle} danger={errors >= 0.01} />
       </div>
+      {report.resources && <div className="grid gap-4 sm:grid-cols-3"><StatCard label="Machine" value={report.resources.machine} sub={report.resources.runner_pid ? `Runner PID ${report.resources.runner_pid}` : "Local executor"} icon={Activity} /><StatCard label="Peak runner CPU" value={`${formatNumber(report.resources.max_cpu_percent, 1)}%`} icon={Zap} /><StatCard label="Peak runner RAM" value={`${formatNumber(report.resources.max_memory_bytes / 1048576, 1)} MiB`} icon={Activity} /></div>}
       <div className="grid gap-4 sm:grid-cols-3">
         {(["p50", "p95", "p99"] as const).map((q) => <StatCard key={q} label={`${q.toUpperCase()} latency`} value={latency(report, q) === undefined ? "—" : `${formatNumber(latency(report, q), 2)} ms`} icon={Timer} />)}
       </div>

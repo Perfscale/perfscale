@@ -173,6 +173,9 @@ Endpoints:
 | `POST` | `/api/v1/report` | Accepts a `report@v1` artifact, appends it to the persistent local history and surfaces it via `/api/v1/state` |
 | `POST` | `/api/v1/metrics` | Accepts the end-of-run summary `{"lines": ["...", ...]}` or a during-run snapshot `{"samples": [...], "seq": N}` (`report.during_run`), prints it, and keeps it in memory for the dashboard |
 | `GET` | `/api/v1/state` | Recent snapshots, summaries and up to 1000 persistent report artifacts as JSON. Snapshots and summaries are in memory; reports survive restarts |
+| `GET`/`POST` | `/api/v1/tests` | List local tests or create a scenario |
+| `PUT`/`DELETE` | `/api/v1/tests/:id` | Update or delete a local scenario |
+| `POST` | `/api/v1/tests/:id/run` | Execute a scenario locally and persist its report |
 | `GET` | `/ws` | WebSocket echo — every text (and binary) message is echoed back verbatim. A loopback target for WebSocket load tests and the `ws` benchmark suite |
 
 ### Dashboard
@@ -183,9 +186,15 @@ The dashboard is on by default — start `perfscale serve` and open
 
 ![perfscale serve dashboard: live metric cards with sparklines above the last run summary](../images/serve-dashboard.png)
 
-The local workspace includes an overview with run history, detailed run pages
-with threshold verdicts, steps and metrics, live time-series, and offline
-documentation. Reports persist across restarts in `<data-dir>/runs.jsonl`;
+The local workspace mirrors Controlplane with Machines, Configurations, Tests,
+Runs & Logs, Metrics, Settings, and a Resource Hub. Detailed run pages include
+threshold verdicts, steps and metrics; the Tests editor provides synchronized
+Code/Visual tabs. Tests can be
+created, renamed, duplicated, deleted, and run locally for native YAML, k6,
+JMeter, and Locust engines. Test definitions live in `<data-dir>/tests`;
+execution artifacts and logs live in `<data-dir>/tests/runs`. A `.env` file in
+the serve working directory is imported into Environment Variables without
+overwriting existing values; sensitive keys default to masked visibility. Reports persist across restarts in `<data-dir>/runs.jsonl`;
 no account, cloud service, or external database is required. Live snapshots
 remain in memory and are not persisted per request.
 
