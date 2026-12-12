@@ -183,6 +183,14 @@ Notes:
   RPS prefer small fixture files.
 - A missing/unreadable file fails the step before any request is sent.
 
+### Redirects
+
+Every `version` follows redirects automatically, up to 10 hops: `303` becomes
+a body-less `GET` (except for `HEAD`), `301` / `302` turn a `POST` into a
+`GET`, `307` / `308` keep the method and body. A redirect to another host or
+port drops `Authorization`, `Cookie`, `Proxy-Authorization` and
+`WWW-Authenticate`. The step's `duration_ms` covers the whole chain.
+
 ## `std/graphql@v1`
 
 Send one GraphQL operation (query or mutation) per iteration over HTTP, with
