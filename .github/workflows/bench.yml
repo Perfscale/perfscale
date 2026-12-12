@@ -23,8 +23,8 @@ on:
         description: "Run duration per GraphQL scenario (e.g. 10s, 30s)"
         default: "10s"
       apps:
-        description: "Competitor engines next to perfscale (always on): any of k6 jmeter locust sytester gcannon zrk"
-        default: "k6 jmeter locust sytester gcannon zrk"
+        description: "Competitor engines next to perfscale (always on): any of k6 jmeter locust sytester gcannon zrk oha h2load"
+        default: "k6 jmeter locust sytester gcannon zrk oha h2load"
       boundary_duration:
         description: "Ramp duration per boundary ladder rung (e.g. 30s, 5m)"
         default: "30s"
@@ -52,6 +52,11 @@ env:
   PGJDBC_VERSION: "42.7.4"
   PGJDBC_SHA256: "188976721ead8e8627eb6d8389d500dccc0c9bebd885268a3047180274a6031e"
   PSYCOPG2_VERSION: "2.9.10"
+  # oha: independent HTTP/1.1 + HTTP/2 client for the http2 suite (release
+  # binary, pinned + sha256) and, built with its `http3` feature, the
+  # HTTP/3 row of the http3 suite (the release binary has no QUIC).
+  OHA_VERSION: "1.17.0"
+  OHA_SHA256: "85c6eb98066b8c8bd513b2dd96fafd8f9863249ea653606bae1ca2e3a75c43d2"
   # Custom k6 for the db suite's `k6 (xk6-sql)` row: xk6 build tool + the
   # xk6-sql extension + its postgres driver, all pinned. The k6 core version
   # comes from xk6-sql's go.mod (v1.2.3 pins go.k6.io/k6/v2 v2.3.0) — the
@@ -168,6 +173,28 @@ jobs:
 
       - name: Build external HTTP/3 client
         run: cd bench/h3client && go build -trimpath -o "$RUNNER_TEMP/h3client" .
+
+      - name: Install oha and h2load
+        # h2load comes from Ubuntu's nghttp2-client (HTTP/1.1 + HTTP/2; the
+        # distro build has no QUIC, so it stays out of the http3 suite).
+        run: |
+          sudo apt-get install -y --no-install-recommends nghttp2-client
+          curl -fsSL -o "$RUNNER_TEMP/oha" "https://github.com/hatoo/oha/releases/download/v${OHA_VERSION}/oha-linux-amd64"
+          echo "${OHA_SHA256}  $RUNNER_TEMP/oha" | sha256sum -c -
+          sudo install -m 0755 "$RUNNER_TEMP/oha" /usr/local/bin/oha
+          oha --version
+          h2load --version
+
+      - name: Cache oha with HTTP/3
+        id: oha-h3-cache
+        uses: actions/cache@v4
+        with:
+          path: target/oha-h3
+          key: oha-h3-${{ env.OHA_VERSION }}
+
+      - name: Build oha with HTTP/3
+        if: steps.oha-h3-cache.outputs.cache-hit != 'true'
+        run: cargo install oha --version "${OHA_VERSION}" --locked --features http3 --root target/oha-h3
 
       - name: Install locust
         # psycopg2-binary powers the db-suite locust scenario (warm SELECT 1
@@ -477,8 +504,8 @@ jobs:
           VUS: ${{ github.event.inputs.vus || '10' }}
           DURATION: ${{ github.event.inputs.duration || '30s' }}
           RUNS: ${{ github.event.inputs.runs || '5' }}
-          SUITES: ${{ github.event.inputs.suites || 'overhead throughput startup scaling saturation latency yaml ws boundary tls library grpc raw http2 tpc graphql db pubsub sharedvars sourceips renaissance llm' }}
-          APPS: ${{ github.event.inputs.apps || 'k6 jmeter locust sytester gcannon zrk' }}
+          SUITES: ${{ github.event.inputs.suites || 'overhead throughput startup scaling saturation latency yaml ws boundary tls library grpc raw http2 http3 tpc graphql db pubsub sharedvars sourceips renaissance llm' }}
+          APPS: ${{ github.event.inputs.apps || 'k6 jmeter locust sytester gcannon zrk oha h2load' }}
           SYTESTER_JAR: ${{ github.workspace }}/target/sytester/SyTester.jar
           SYTESTER_JAVA: /usr/lib/jvm/java-21-openjdk-amd64/bin/java
           RENAISSANCE_JAVA: /usr/lib/jvm/java-21-openjdk-amd64/bin/java
@@ -491,6 +518,7 @@ jobs:
           # and results are written, so the artifact still uploads.
           BENCH_STRICT: "1"
           H3CLIENT_BIN: ${{ runner.temp }}/h3client
+          OHA_H3_BIN: ${{ github.workspace }}/target/oha-h3/bin/oha
         run: ./scripts/bench.sh
 
       - name: Micro-benchmarks (criterion)

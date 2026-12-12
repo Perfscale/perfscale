@@ -44,8 +44,8 @@ is perfscale's wrapping overhead — not the underlying tool. The standalone
 | `tls` | The TLS tax: same workload against `perfscale serve --tls` (self-signed HTTPS, verification skipped) |
 | `library` | WASM value-generator cost: per-run compile (cold) vs burn-cache deserialize vs the `@std/random` builtin |
 | `grpc` | Cold one-shot unary, repeated unary calls on a reused channel (`GRPC_WARM_CALLS`), and bidirectional streaming (`GRPC_STREAM_MESSAGES`) against the repo's `grpc_echo_server` example |
-| `http2` | HTTP/1.1 vs HTTP/2 prior knowledge against the same `h2_server` endpoint, plus independent k6 HTTP/2 TLS: request throughput, latency, errors, CPU and RSS |
-| `http3` | Perfscale and independent quic-go HTTP/3 clients, sequential and 100-way multiplexed streams, plus HTTP/2 vs HTTP/3 under 20ms delay and 1% packet loss via Linux netem |
+| `http2` | HTTP/1.1 vs HTTP/2 prior knowledge against the same `h2_server` endpoint, plus HTTP/2 over TLS (ALPN) against `serve --tls`; independent oha and h2load rows for each transport and k6 for HTTP/2 TLS: request throughput, latency, errors, CPU and RSS |
+| `http3` | Perfscale and independent quic-go and oha (`http3` feature) HTTP/3 clients, sequential and 100-way multiplexed streams, plus HTTP/2 vs HTTP/3 under 20ms delay and 1% packet loss via Linux netem |
 | `raw` | TCP connect+echo exchanges and UDP datagram echoes with configurable `RAW_PAYLOAD_BYTES` against the repo's `raw_echo_server` example; requests/s, latency, errors, CPU and RSS |
 | `tpc` | TPC-A/B bank-debit transactions on a shared SQLite database: committed TPS, whole-transaction latency, errors, CPU and RSS |
 | `graphql` | The same GraphQL POST from `std/graphql@v1`, transport-only `std/http@v1`, stock k6, and k6 wrapped by perfscale against the repo's `graphql_server` example — no xk6 required |
@@ -299,7 +299,7 @@ OUTPUT=report.md RESULTS=results.json ./scripts/bench.sh
 | Variable | Default | Description |
 |---|---|---|
 | `SUITES` | all but `specjbb` | Space-separated suite list; an unknown name fails the run (see table above) |
-| `APPS` | `k6 jmeter locust sytester gcannon zrk` | Competitor engines whose rows join the tables (space-separated; perfscale's own rows always run; `k6` also gates the xk6-sql / xk6-nats builds). An unknown name fails the run |
+| `APPS` | `k6 jmeter locust sytester gcannon zrk oha h2load` | Competitor engines whose rows join the tables (space-separated; perfscale's own rows always run; `k6` also gates the xk6-sql / xk6-nats builds). An unknown name fails the run |
 | `VUS` | `10` | Virtual users per scenario |
 | `DURATION` | `15s` | Run length for `overhead`/`throughput` |
 | `WARMUP` | `1` | hyperfine warmup runs (discarded, not shown) |
