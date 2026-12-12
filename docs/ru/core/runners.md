@@ -68,7 +68,9 @@
   `check:` (если есть) смотрит только на `status` / `duration_ms_lt`,
   сохраняет только `status` и `duration_ms`. Тело всё равно читается целиком
   (keep-alive, лимит размера), но не сохраняется и не декодируется — как
-  `discardResponseBodies` в k6, только автоматически.
+  `discardResponseBodies` в k6, только автоматически. `keep_response_body:
+  true` в конфиге (или `perfscale run --keep-response-body`) отключает это,
+  чтобы смотреть полные ответы при отладке.
 
 VU работают на однопоточном event loop, по одному на шард HTTP-клиента
 (модель gcannon/zrk), а не на runtime с work-stealing.

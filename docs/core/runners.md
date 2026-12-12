@@ -65,6 +65,9 @@ Two further optimisations apply automatically:
   any, looks only at `status` / `duration_ms_lt` — records only `status` and
   `duration_ms`. The body is still read in full (keep-alive, size cap), just
   not kept or decoded — k6's `discardResponseBodies`, applied automatically.
+  `keep_response_body: true` in the config (or `perfscale run
+  --keep-response-body`) turns it off to inspect full responses while
+  debugging.
 
 VUs run on one single-threaded event loop per HTTP client shard (the
 gcannon/zrk model) instead of the work-stealing runtime.

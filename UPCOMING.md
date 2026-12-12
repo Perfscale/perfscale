@@ -27,6 +27,8 @@ Release notes for the next release, written as features land.
   without keeping, decoding or copying it — like k6's `discardResponseBodies`,
   but automatic. Checks also stop cloning the response they inspect and, with
   `--quiet`, stop formatting passing-check lines that were thrown away.
+  Set `keep_response_body: true` in the config, or run with
+  `--keep-response-body`, to keep full responses while debugging.
 
 - **Local control-plane workspace**: `perfscale serve` now mirrors the
   Controlplane information architecture with Machines, Configurations, Tests,
