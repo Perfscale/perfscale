@@ -7,12 +7,12 @@ function preserveMonacoSecuritySuppressions() {
   return {
     name: "preserve-monaco-security-suppressions",
     generateBundle(_options: unknown, bundle: Record<string, { type: string; code?: string }>) {
-      const escapedAngleBracket = String.raw`.replace(/\>/gm,"\\>")`;
+      const appendText = "appendText(e,t=0){return this.value+=ijt(";
       for (const output of Object.values(bundle)) {
-        if (output.type !== "chunk" || !output.code?.includes(escapedAngleBracket)) continue;
+        if (output.type !== "chunk" || !output.code?.includes(appendText)) continue;
         output.code = output.code.replace(
-          escapedAngleBracket,
-          `${escapedAngleBracket}// codeql[js/incomplete-string-escaping-or-encoding]\n`,
+          appendText,
+          `// codeql[js/incomplete-string-escaping-or-encoding]\n${appendText}`,
         );
       }
     },
