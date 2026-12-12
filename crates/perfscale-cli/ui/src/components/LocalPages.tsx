@@ -12,6 +12,8 @@ export function Machines() {
       <dl className="grid gap-4 p-5 text-sm sm:grid-cols-2 lg:grid-cols-4">
         <div><dt className="text-xs text-muted-foreground">Operating system</dt><dd className="mt-1 font-mono">{machine?.os} / {machine?.arch}</dd></div>
         <div><dt className="text-xs text-muted-foreground">Perfscale</dt><dd className="mt-1 font-mono">v{machine?.version}</dd></div>
+        <div><dt className="text-xs text-muted-foreground">CPU</dt><dd className="mt-1 font-mono">{machine?.cpu_count ?? "—"} cores</dd><dd className="mt-0.5 truncate text-xs text-muted-foreground">{machine?.cpu_brand}</dd></div>
+        <div><dt className="text-xs text-muted-foreground">RAM</dt><dd className="mt-1 font-mono">{machine?.memory_total_bytes ? `${(machine.memory_total_bytes / 1073741824).toFixed(1)} GiB` : "—"}</dd></div>
         <div><dt className="text-xs text-muted-foreground">Execution</dt><dd className="mt-1">Native YAML, k6, JMeter, Locust</dd></div>
         <div><dt className="text-xs text-muted-foreground">Storage</dt><dd className="mt-1 break-all font-mono text-xs">{machine?.data_dir}</dd></div>
       </dl>

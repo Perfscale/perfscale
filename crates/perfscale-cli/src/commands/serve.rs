@@ -185,29 +185,20 @@ impl AppState {
 
     fn push_report(&self, report: serde_json::Value) {
         let run_id = report["run"]["run_id"].as_str();
-        {
-            let inner = self.inner.lock().unwrap();
-            if run_id.is_some_and(|id| inner.reports.iter().any(|saved| saved["run"]["run_id"] == id)) {
-                return;
-            }
-        }
-        if let Some(path) = &self.history_path {
-            if let Ok(mut line) = serde_json::to_string(&report) {
-                line.push('\n');
-                use std::io::Write;
-                if let Ok(mut file) = std::fs::OpenOptions::new()
-                    .create(true)
-                    .append(true)
-                    .open(path.as_ref())
-                {
-                    let _ = file.write_all(line.as_bytes());
-                }
-            }
-        }
         let mut inner = self.inner.lock().unwrap();
-        inner.reports.push_back(report);
+        if let Some(existing) = run_id.and_then(|id| inner.reports.iter_mut().find(|saved| saved["run"]["run_id"] == id)) {
+            if report.get("resources").is_some() {
+                existing["resources"] = report["resources"].clone();
+            }
+        } else {
+            inner.reports.push_back(report);
+        }
         while inner.reports.len() > MAX_REPORTS {
             inner.reports.pop_front();
+        }
+        if let Some(path) = &self.history_path {
+            let contents = inner.reports.iter().filter_map(|report| serde_json::to_string(report).ok()).collect::<Vec<_>>().join("\n") + "\n";
+            let _ = std::fs::write(path.as_ref(), contents);
         }
     }
 }
@@ -500,10 +491,32 @@ async fn tests_run(
     }
     match command.spawn() {
         Ok(child) => {
+            let pid = child.id();
+            let resources = std::sync::Arc::new(std::sync::Mutex::new((0.0_f32, 0_u64)));
+            let sampled = resources.clone();
+            let sampler = pid.map(|pid| tokio::spawn(async move {
+                let mut system = sysinfo::System::new();
+                let pid = sysinfo::Pid::from_u32(pid);
+                let mut interval = tokio::time::interval(std::time::Duration::from_millis(250));
+                loop {
+                    interval.tick().await;
+                    system.refresh_processes(sysinfo::ProcessesToUpdate::Some(&[pid]), true);
+                    let Some(process) = system.process(pid) else { break };
+                    let mut peak = sampled.lock().unwrap();
+                    peak.0 = peak.0.max(process.cpu_usage());
+                    peak.1 = peak.1.max(process.memory());
+                }
+            }));
             tokio::spawn(async move {
                 let _ = child.wait_with_output().await;
+                if let Some(sampler) = sampler { sampler.abort(); }
                 if let Ok(contents) = std::fs::read_to_string(artifact) {
-                    if let Ok(report) = serde_json::from_str(&contents) {
+                    if let Ok(mut report) = serde_json::from_str::<serde_json::Value>(&contents) {
+                        let (cpu, memory) = *resources.lock().unwrap();
+                        report["resources"] = serde_json::json!({
+                            "machine": "localhost", "runner_pid": pid,
+                            "max_cpu_percent": cpu, "max_memory_bytes": memory,
+                        });
                         state.push_report(report);
                     }
                 }
@@ -626,12 +639,17 @@ async fn configurations_delete(
 }
 
 async fn local_info(State(state): State<AppState>) -> Json<serde_json::Value> {
+    let mut system = sysinfo::System::new();
+    system.refresh_memory();
     Json(serde_json::json!({
         "name": std::env::var("HOSTNAME").unwrap_or_else(|_| "localhost".into()),
         "status": "online",
         "os": std::env::consts::OS,
         "arch": std::env::consts::ARCH,
         "version": env!("CARGO_PKG_VERSION"),
+        "cpu_count": system.physical_core_count().unwrap_or(0),
+        "cpu_brand": sysinfo::System::new().cpus().first().map(|cpu| cpu.brand()),
+        "memory_total_bytes": system.total_memory(),
         "data_dir": state.data_dir.as_ref().map(|path| path.display().to_string()),
     }))
 }

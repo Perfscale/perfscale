@@ -4,6 +4,9 @@ export interface LocalInfo {
   os: string;
   arch: string;
   version: string;
+  cpu_count?: number;
+  cpu_brand?: string;
+  memory_total_bytes?: number;
   data_dir?: string;
 }
 
