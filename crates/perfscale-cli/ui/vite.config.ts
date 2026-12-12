@@ -8,12 +8,10 @@ function patchMonacoMarkdownEscaping() {
     name: "patch-monaco-markdown-escaping",
     generateBundle(_options: unknown, bundle: Record<string, { type: string; code?: string }>) {
       const tokens = 'n.replace(/[\\\\`*_{}[\\]()#+!~]/g,"\\\\$&")';
-      const escapedAngleBracket = String.raw`.replace(/\>/gm,"\\>")`;
+      const escapedTokens = String.raw`n.replace(/\\/g,"\\\\")` + '.replace(/[\\`*_{}[\\]()#+!~]/g,"\\\\$$&")';
       for (const output of Object.values(bundle)) {
         if (output.type !== "chunk" || !output.code?.includes(tokens)) continue;
-        output.code = output.code
-          .replace(tokens, 'n.replace(/[\\`*_{}[\\]()#+!~]/g,"\\\\$$&")')
-          .replace(escapedAngleBracket, `${String.raw`.replace(/\\/g,"\\\\")`}${escapedAngleBracket}`);
+        output.code = output.code.replace(tokens, escapedTokens);
       }
     },
   };
