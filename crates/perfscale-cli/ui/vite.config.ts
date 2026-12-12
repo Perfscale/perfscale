@@ -3,17 +3,17 @@ import react from "@vitejs/plugin-react";
 import { viteSingleFile } from "vite-plugin-singlefile";
 import { fileURLToPath } from "node:url";
 
-function preserveMonacoSecuritySuppressions() {
+function patchMonacoMarkdownEscaping() {
   return {
-    name: "preserve-monaco-security-suppressions",
+    name: "patch-monaco-markdown-escaping",
     generateBundle(_options: unknown, bundle: Record<string, { type: string; code?: string }>) {
-      const appendText = "appendText(e,t=0){return this.value+=ijt(";
+      const tokens = 'n.replace(/[\\\\`*_{}[\\]()#+!~]/g,"\\\\$&")';
+      const escapedAngleBracket = String.raw`.replace(/\>/gm,"\\>")`;
       for (const output of Object.values(bundle)) {
-        if (output.type !== "chunk" || !output.code?.includes(appendText)) continue;
-        output.code = output.code.replace(
-          appendText,
-          `// codeql[js/incomplete-string-escaping-or-encoding]\n${appendText}`,
-        );
+        if (output.type !== "chunk" || !output.code?.includes(tokens)) continue;
+        output.code = output.code
+          .replace(tokens, 'n.replace(/[\\`*_{}[\\]()#+!~]/g,"\\\\$$&")')
+          .replace(escapedAngleBracket, `${String.raw`.replace(/\\/g,"\\\\")`}${escapedAngleBracket}`);
       }
     },
   };
@@ -22,7 +22,7 @@ function preserveMonacoSecuritySuppressions() {
 // The dashboard ships as ONE self-contained HTML file: the CLI embeds it via
 // include_str! and must not depend on any CDN or static asset server.
 export default defineConfig({
-  plugins: [react(), viteSingleFile(), preserveMonacoSecuritySuppressions()],
+  plugins: [react(), viteSingleFile(), patchMonacoMarkdownEscaping()],
   resolve: {
     alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },
   },
