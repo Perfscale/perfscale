@@ -507,9 +507,13 @@ async fn tests_run(
                     peak.1 = peak.1.max(process.memory());
                 }
             }));
+            let run_id = id.clone();
+            let run_name = test.name.clone();
             tokio::spawn(async move {
-                let _ = child.wait_with_output().await;
+                let result = child.wait_with_output().await;
                 if let Some(sampler) = sampler { sampler.abort(); }
+                let succeeded = result.as_ref().is_ok_and(|output| output.status.success());
+                record_event(&state, if succeeded { "run.finished" } else { "run.failed" }, &run_id, &run_name);
                 if let Ok(contents) = std::fs::read_to_string(artifact) {
                     if let Ok(mut report) = serde_json::from_str::<serde_json::Value>(&contents) {
                         let (cpu, memory) = *resources.lock().unwrap();
