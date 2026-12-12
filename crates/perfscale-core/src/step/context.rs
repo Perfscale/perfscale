@@ -61,6 +61,8 @@ pub struct Context {
     /// the run config). Seeded by the runner; hand-built contexts get the
     /// default.
     pub(crate) max_response_body_bytes: u64,
+    /// `keep_response_body` in the run config: never take the lean output.
+    pub(crate) keep_response_body: bool,
     /// Run-scoped registry of resolved `${{ env.NAME }}` values, shared by
     /// every context of the run. Each successful env resolution is recorded
     /// here (see [`Context::resolve_expr`]); the log pipeline masks every
@@ -147,6 +149,7 @@ impl Default for Context {
             webrtc: None,
             http_client_shard: 0,
             max_response_body_bytes: crate::step::http::DEFAULT_MAX_RESPONSE_BODY_BYTES,
+            keep_response_body: false,
             secrets: SecretRegistry::new(),
             libraries: None,
             shared_lib_instances: Default::default(),

@@ -559,38 +559,56 @@ async fn round_trip(
         }
     }
 
+    let outcome =
+        outcome(status, &headers, body, keep_body, limit, req.body_kind).map_err(fatal)?;
+    Ok((Exchange::Done(outcome), keep_alive))
+}
+
+/// The [`HttpOutcome`] of a read response — shared by the HTTP/1.1 and
+/// HTTP/2 fast paths so both match the reqwest path byte for byte: gzip is
+/// decoded (dropping `content-encoding` / `content-length`), repeated header
+/// names are joined with `", "`, and the body is decoded per `body_kind`.
+/// With `keep_body == false` (lean output) neither headers nor body are kept.
+pub(crate) fn outcome(
+    status: u16,
+    headers: &[(String, Vec<u8>)],
+    mut body: Vec<u8>,
+    keep_body: bool,
+    limit: u64,
+    body_kind: BodyKind,
+) -> Result<HttpOutcome, FastError> {
     let reason = reqwest::StatusCode::from_u16(status)
         .ok()
         .and_then(|s| s.canonical_reason())
         .unwrap_or("");
     if !keep_body {
-        return Ok((
-            Exchange::Done(HttpOutcome {
-                status,
-                reason,
-                headers: serde_json::Map::new(),
-                duration_ms: 0.0,
-                body: String::new(),
-                body_base64: None,
-            }),
-            keep_alive,
-        ));
+        return Ok(HttpOutcome {
+            status,
+            reason,
+            headers: serde_json::Map::new(),
+            duration_ms: 0.0,
+            body: String::new(),
+            body_base64: None,
+        });
     }
 
-    let gzip = header("content-encoding").is_some_and(|v| v.eq_ignore_ascii_case("gzip"));
+    let gzip = headers
+        .iter()
+        .find(|(k, _)| k == "content-encoding")
+        .is_some_and(|(_, v)| v.eq_ignore_ascii_case(b"gzip"));
     if gzip && !body.is_empty() {
         let mut out = Vec::new();
         flate2::read::GzDecoder::new(&body[..])
             .take(limit + 1)
             .read_to_end(&mut out)
-            .map_err(|e| fatal(FastError::Io(format!("error decoding response body: {e}"))))?;
+            .map_err(|e| FastError::Io(format!("error decoding response body: {e}")))?;
         if out.len() as u64 > limit {
-            return Err(fatal(FastError::BodyTooLarge { limit, status }));
+            return Err(FastError::BodyTooLarge { limit, status });
         }
         body = out;
     }
     let mut map = serde_json::Map::with_capacity(headers.len());
-    for (name, value) in &headers {
+    for (name, value) in headers {
         if gzip && (name == "content-encoding" || name == "content-length") {
             continue;
         }
@@ -611,18 +629,15 @@ async fn round_trip(
         .get("content-type")
         .and_then(|v| v.as_str())
         .map(str::to_owned);
-    let (text, b64) = super::http::decode_body(body, req.body_kind, content_type.as_deref());
-    Ok((
-        Exchange::Done(HttpOutcome {
-            status,
-            reason,
-            headers: map,
-            duration_ms: 0.0,
-            body: text,
-            body_base64: b64,
-        }),
-        keep_alive,
-    ))
+    let (text, b64) = super::http::decode_body(body, body_kind, content_type.as_deref());
+    Ok(HttpOutcome {
+        status,
+        reason,
+        headers: map,
+        duration_ms: 0.0,
+        body: text,
+        body_base64: b64,
+    })
 }
 
 /// Read into the buffer's spare capacity — no zero-fill of a fresh chunk

@@ -481,6 +481,29 @@ fn versioned_client(
         ClientPool::PerVu | ClientPool::Dedicated => shard % client_shard_count(),
         ClientPool::Shared => SHARED_POOL_SHARD,
     };
+    // Without a source IP the key space is small and fixed — (shard or
+    // shared) × insecure × version — so those clients live in a lock-free
+    // table instead of behind the map's mutex on every request.
+    if source_ip.is_none() {
+        static TABLE: OnceLock<Vec<OnceLock<reqwest::Client>>> = OnceLock::new();
+        let shards = client_shard_count();
+        let table =
+            TABLE.get_or_init(|| (0..(shards + 1) * 2 * 3).map(|_| OnceLock::new()).collect());
+        let slot = if shard == SHARED_POOL_SHARD {
+            shards
+        } else {
+            shard
+        };
+        let v = match version {
+            HttpVersion::Http2 => 1,
+            HttpVersion::Http2Prior => 2,
+            _ => 0,
+        };
+        let i = (slot * 2 + insecure as usize) * 3 + v;
+        return table[i]
+            .get_or_init(|| build_client_inner(insecure, None, version))
+            .clone();
+    }
     let key = (pool, insecure, shard, source_ip, version);
     let mut map = CLIENTS
         .get_or_init(|| Mutex::new(HashMap::new()))
@@ -550,6 +573,13 @@ pub(crate) fn drain_dedicated_vu_clients(vu_id: u64) {
         .lock()
         .unwrap()
         .retain(|key, _| key.0 != vu_id);
+    // The HTTP/2 fast path keeps one connection per VU; HTTP/3 does for
+    // `pool: dedicated`.
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        super::http2_fast::drop_vu(vu_id);
+        super::http3::drop_vu(vu_id);
+    }
 }
 
 /// Log-once announce for dedicated mode, same pattern as
@@ -1065,6 +1095,28 @@ pub(crate) async fn http_action(params: &Value, step_name: &str, ctx: &Context) 
             }
         }
     }
+    // The same for a static HTTP/2 step. `None` (the origin refused `h2`)
+    // or a redirect falls through to the full path.
+    #[cfg(not(target_arch = "wasm32"))]
+    if ctx.step_static && super::http_fast::enabled() {
+        if let Some(p) = super::http2_fast::cached(ctx.run_epoch, ctx.step_key) {
+            let opts = super::http_fast::ReadOpts {
+                max_body_bytes: ctx.max_response_body_bytes,
+                body_kind,
+            };
+            match super::http2_fast::exchange(ctx.http_client_shard, ctx.vu_id, &p, opts).await {
+                Some((ms, Ok(super::http_fast::Exchange::Done(mut o)))) => {
+                    o.duration_ms = ms;
+                    return http_output(Ok(o), body_kind, &p.method_name, &p.url, ctx, step_name);
+                }
+                Some((ms, Err(e))) => {
+                    let err = Err((ms, ExchangeError::Fast(e)));
+                    return http_output(err, body_kind, &p.method_name, &p.url, ctx, step_name);
+                }
+                Some((_, Ok(super::http_fast::Exchange::Redirect { .. }))) | None => {}
+            }
+        }
+    }
     let method = params["method"].as_str().unwrap_or("GET").to_uppercase();
     let url = match params["url"].as_str() {
         Some(u) => u.to_string(),
@@ -1196,6 +1248,67 @@ pub(crate) async fn http_action(params: &Value, step_name: &str, ctx: &Context) 
                 redirect = Some((ms, status, location));
             }
             Err(e) => result = Some(Err((ms, ExchangeError::Fast(e)))),
+        }
+    }
+
+    // Native HTTP/2 fast path (see `http2_fast`): one connection per VU on
+    // the default and dedicated pools; no multipart or source-IP binding.
+    // An origin that does not negotiate `h2` falls through to reqwest.
+    #[cfg(not(target_arch = "wasm32"))]
+    if result.is_none()
+        && redirect.is_none()
+        && matches!(version, HttpVersion::Http2 | HttpVersion::Http2Prior)
+        && super::http_fast::enabled()
+        && matches!(pool, ClientPool::PerVu | ClientPool::Dedicated)
+        && source_ip.is_none()
+        && multipart.is_none()
+    {
+        let prior_knowledge = version == HttpVersion::Http2Prior;
+        let h2_url = parsed.as_ref().filter(|u| {
+            super::http2_fast::eligible(u, prior_knowledge)
+                && headers.iter().all(|(k, v)| {
+                    reqwest::header::HeaderName::from_bytes(k.as_bytes()).is_ok()
+                        && reqwest::header::HeaderValue::from_str(v).is_ok()
+                })
+        });
+        let prepared = h2_url.and_then(|u| {
+            super::http2_fast::prepare(&super::http2_fast::Request {
+                method: &method,
+                url: u,
+                headers: &headers,
+                body: body.as_ref().map(|(ct, b)| (*ct, b.as_bytes())),
+                timeout,
+                insecure,
+            })
+            .ok()
+            .map(std::sync::Arc::new)
+        });
+        if let Some(prepared) = prepared {
+            if ctx.step_static && announce.is_none() {
+                super::http2_fast::remember(
+                    ctx.run_epoch,
+                    ctx.step_key,
+                    std::sync::Arc::clone(&prepared),
+                );
+            }
+            let opts = super::http_fast::ReadOpts {
+                max_body_bytes: ctx.max_response_body_bytes,
+                body_kind,
+            };
+            if let Some((ms, res)) =
+                super::http2_fast::exchange(ctx.http_client_shard, ctx.vu_id, &prepared, opts).await
+            {
+                match res {
+                    Ok(super::http_fast::Exchange::Done(mut o)) => {
+                        o.duration_ms = ms;
+                        result = Some(Ok(o));
+                    }
+                    Ok(super::http_fast::Exchange::Redirect { status, location }) => {
+                        redirect = Some((ms, status, location));
+                    }
+                    Err(e) => result = Some(Err((ms, ExchangeError::Fast(e)))),
+                }
+            }
         }
     }
 

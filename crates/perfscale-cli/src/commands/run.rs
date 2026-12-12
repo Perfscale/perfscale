@@ -477,6 +477,9 @@ fn resolve_plan(
         // library-claimed top-level keys. Validated against the claiming
         // libraries at run start (engine-side).
         run.config_extensions = cfg.extensions.clone();
+        if args.keep_response_body {
+            run.keep_response_body = true;
+        }
         // `libraries:` from the config and the test file concatenate (RFC
         // 005); a duplicate alias across them is a validation error at run
         // start (engine-side, so the agent path gets the same check).
@@ -1316,6 +1319,7 @@ mod tests {
             summary_format: None,
             input: Vec::new(),
             env_file: Vec::new(),
+            keep_response_body: false,
             allow_remote_import: false,
             refresh_imports: false,
         }

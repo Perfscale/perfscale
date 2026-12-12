@@ -29,7 +29,7 @@ Perform one HTTP request per iteration. Timing feeds the run's metrics.
 |---|---|---|---|
 | `url` | string | **required** | Absolute URL |
 | `method` | string | `GET` | Any HTTP method, including extension methods like `QUERY` (safe method with a body, [draft-ietf-httpbis-safe-method-w-body](https://datatracker.ietf.org/doc/draft-ietf-httpbis-safe-method-w-body/)) |
-| `version` | string | `http1` | `http1` / `http1.1`, `http2` (TLS ALPN), `http2-prior` (plaintext HTTP/2 prior knowledge), or `http3` (QUIC, HTTPS only). HTTP/2 and HTTP/3 clients reuse their own pools and compose with `pool` and `source_ips`. HTTP/3 requires the native build |
+| `version` | string | `http1` | `http1` / `http1.1`, `http2` (TLS ALPN), `http2-prior` (plaintext HTTP/2 prior knowledge), or `http3` (QUIC, HTTPS only). With the default `per-vu` pool (and `dedicated`) each VU holds **its own HTTP/2 connection per origin**, as a real client would; `shared` multiplexes every VU onto one. HTTP/3 multiplexes a shard's VUs onto one QUIC connection on `per-vu` and gives each VU its own on `dedicated`. An `http2` origin that does not negotiate `h2` falls back to HTTP/1.1. Composes with `source_ips`. HTTP/3 requires the native build |
 | `headers` | object | — | `{ "Name": "Value" }`, string values only |
 | `body` | string \| object | — | String → `text/plain`; object → serialized JSON with `application/json`. Mutually exclusive with `multipart` |
 | `multipart` | array | — | Send `multipart/form-data` — see [Multipart uploads](#multipart-uploads). Mutually exclusive with `body` |
@@ -182,6 +182,14 @@ Notes:
   repeats cheap, and a file changed between runs is picked up. Under high
   RPS prefer small fixture files.
 - A missing/unreadable file fails the step before any request is sent.
+
+### Redirects
+
+Every `version` follows redirects automatically, up to 10 hops: `303` becomes
+a body-less `GET` (except for `HEAD`), `301` / `302` turn a `POST` into a
+`GET`, `307` / `308` keep the method and body. A redirect to another host or
+port drops `Authorization`, `Cookie`, `Proxy-Authorization` and
+`WWW-Authenticate`. The step's `duration_ms` covers the whole chain.
 
 ## `std/graphql@v1`
 

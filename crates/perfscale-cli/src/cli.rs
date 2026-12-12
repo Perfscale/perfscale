@@ -426,6 +426,13 @@ pub struct RunArgs {
     #[arg(short = 'e', long = "env-file", value_name = "FILE.env")]
     pub env_file: Vec<PathBuf>,
 
+    /// Keep every response body and header set even when no step reads
+    /// them (sets `keep_response_body: true`). By default unread bodies are
+    /// discarded after being read off the socket; keep them to inspect full
+    /// responses while debugging.
+    #[arg(long)]
+    pub keep_response_body: bool,
+
     /// Allow `import:` in -f/-c documents to fetch over the network
     /// (http(s) URLs and git remotes). Off by default: a document must not
     /// be able to grant itself network access. Local-path imports are

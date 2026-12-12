@@ -709,6 +709,7 @@ pub async fn run_native(
         allow_file_actions: config.allow_file_actions,
         allow_process_actions: config.allow_process_actions,
         max_response_body_bytes: config.max_response_body_bytes,
+        keep_response_body: config.keep_response_body,
         libraries: library_set.clone(),
         library_metrics: library_metrics.clone(),
         run_seed: config.seed,
@@ -1319,6 +1320,7 @@ struct VuShared {
     allow_file_actions: bool,
     allow_process_actions: bool,
     max_response_body_bytes: u64,
+    keep_response_body: bool,
     /// Validated library bindings + the run's `seed:` — every VU context and
     /// every generator it mints draws from these (RFC 005).
     libraries: Option<Arc<crate::library::LibrarySet>>,
@@ -1356,6 +1358,7 @@ impl VuShared {
         ctx.allow_file_actions = self.allow_file_actions;
         ctx.allow_process_actions = self.allow_process_actions;
         ctx.max_response_body_bytes = self.max_response_body_bytes;
+        ctx.keep_response_body = self.keep_response_body;
         ctx.fs_root = self.fs_root.clone();
         ctx.libraries = self.libraries.clone();
         ctx.library_metrics = self.library_metrics.clone();
@@ -2095,6 +2098,7 @@ async fn run_before(
     ctx.allow_file_actions = config.allow_file_actions;
     ctx.allow_process_actions = config.allow_process_actions;
     ctx.max_response_body_bytes = config.max_response_body_bytes;
+    ctx.keep_response_body = config.keep_response_body;
     ctx.fs_root = config.fs_root.clone();
     ctx.libraries = libraries.clone();
     ctx.library_metrics = library_metrics.clone();
@@ -2202,6 +2206,7 @@ async fn run_after(
     ctx.allow_file_actions = config.allow_file_actions;
     ctx.allow_process_actions = config.allow_process_actions;
     ctx.max_response_body_bytes = config.max_response_body_bytes;
+    ctx.keep_response_body = config.keep_response_body;
     ctx.fs_root = config.fs_root.clone();
     ctx.libraries = shared.libraries.clone();
     ctx.library_metrics = shared.library_metrics.clone();
@@ -2301,8 +2306,9 @@ async fn execute_step(
         && step.message.is_none()
         && step.with.as_ref().is_none_or(|w| !has_dollar_brace(w));
     ctx.lean_output = !ctx.test_reads_last
+        && !ctx.keep_response_body
         && step.outputs.is_none()
-        && step.check.is_none()
+        && checks_read_only_lean_fields(step.check.as_ref())
         && !http_debug_errors;
 
     let step_start = Instant::now();
@@ -2488,6 +2494,20 @@ fn has_dollar_brace(v: &Value) -> bool {
         Value::Object(m) => m.values().any(has_dollar_brace),
         Value::Array(a) => a.iter().any(has_dollar_brace),
         _ => false,
+    }
+}
+
+/// Whether a step's inline `check:` reads only what the lean output keeps
+/// (`status`, `duration_ms`) — then the response body and headers are
+/// discarded like k6's `discardResponseBodies`, without the user opting in.
+/// `on:` addresses another variable, never this step's body.
+fn checks_read_only_lean_fields(check: Option<&Value>) -> bool {
+    match check {
+        None => true,
+        Some(Value::Object(m)) => m
+            .keys()
+            .all(|k| matches!(k.as_str(), "status" | "duration_ms_lt" | "on")),
+        Some(_) => false,
     }
 }
 
@@ -3252,6 +3272,62 @@ mod tests {
         };
         let lines = run_and_collect(steps, config, false).await;
         assert!(lines.iter().any(|l| l.text == "status was 200"));
+    }
+
+    /// A status-only check discards the body by default; `keep_response_body`
+    /// keeps the full response for debugging.
+    #[tokio::test]
+    async fn keep_response_body_overrides_the_lean_output() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/data"))
+            .respond_with(ResponseTemplate::new(200).set_body_string("payload"))
+            .mount(&server)
+            .await;
+        let step = Step {
+            name: Some("fetch".into()),
+            action: "std/http@v1".into(),
+            with: Some(json!({ "url": format!("{}/data", server.uri()) })),
+            check: Some(json!({ "status": 200 })),
+            outputs: None,
+            severity: None,
+            message: None,
+            abort_on_fail: false,
+            http_debug: None,
+            condition: None,
+            labels: None,
+        };
+        let metrics = Arc::new(ShardedMetrics::default());
+        for (keep, body) in [(false, None), (true, Some("payload"))] {
+            let (tx, _rx) = mpsc::channel(64);
+            let mut ctx = Context::new();
+            // As the runner sets it for a test where nothing reads `__last__`.
+            ctx.test_reads_last = false;
+            ctx.keep_response_body = keep;
+            execute_step(&step, &mut ctx, &tx, &metrics, true, 1, false).await;
+            let last = &ctx.vars["__last__"];
+            assert_eq!(last["status"], 200);
+            assert_eq!(last["body"].as_str(), body, "keep_response_body={keep}");
+        }
+    }
+
+    #[test]
+    fn status_and_duration_checks_keep_lean_output() {
+        assert!(checks_read_only_lean_fields(None));
+        assert!(checks_read_only_lean_fields(Some(
+            &json!({ "status": 200 })
+        )));
+        assert!(checks_read_only_lean_fields(Some(
+            &json!({ "status": 200, "duration_ms_lt": 50, "on": "other" })
+        )));
+        // Anything that reads the body (or messages) needs the full output.
+        assert!(!checks_read_only_lean_fields(Some(
+            &json!({ "status": 200, "body_contains": "ok" })
+        )));
+        assert!(!checks_read_only_lean_fields(Some(
+            &json!({ "message_contains": "x" })
+        )));
+        assert!(!checks_read_only_lean_fields(Some(&json!("status"))));
     }
 
     #[tokio::test]

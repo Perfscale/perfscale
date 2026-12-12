@@ -34,6 +34,8 @@ pub mod graphql;
 pub(crate) mod grpc;
 pub mod http;
 #[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod http2_fast;
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod http3;
 #[doc(hidden)]
 #[cfg(not(target_arch = "wasm32"))]
@@ -243,6 +245,16 @@ pub struct RunConfig {
     #[serde(default = "default_max_response_body_bytes")]
     pub max_response_body_bytes: u64,
 
+    /// Keep every response body and header set, even when no step reads
+    /// them. By default a step whose output nobody reads (no `outputs:`, a
+    /// `check:` on `status` / `duration_ms_lt` only, no `__last__` reader)
+    /// discards the body after reading it off the socket — k6's
+    /// `discardResponseBodies`, automatic. Turn this on to inspect full
+    /// responses while debugging (`perfscale run --keep-response-body` sets it
+    /// too); it costs throughput under load.
+    #[serde(default)]
+    pub keep_response_body: bool,
+
     /// Ramping-VU load profile (k6-style): ramp the number of virtual users
     /// linearly to each stage's `target` over its `duration`. Mutually
     /// exclusive with `arrival`; when present it overrides `vus`/`duration`
@@ -422,6 +434,7 @@ impl Default for RunConfig {
             allow_library_capabilities: false,
             seed: None,
             max_response_body_bytes: default_max_response_body_bytes(),
+            keep_response_body: false,
             stages: Vec::new(),
             arrival: None,
             gpu: None,
