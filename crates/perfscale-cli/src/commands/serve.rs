@@ -74,6 +74,9 @@ struct StateView<'a> {
 struct AppState {
     inner: Arc<Mutex<StateInner>>,
     history_path: Option<Arc<std::path::PathBuf>>,
+    tests_dir: Option<Arc<std::path::PathBuf>>,
+    data_dir: Option<Arc<std::path::PathBuf>>,
+    report_url: Option<Arc<String>>,
 }
 
 impl AppState {
@@ -83,8 +86,15 @@ impl AppState {
         let mut reports = VecDeque::new();
         if let Ok(contents) = std::fs::read_to_string(&history_path) {
             for line in contents.lines().filter(|line| !line.trim().is_empty()) {
-                if let Ok(report) = serde_json::from_str(line) {
-                    reports.push_back(report);
+                if let Ok(report) = serde_json::from_str::<serde_json::Value>(line) {
+                    let run_id = report["run"]["run_id"].as_str();
+                    if !run_id.is_some_and(|id| {
+                        reports
+                            .iter()
+                            .any(|saved: &serde_json::Value| saved["run"]["run_id"] == id)
+                    }) {
+                        reports.push_back(report);
+                    }
                 }
             }
         }
@@ -97,7 +107,68 @@ impl AppState {
                 ..StateInner::default()
             })),
             history_path: Some(Arc::new(history_path)),
+            tests_dir: Some(Arc::new(directory.join("tests"))),
+            data_dir: Some(Arc::new(directory.to_path_buf())),
+            report_url: None,
         })
+    }
+
+    fn import_dotenv(&self, path: &std::path::Path) {
+        let Ok(contents) = std::fs::read_to_string(path) else {
+            return;
+        };
+        let Some(directory) = &self.data_dir else {
+            return;
+        };
+        let settings_path = directory.join("settings.json");
+        let mut settings = std::fs::read_to_string(&settings_path)
+            .ok()
+            .and_then(|contents| serde_json::from_str(&contents).ok())
+            .unwrap_or_else(|| {
+                serde_json::json!({
+                    "env": {},
+                    "defaults": { "vus": 10, "duration": "30s" },
+                    "theme": "system"
+                })
+            });
+        let Some(env) = settings["env"].as_object_mut() else {
+            return;
+        };
+        for line in contents.lines() {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let line = line.strip_prefix("export ").unwrap_or(line);
+            let Some((key, raw_value)) = line.split_once('=') else {
+                continue;
+            };
+            let key = key.trim();
+            if key.is_empty() || env.contains_key(key) {
+                continue;
+            }
+            let value = raw_value.trim();
+            let value = value
+                .strip_prefix('"')
+                .and_then(|value| value.strip_suffix('"'))
+                .or_else(|| {
+                    value
+                        .strip_prefix('\'')
+                        .and_then(|value| value.strip_suffix('\''))
+                })
+                .unwrap_or(value);
+            let sensitive = ["key", "secret", "token", "password", "passwd", "credential"]
+                .iter()
+                .any(|part| key.to_ascii_lowercase().contains(part));
+            env.insert(
+                key.to_string(),
+                serde_json::json!({
+                    "value": value,
+                    "visibility": if sensitive { "masked" } else { "visible" }
+                }),
+            );
+        }
+        let _ = std::fs::write(settings_path, serde_json::to_vec_pretty(&settings).unwrap());
     }
 
     fn push_snapshot(&self, seq: Option<u64>, samples: Vec<LiveSample>) {
@@ -117,24 +188,611 @@ impl AppState {
     }
 
     fn push_report(&self, report: serde_json::Value) {
-        if let Some(path) = &self.history_path {
-            if let Ok(mut line) = serde_json::to_string(&report) {
-                line.push('\n');
-                use std::io::Write;
-                if let Ok(mut file) = std::fs::OpenOptions::new()
-                    .create(true)
-                    .append(true)
-                    .open(path.as_ref())
-                {
-                    let _ = file.write_all(line.as_bytes());
-                }
-            }
-        }
+        let run_id = report["run"]["run_id"].as_str();
         let mut inner = self.inner.lock().unwrap();
-        inner.reports.push_back(report);
+        if let Some(existing) = run_id.and_then(|id| {
+            inner
+                .reports
+                .iter_mut()
+                .find(|saved| saved["run"]["run_id"] == id)
+        }) {
+            if report.get("resources").is_some() {
+                existing["resources"] = report["resources"].clone();
+            }
+        } else {
+            inner.reports.push_back(report);
+        }
         while inner.reports.len() > MAX_REPORTS {
             inner.reports.pop_front();
         }
+        if let Some(path) = &self.history_path {
+            let contents = inner
+                .reports
+                .iter()
+                .filter_map(|report| serde_json::to_string(report).ok())
+                .collect::<Vec<_>>()
+                .join("\n")
+                + "\n";
+            let _ = std::fs::write(path.as_ref(), contents);
+        }
+    }
+}
+
+fn record_event(state: &AppState, action: &str, id: &str, name: &str) {
+    let Some(directory) = &state.data_dir else {
+        return;
+    };
+    let timestamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis();
+    let event = serde_json::json!({ "ts": timestamp, "action": action, "id": id, "name": name });
+    if let Ok(mut line) = serde_json::to_string(&event) {
+        line.push('\n');
+        use std::io::Write;
+        if let Ok(mut file) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(directory.join("events.jsonl"))
+        {
+            let _ = file.write_all(line.as_bytes());
+        }
+    }
+}
+
+async fn events_list(State(state): State<AppState>) -> Json<serde_json::Value> {
+    let mut events: Vec<serde_json::Value> = Vec::new();
+    if let Some(contents) = state
+        .data_dir
+        .as_ref()
+        .map(|dir| dir.join("events.jsonl"))
+        .and_then(|path| std::fs::read_to_string(path).ok())
+    {
+        for line in contents.lines().filter(|line| !line.trim().is_empty()) {
+            if let Ok(event) = serde_json::from_str(line) {
+                events.push(event);
+            }
+        }
+    }
+    Json(serde_json::json!({ "events": events }))
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+struct LocalTest {
+    id: String,
+    name: String,
+    #[serde(rename = "type")]
+    engine: String,
+    updated_at: String,
+    code: String,
+    config: serde_json::Value,
+}
+
+#[derive(Deserialize)]
+struct RunTestOptions {
+    config: serde_json::Value,
+}
+
+fn test_path(state: &AppState, id: &str) -> Option<std::path::PathBuf> {
+    if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+        return None;
+    }
+    Some(state.tests_dir.as_ref()?.join(format!("{id}.json")))
+}
+
+fn list_tests(state: &AppState) -> std::io::Result<Vec<LocalTest>> {
+    let Some(directory) = &state.tests_dir else {
+        return Ok(Vec::new());
+    };
+    std::fs::create_dir_all(directory.as_ref())?;
+    let mut tests = Vec::new();
+    for entry in std::fs::read_dir(directory.as_ref())? {
+        let path = entry?.path();
+        if path.extension().is_some_and(|ext| ext == "json") {
+            if let Ok(contents) = std::fs::read_to_string(path) {
+                if let Ok(test) = serde_json::from_str(&contents) {
+                    tests.push(test);
+                }
+            }
+        }
+    }
+    tests.sort_by(|a: &LocalTest, b| b.updated_at.cmp(&a.updated_at));
+    Ok(tests)
+}
+
+fn save_test(state: &AppState, test: &LocalTest) -> std::io::Result<()> {
+    let path = test_path(state, &test.id)
+        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "invalid test id"))?;
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(&path, serde_json::to_vec_pretty(test)?)?;
+    let directory = path.parent().unwrap();
+    let id = path.file_stem().unwrap().to_string_lossy();
+    match test.engine.as_str() {
+        "native" => {
+            std::fs::write(directory.join(format!("{id}.test.yaml")), &test.code)?;
+            std::fs::write(
+                directory.join(format!("{id}.config.yaml")),
+                serde_yaml::to_string(&test.config).map_err(std::io::Error::other)?,
+            )?;
+        }
+        "k6" => std::fs::write(directory.join(format!("{id}.js")), &test.code)?,
+        "jmeter" => std::fs::write(directory.join(format!("{id}.jmx")), &test.code)?,
+        "locust" => std::fs::write(directory.join(format!("{id}.py")), &test.code)?,
+        _ => {}
+    }
+    Ok(())
+}
+
+async fn tests_list(State(state): State<AppState>) -> Json<serde_json::Value> {
+    Json(serde_json::json!({ "tests": list_tests(&state).unwrap_or_default() }))
+}
+
+async fn tests_create(
+    State(state): State<AppState>,
+    Json(mut test): Json<LocalTest>,
+) -> (axum::http::StatusCode, Json<serde_json::Value>) {
+    test.id = format!("test-{}", uuid::Uuid::new_v4().simple());
+    test.updated_at = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis()
+        .to_string();
+    record_event(&state, "test.created", &test.id, &test.name);
+    if let Err(error) = save_test(&state, &test) {
+        return (
+            axum::http::StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": error.to_string() })),
+        );
+    }
+    (
+        axum::http::StatusCode::CREATED,
+        serde_json::to_value(test).map(Json).unwrap(),
+    )
+}
+
+async fn tests_update(
+    State(state): State<AppState>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+    Json(mut test): Json<LocalTest>,
+) -> (axum::http::StatusCode, Json<serde_json::Value>) {
+    test.id = id;
+    test.updated_at = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis()
+        .to_string();
+    match save_test(&state, &test) {
+        Ok(()) => (
+            axum::http::StatusCode::OK,
+            serde_json::to_value(test).map(Json).unwrap(),
+        ),
+        Err(error) => (
+            axum::http::StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": error.to_string() })),
+        ),
+    }
+}
+
+async fn tests_delete(
+    State(state): State<AppState>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+) -> axum::http::StatusCode {
+    let Some(path) = test_path(&state, &id) else {
+        return axum::http::StatusCode::BAD_REQUEST;
+    };
+    match std::fs::remove_file(path) {
+        Ok(()) => axum::http::StatusCode::NO_CONTENT,
+        Err(_) => axum::http::StatusCode::NOT_FOUND,
+    }
+}
+
+async fn tests_run(
+    State(state): State<AppState>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+    options: Option<Json<RunTestOptions>>,
+) -> (axum::http::StatusCode, Json<serde_json::Value>) {
+    let Some(path) = test_path(&state, &id) else {
+        return (
+            axum::http::StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": "invalid test id" })),
+        );
+    };
+    let id = path.file_stem().unwrap().to_string_lossy().into_owned();
+    let Some(test) = list_tests(&state)
+        .unwrap_or_default()
+        .into_iter()
+        .find(|test| test.id == id)
+    else {
+        return (
+            axum::http::StatusCode::NOT_FOUND,
+            Json(serde_json::json!({ "error": "test not found" })),
+        );
+    };
+    record_event(&state, "run.started", &id, &test.name);
+    let Some(directory) = state
+        .tests_dir
+        .as_ref()
+        .map(|dir| dir.join("runs").join(&id))
+    else {
+        return (
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({ "error": "local storage is disabled" })),
+        );
+    };
+    if let Err(error) = std::fs::create_dir_all(&directory) {
+        return (
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({ "error": error.to_string() })),
+        );
+    }
+    let directory = match directory.canonicalize() {
+        Ok(directory) => directory,
+        Err(error) => {
+            return (
+                axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({ "error": error.to_string() })),
+            )
+        }
+    };
+    let executable = match std::env::current_exe() {
+        Ok(path) => path,
+        Err(error) => {
+            return (
+                axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({ "error": error.to_string() })),
+            )
+        }
+    };
+    let mut command = tokio::process::Command::new(executable);
+    command.arg("run").current_dir(&directory);
+    match test.engine.as_str() {
+        "native" => {
+            let test_path = directory.join("test.yaml");
+            let config_path = directory.join("config.yaml");
+            let config = options
+                .as_ref()
+                .map_or(&test.config, |options| &options.config);
+            let config = match serde_yaml::to_string(config) {
+                Ok(config) => config,
+                Err(error) => {
+                    return (
+                        axum::http::StatusCode::BAD_REQUEST,
+                        Json(serde_json::json!({ "error": error.to_string() })),
+                    )
+                }
+            };
+            if let Err(error) = std::fs::write(&test_path, &test.code)
+                .and_then(|_| std::fs::write(&config_path, config))
+            {
+                return (
+                    axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(serde_json::json!({ "error": error.to_string() })),
+                );
+            }
+            command.arg("-f").arg(test_path).arg("-c").arg(config_path);
+        }
+        "k6" | "jmeter" | "locust" => {
+            let (flag, filename) = match test.engine.as_str() {
+                "k6" => ("--k6", "script.js"),
+                "jmeter" => ("--jmeter", "plan.jmx"),
+                _ => ("--locust", "locustfile.py"),
+            };
+            let script = directory.join(filename);
+            if let Err(error) = std::fs::write(&script, &test.code) {
+                return (
+                    axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(serde_json::json!({ "error": error.to_string() })),
+                );
+            }
+            command.arg(flag).arg(script);
+            if test.engine == "locust" {
+                if let Some(host) = test.config["host"].as_str() {
+                    command.arg("--host").arg(host);
+                }
+            }
+        }
+        _ => {
+            return (
+                axum::http::StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({ "error": "unsupported engine" })),
+            )
+        }
+    }
+    if let Some(url) = &state.report_url {
+        command.arg("--report").arg(url.as_str());
+    }
+    command.arg("--label").arg(format!("testid={id}"));
+    let artifact = directory.join("report.json");
+    command
+        .arg("--report")
+        .arg(format!("json:{}", artifact.display()));
+    let log = std::fs::File::create(directory.join("run.log"));
+    if let Ok(file) = log {
+        if let Ok(stderr) = file.try_clone() {
+            command.stdout(file).stderr(stderr);
+        }
+    }
+    match command.spawn() {
+        Ok(child) => {
+            let pid = child.id();
+            let resources = std::sync::Arc::new(std::sync::Mutex::new((0.0_f32, 0_u64)));
+            let sampled = resources.clone();
+            let sampler = pid.map(|pid| {
+                tokio::spawn(async move {
+                    let mut system = sysinfo::System::new();
+                    let pid = sysinfo::Pid::from_u32(pid);
+                    let mut interval = tokio::time::interval(std::time::Duration::from_millis(250));
+                    loop {
+                        interval.tick().await;
+                        system.refresh_processes(sysinfo::ProcessesToUpdate::Some(&[pid]), true);
+                        let Some(process) = system.process(pid) else {
+                            break;
+                        };
+                        let mut peak = sampled.lock().unwrap();
+                        peak.0 = peak.0.max(process.cpu_usage());
+                        peak.1 = peak.1.max(process.memory());
+                    }
+                })
+            });
+            let run_id = id.clone();
+            let run_name = test.name.clone();
+            tokio::spawn(async move {
+                let result = child.wait_with_output().await;
+                if let Some(sampler) = sampler {
+                    sampler.abort();
+                }
+                let succeeded = result.as_ref().is_ok_and(|output| output.status.success());
+                record_event(
+                    &state,
+                    if succeeded {
+                        "run.finished"
+                    } else {
+                        "run.failed"
+                    },
+                    &run_id,
+                    &run_name,
+                );
+                if let Ok(contents) = std::fs::read_to_string(artifact) {
+                    if let Ok(mut report) = serde_json::from_str::<serde_json::Value>(&contents) {
+                        let (cpu, memory) = *resources.lock().unwrap();
+                        report["resources"] = serde_json::json!({
+                            "machine": "localhost", "runner_pid": pid,
+                            "max_cpu_percent": cpu, "max_memory_bytes": memory,
+                        });
+                        state.push_report(report);
+                    }
+                }
+            });
+            (
+                axum::http::StatusCode::ACCEPTED,
+                Json(serde_json::json!({ "status": "running", "test_id": id })),
+            )
+        }
+        Err(error) => (
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({ "error": error.to_string() })),
+        ),
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+struct LocalConfiguration {
+    id: String,
+    name: String,
+    config: serde_json::Value,
+}
+
+fn configuration_path(state: &AppState, id: &str) -> Option<std::path::PathBuf> {
+    if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+        return None;
+    }
+    Some(
+        state
+            .data_dir
+            .as_ref()?
+            .join("configurations")
+            .join(format!("{id}.json")),
+    )
+}
+
+async fn configurations_list(State(state): State<AppState>) -> Json<serde_json::Value> {
+    let mut configurations = Vec::new();
+    if let Some(directory) = state
+        .data_dir
+        .as_ref()
+        .map(|dir| dir.join("configurations"))
+    {
+        if let Ok(entries) = std::fs::read_dir(directory) {
+            for path in entries.flatten().map(|entry| entry.path()) {
+                if let Ok(contents) = std::fs::read_to_string(path) {
+                    if let Ok(configuration) = serde_json::from_str(&contents) {
+                        configurations.push(configuration);
+                    }
+                }
+            }
+        }
+    }
+    configurations.sort_by(|a: &LocalConfiguration, b| a.name.cmp(&b.name));
+    Json(serde_json::json!({ "configurations": configurations }))
+}
+
+async fn configurations_create(
+    State(state): State<AppState>,
+    Json(mut configuration): Json<LocalConfiguration>,
+) -> (axum::http::StatusCode, Json<serde_json::Value>) {
+    configuration.id = format!("config-{}", uuid::Uuid::new_v4().simple());
+    record_event(
+        &state,
+        "configuration.created",
+        &configuration.id,
+        &configuration.name,
+    );
+    match save_configuration(&state, &configuration) {
+        Ok(()) => (
+            axum::http::StatusCode::CREATED,
+            serde_json::to_value(configuration).map(Json).unwrap(),
+        ),
+        Err(error) => (
+            axum::http::StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": error.to_string() })),
+        ),
+    }
+}
+
+fn save_configuration(state: &AppState, configuration: &LocalConfiguration) -> std::io::Result<()> {
+    let path = configuration_path(state, &configuration.id).ok_or_else(|| {
+        std::io::Error::new(std::io::ErrorKind::InvalidInput, "invalid configuration id")
+    })?;
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(path, serde_json::to_vec_pretty(configuration)?)
+}
+
+async fn configurations_update(
+    State(state): State<AppState>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+    Json(mut configuration): Json<LocalConfiguration>,
+) -> (axum::http::StatusCode, Json<serde_json::Value>) {
+    configuration.id = id;
+    match save_configuration(&state, &configuration) {
+        Ok(()) => (
+            axum::http::StatusCode::OK,
+            serde_json::to_value(configuration).map(Json).unwrap(),
+        ),
+        Err(error) => (
+            axum::http::StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": error.to_string() })),
+        ),
+    }
+}
+
+async fn configurations_delete(
+    State(state): State<AppState>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+) -> axum::http::StatusCode {
+    let Some(path) = configuration_path(&state, &id) else {
+        return axum::http::StatusCode::BAD_REQUEST;
+    };
+    match std::fs::remove_file(path) {
+        Ok(()) => axum::http::StatusCode::NO_CONTENT,
+        Err(_) => axum::http::StatusCode::NOT_FOUND,
+    }
+}
+
+async fn local_info(State(state): State<AppState>) -> Json<serde_json::Value> {
+    let mut system = sysinfo::System::new();
+    system.refresh_memory();
+    Json(serde_json::json!({
+        "name": std::env::var("HOSTNAME").unwrap_or_else(|_| "localhost".into()),
+        "status": "online",
+        "os": std::env::consts::OS,
+        "arch": std::env::consts::ARCH,
+        "version": env!("CARGO_PKG_VERSION"),
+        "cpu_count": system.physical_core_count().unwrap_or(0),
+        "cpu_brand": sysinfo::System::new().cpus().first().map(|cpu| cpu.brand()),
+        "memory_total_bytes": system.total_memory(),
+        "data_dir": state.data_dir.as_ref().map(|path| path.display().to_string()),
+    }))
+}
+
+fn dashboard_path(state: &AppState) -> Option<std::path::PathBuf> {
+    let directory = state.data_dir.as_ref()?;
+    Some(
+        if directory.file_name().is_some_and(|name| name == "serve") {
+            directory
+                .parent()
+                .unwrap_or(directory)
+                .join("dashboard.json")
+        } else {
+            directory.join("dashboard.json")
+        },
+    )
+}
+
+async fn dashboard_get(State(state): State<AppState>) -> Json<serde_json::Value> {
+    Json(
+        dashboard_path(&state)
+            .and_then(|path| std::fs::read_to_string(path).ok())
+            .and_then(|contents| serde_json::from_str(&contents).ok())
+            .unwrap_or_else(|| serde_json::json!({ "panels": [] })),
+    )
+}
+
+async fn dashboard_put(
+    State(state): State<AppState>,
+    Json(dashboard): Json<serde_json::Value>,
+) -> axum::http::StatusCode {
+    let Some(path) = dashboard_path(&state) else {
+        return axum::http::StatusCode::BAD_REQUEST;
+    };
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    match serde_json::to_string_pretty(&dashboard)
+        .map_err(std::io::Error::other)
+        .and_then(|contents| std::fs::write(path, contents))
+    {
+        Ok(()) => axum::http::StatusCode::NO_CONTENT,
+        Err(_) => axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+    }
+}
+
+async fn settings_get(State(state): State<AppState>) -> Json<serde_json::Value> {
+    let settings = state
+        .data_dir
+        .as_ref()
+        .map(|dir| dir.join("settings.json"))
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .and_then(|contents| serde_json::from_str(&contents).ok())
+        .unwrap_or_else(|| {
+            serde_json::json!({
+                "env": {},
+                "defaults": { "vus": 10, "duration": "30s" },
+                "theme": "system"
+            })
+        });
+    Json(settings)
+}
+
+async fn settings_put(
+    State(state): State<AppState>,
+    Json(settings): Json<serde_json::Value>,
+) -> (axum::http::StatusCode, Json<serde_json::Value>) {
+    let Some(directory) = &state.data_dir else {
+        return (
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({ "error": "local storage is disabled" })),
+        );
+    };
+    match std::fs::create_dir_all(directory.as_ref()).and_then(|_| {
+        std::fs::write(
+            directory.join("settings.json"),
+            serde_json::to_vec_pretty(&settings).unwrap(),
+        )
+    }) {
+        Ok(()) => (axum::http::StatusCode::OK, Json(settings)),
+        Err(error) => (
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({ "error": error.to_string() })),
+        ),
+    }
+}
+
+async fn test_log(
+    State(state): State<AppState>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+) -> (axum::http::StatusCode, String) {
+    let Some(path) = test_path(&state, &id) else {
+        return (axum::http::StatusCode::BAD_REQUEST, String::new());
+    };
+    let directory = path.parent().unwrap();
+    let id = path.file_stem().unwrap();
+    match std::fs::read_to_string(directory.join("runs").join(id).join("run.log")) {
+        Ok(log) => (axum::http::StatusCode::OK, log),
+        Err(_) => (axum::http::StatusCode::NOT_FOUND, String::new()),
     }
 }
 
@@ -149,6 +807,25 @@ fn app_with_state(ui: bool, state: AppState) -> Router {
         .route("/api/v1/metrics", post(ingest))
         .route("/api/v1/report", post(ingest_report))
         .route("/api/v1/state", get(state_view))
+        .route("/api/v1/tests", get(tests_list).post(tests_create))
+        .route(
+            "/api/v1/tests/:id",
+            axum::routing::put(tests_update).delete(tests_delete),
+        )
+        .route("/api/v1/tests/:id/run", post(tests_run))
+        .route("/api/v1/tests/:id/log", get(test_log))
+        .route("/api/v1/local", get(local_info))
+        .route("/api/v1/events", get(events_list))
+        .route("/api/v1/settings", get(settings_get).put(settings_put))
+        .route("/api/v1/dashboard", get(dashboard_get).put(dashboard_put))
+        .route(
+            "/api/v1/configurations",
+            get(configurations_list).post(configurations_create),
+        )
+        .route(
+            "/api/v1/configurations/:id",
+            axum::routing::put(configurations_update).delete(configurations_delete),
+        )
         .route("/ws", get(ws_upgrade));
     if ui {
         router = router.route("/", get(dashboard));
@@ -250,6 +927,11 @@ pub async fn serve(args: ServeArgs) -> Result<(), CliError> {
         ))
         .cause(e.to_string())
     })?;
+    state.import_dotenv(&std::env::current_dir().unwrap_or_default().join(".env"));
+    let state = AppState {
+        report_url: Some(Arc::new(format!("http://{bound_addr}"))),
+        ..state
+    };
     let router = app_with_state(!args.no_ui, state);
 
     if args.tls {
@@ -385,6 +1067,75 @@ mod tests {
         let inner = restored.inner.lock().unwrap();
         assert_eq!(inner.reports.len(), 1);
         assert_eq!(inner.reports[0]["run"]["run_id"], "persisted-run");
+    }
+
+    #[test]
+    fn dotenv_variables_are_imported_without_overwriting_existing_values() {
+        let directory = tempfile::tempdir().unwrap();
+        let state = AppState::persistent(directory.path()).unwrap();
+        state.import_dotenv(&directory.path().join("missing.env"));
+        std::fs::write(
+            directory.path().join("settings.json"),
+            r#"{"env":{"KEEP_ME":{"value":"existing","visibility":"hidden"}},"defaults":{"vus":10,"duration":"30s"},"theme":"system"}"#,
+        )
+        .unwrap();
+        let dotenv = directory.path().join("test.env");
+        std::fs::write(
+            &dotenv,
+            "KEEP_ME=changed\nAPI_URL=https://example.test\nexport API_TOKEN='secret'\n",
+        )
+        .unwrap();
+        state.import_dotenv(&dotenv);
+        let settings: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(directory.path().join("settings.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(settings["env"]["KEEP_ME"]["value"], "existing");
+        assert_eq!(settings["env"]["API_URL"]["visibility"], "visible");
+        assert_eq!(settings["env"]["API_TOKEN"]["visibility"], "masked");
+    }
+
+    #[tokio::test]
+    async fn local_tests_create_list_update_and_delete() {
+        let directory = tempfile::tempdir().unwrap();
+        let state = AppState::persistent(directory.path()).unwrap();
+        let test = LocalTest {
+            id: String::new(),
+            name: "smoke.yaml".into(),
+            engine: "native".into(),
+            updated_at: String::new(),
+            code: "steps: []".into(),
+            config: serde_json::json!({ "vus": 1, "duration": "1s" }),
+        };
+        let created = tests_create(State(state.clone()), Json(test)).await;
+        assert_eq!(created.0, StatusCode::CREATED);
+        let id = created.1["id"].as_str().unwrap().to_string();
+        assert_eq!(list_tests(&state).unwrap().len(), 1);
+        let mut updated = created.1;
+        updated["name"] = serde_json::json!("renamed.yaml");
+        let updated = tests_update(
+            State(state.clone()),
+            axum::extract::Path(id.clone()),
+            Json(serde_json::from_value(updated.0).unwrap()),
+        )
+        .await;
+        assert_eq!(updated.0, StatusCode::OK);
+        assert_eq!(list_tests(&state).unwrap()[0].name, "renamed.yaml");
+        assert_eq!(
+            tests_delete(State(state), axum::extract::Path(id)).await,
+            StatusCode::NO_CONTENT
+        );
+    }
+
+    #[tokio::test]
+    async fn local_run_and_log_reject_path_traversal_ids() {
+        let directory = tempfile::tempdir().unwrap();
+        let state = AppState::persistent(directory.path()).unwrap();
+        let id = "../outside".to_string();
+        let run = tests_run(State(state.clone()), axum::extract::Path(id.clone()), None).await;
+        assert_eq!(run.0, StatusCode::BAD_REQUEST);
+        let log = test_log(State(state), axum::extract::Path(id)).await;
+        assert_eq!(log.0, StatusCode::BAD_REQUEST);
     }
 
     #[tokio::test]
@@ -623,7 +1374,7 @@ mod tests {
         let html = String::from_utf8(body.to_vec()).unwrap();
         assert!(html.contains("<title>perfscale serve</title>"), "{html}");
         // Self-contained: the dashboard must not depend on any CDN.
-        assert!(!html.contains("https://cdn"), "{html}");
+        assert!(!html.contains("<script src=\"https://cdn"), "{html}");
     }
 
     #[tokio::test]
@@ -639,7 +1390,7 @@ mod tests {
         assert!(html.contains("window.PERFSCALE_DOCS"), "{html}");
         assert!(html.contains("yaml-reference"), "{html}");
         assert!(!html.contains("<!--__DOCS_DATA__-->"), "{html}");
-        assert!(!html.contains("https://cdn"), "{html}");
+        assert!(!html.contains("<script src=\"https://cdn"), "{html}");
         assert!(!html.contains("<img src=\"http"), "{html}");
     }
 

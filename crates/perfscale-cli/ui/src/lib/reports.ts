@@ -9,6 +9,7 @@ export interface RunReport {
     duration_s: number;
     labels?: Record<string, unknown>;
   };
+  resources?: { machine: string; runner_pid?: number; max_cpu_percent: number; max_memory_bytes: number };
   steps?: Array<{
     name: string;
     action: string;
