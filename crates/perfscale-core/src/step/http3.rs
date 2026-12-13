@@ -144,7 +144,7 @@ fn request_headers(
             continue;
         }
         result.push((
-            HeaderName::from_bytes(name.to_ascii_lowercase().as_bytes())?,
+            HeaderName::from_bytes(name.as_bytes())?,
             HeaderValue::from_str(value)?,
         ));
     }
@@ -480,11 +480,42 @@ mod tests {
                             if request_body.is_empty() {
                                 request_body.extend_from_slice(b"ok");
                             }
+                            if matches!(request.uri().path(), "/slow" | "/slow-bad") {
+                                tokio::time::sleep(Duration::from_millis(50)).await;
+                            }
                             let mut response = http::Response::builder().status(200);
                             let body = match request.uri().path() {
+                                "/redirect/301" | "/redirect/302" | "/redirect/307" => {
+                                    response = response
+                                        .status(request.uri().path()[10..].parse::<u16>().unwrap());
+                                    response = response.header("location", "/redirected");
+                                    request_body
+                                }
+                                "/redirect-cross-chain" => {
+                                    let target = request
+                                        .uri()
+                                        .query()
+                                        .and_then(|query| query.strip_prefix("target="))
+                                        .unwrap();
+                                    response = response.status(307).header(
+                                        "location",
+                                        format!("https://localhost:{target}/redirect-final"),
+                                    );
+                                    request_body
+                                }
+                                "/redirect-final" => {
+                                    response =
+                                        response.status(307).header("location", "/echo-headers");
+                                    request_body
+                                }
                                 "/redirect" => {
                                     response =
                                         response.status(303).header("location", "/redirected");
+                                    request_body
+                                }
+                                "/redirect-chain" => {
+                                    response =
+                                        response.status(307).header("location", "/redirect-cross");
                                     request_body
                                 }
                                 "/redirect-cross" => {
@@ -505,7 +536,7 @@ mod tests {
                                         .header("content-length", body.len());
                                     body
                                 }
-                                "/gz-bad" => {
+                                "/gz-bad" | "/slow-bad" => {
                                     response = response.header("content-encoding", "gzip");
                                     b"not a gzip stream".to_vec()
                                 }
@@ -515,6 +546,13 @@ mod tests {
                                         .header("content-encoding", "gzip")
                                         .header("content-length", body.len());
                                     body
+                                }
+                                path if path.starts_with("/sized/") => {
+                                    let len = path[7..].parse::<usize>().unwrap();
+                                    response = response
+                                        .header("content-type", "text/plain")
+                                        .header("content-length", len);
+                                    vec![b'x'; len]
                                 }
                                 "/echo-headers" => {
                                     let headers = request
@@ -632,6 +670,72 @@ mod tests {
 
     #[tokio::test]
     #[serial_test::serial]
+    async fn redirects_rewrite_only_the_specified_methods() {
+        let address = server().await;
+        for status in [301, 302] {
+            let url = Box::leak(
+                format!("https://localhost:{}/redirect/{status}", address.port()).into_boxed_str(),
+            );
+            let outcome = exchange(Http3Request {
+                url,
+                ..request(address, "POST", Some(("text/plain", b"redirect me")))
+            })
+            .await
+            .unwrap();
+            assert_eq!(outcome.headers["x-method"], "GET");
+            assert_eq!(outcome.body, "ok");
+        }
+
+        let url = Box::leak(
+            format!("https://localhost:{}/redirect/307", address.port()).into_boxed_str(),
+        );
+        let outcome = exchange(Http3Request {
+            url,
+            ..request(address, "POST", Some(("text/plain", b"redirect me")))
+        })
+        .await
+        .unwrap();
+        assert_eq!(outcome.headers["x-method"], "POST");
+        assert_eq!(outcome.body, "redirect me");
+
+        let url =
+            Box::leak(format!("https://localhost:{}/redirect", address.port()).into_boxed_str());
+        let outcome = exchange(Http3Request {
+            url,
+            ..request(address, "HEAD", None)
+        })
+        .await
+        .unwrap();
+        assert_eq!(outcome.headers["x-method"], "HEAD");
+    }
+
+    #[tokio::test]
+    #[serial_test::serial]
+    async fn redirect_chains_keep_stripping_sensitive_headers() {
+        let first = server().await;
+        let second = server().await;
+        let url = Box::leak(
+            format!(
+                "https://localhost:{}/redirect-cross-chain?target={}",
+                first.port(),
+                second.port()
+            )
+            .into_boxed_str(),
+        );
+        let headers = vec![("Authorization".to_string(), "Bearer secret".to_string())];
+        let outcome = exchange(Http3Request {
+            url,
+            headers: &headers,
+            ..request(first, "GET", None)
+        })
+        .await
+        .unwrap();
+        let headers: serde_json::Value = serde_json::from_str(&outcome.body).unwrap();
+        assert!(headers.get("authorization").is_none());
+    }
+
+    #[tokio::test]
+    #[serial_test::serial]
     async fn cross_host_redirects_strip_sensitive_headers() {
         let address = server().await;
         let url = Box::leak(
@@ -675,7 +779,7 @@ mod tests {
     #[serial_test::serial]
     async fn enforces_the_response_body_cap() {
         let address = server().await;
-        let mut request = request(address, "GET", None);
+        let mut request = self::request(address, "GET", None);
         request.max_body_bytes = 1;
         let (_, error) = exchange(request).await.unwrap_err();
         assert!(matches!(
@@ -784,7 +888,7 @@ mod tests {
         let address = server().await;
         let url =
             Box::leak(format!("https://localhost:{}/gz-bomb", address.port()).into_boxed_str());
-        let mut request = request(address, "GET", None);
+        let mut request = self::request(address, "GET", None);
         request.url = url;
         request.max_body_bytes = 64 * 1024;
         let (_, error) = exchange(request).await.unwrap_err();
@@ -802,7 +906,7 @@ mod tests {
     async fn discard_skips_gzip_decoding_and_response_headers() {
         let address = server().await;
         let url = Box::leak(format!("https://localhost:{}/gz", address.port()).into_boxed_str());
-        let mut request = request(address, "GET", None);
+        let mut request = self::request(address, "GET", None);
         request.url = url;
         request.body_kind = BodyKind::Discard;
         let outcome = exchange(request).await.unwrap();
@@ -826,7 +930,7 @@ mod tests {
     async fn drop_vu_removes_dedicated_connections() {
         let address = server().await;
         let vu_id = next_random(&mut 0x1234);
-        let mut request = request(address, "GET", None);
+        let mut request = self::request(address, "GET", None);
         request.pool = ClientPool::Dedicated;
         request.vu_id = vu_id;
         exchange(request).await.unwrap();
@@ -852,38 +956,115 @@ mod tests {
 
     #[tokio::test]
     #[serial_test::serial]
+    async fn pools_use_their_own_shard_and_vu_keys() {
+        let address = server().await;
+        let shared = super::super::actions::client_shard_count();
+        let vu_id = 0xfeed_u64;
+
+        let mut request = self::request(address, "GET", None);
+        request.pool = ClientPool::Shared;
+        request.shard = 1;
+        request.vu_id = vu_id;
+        exchange(request).await.unwrap();
+        assert!(connections(shared)
+            .read()
+            .unwrap()
+            .keys()
+            .any(|key| { key.pool == ClientPool::Shared && key.shard == 0 && key.vu_id == 0 }));
+
+        let mut request = self::request(address, "GET", None);
+        request.pool = ClientPool::PerVu;
+        request.shard = 1;
+        request.vu_id = vu_id;
+        exchange(request).await.unwrap();
+        assert!(connections(1)
+            .read()
+            .unwrap()
+            .keys()
+            .any(|key| { key.pool == ClientPool::PerVu && key.shard == 1 && key.vu_id == 0 }));
+
+        let mut request = self::request(address, "GET", None);
+        request.pool = ClientPool::Dedicated;
+        request.shard = 1;
+        request.vu_id = vu_id;
+        exchange(request).await.unwrap();
+        assert!(connections(1).read().unwrap().keys().any(|key| {
+            key.pool == ClientPool::Dedicated && key.shard == 0 && key.vu_id == vu_id
+        }));
+        drop_vu(vu_id);
+    }
+
+    #[tokio::test]
+    #[serial_test::serial]
     async fn reports_positive_subsecond_durations() {
         let address = server().await;
-        let outcome = exchange(request(address, "GET", None)).await.unwrap();
-        assert!(outcome.duration_ms >= 0.1, "{}", outcome.duration_ms);
-        assert!(outcome.duration_ms < 1_000.0, "{}", outcome.duration_ms);
+        let url = Box::leak(format!("https://localhost:{}/slow", address.port()).into_boxed_str());
+        let outcome = exchange(Http3Request {
+            url,
+            ..request(address, "GET", None)
+        })
+        .await
+        .unwrap();
+        assert!(outcome.duration_ms >= 50.0, "{}", outcome.duration_ms);
+        assert!(outcome.duration_ms < 500.0, "{}", outcome.duration_ms);
 
+        let url =
+            Box::leak(format!("https://localhost:{}/slow-bad", address.port()).into_boxed_str());
         let (duration, error) = exchange(Http3Request {
-            url: "http://localhost:443/",
+            url,
             ..request(address, "GET", None)
         })
         .await
         .unwrap_err();
         assert!(matches!(error, ExchangeError::Protocol(_)));
-        assert!(duration >= 0.001, "{duration}");
-        assert!(duration < 1_000.0, "{duration}");
+        assert!(duration >= 50.0, "{duration}");
+        assert!(duration < 500.0, "{duration}");
+
+        let url = Box::leak(format!("https://localhost:{}/slow", address.port()).into_boxed_str());
+        let mut request = self::request(address, "GET", None);
+        request.url = url;
+        request.timeout = Duration::from_millis(10);
+        let (duration, error) = exchange(request).await.unwrap_err();
+        assert!(matches!(
+            error,
+            ExchangeError::Protocol(message) if message == "TIMEOUT after 10ms"
+        ));
+        assert!(duration >= 10.0, "{duration}");
+        assert!(duration < 500.0, "{duration}");
     }
 
     #[tokio::test]
     #[serial_test::serial]
     async fn accepts_a_response_exactly_at_the_body_cap() {
         let address = server().await;
-        let mut request = request(address, "GET", None);
-        request.max_body_bytes = 2;
+        let url =
+            Box::leak(format!("https://localhost:{}/sized/64", address.port()).into_boxed_str());
+        let mut request = self::request(address, "GET", None);
+        request.url = url;
+        request.max_body_bytes = 64;
         let outcome = exchange(request).await.unwrap();
-        assert_eq!(outcome.body, "ok");
+        assert_eq!(outcome.body.len(), 64);
+
+        let url =
+            Box::leak(format!("https://localhost:{}/sized/65", address.port()).into_boxed_str());
+        let mut request = self::request(address, "GET", None);
+        request.url = url;
+        request.max_body_bytes = 64;
+        let (_, error) = exchange(request).await.unwrap_err();
+        assert!(matches!(
+            error,
+            ExchangeError::BodyTooLarge {
+                limit: 64,
+                status: 200
+            }
+        ));
     }
 
     #[tokio::test]
     #[serial_test::serial]
     async fn binds_an_ipv4_source_address() {
         let address = server().await;
-        let mut request = request(address, "GET", None);
+        let mut request = self::request(address, "GET", None);
         request.source_ip = Some(IpAddr::from(std::net::Ipv4Addr::LOCALHOST));
         let outcome = exchange(request).await.unwrap();
         assert_eq!(outcome.status, 200);
@@ -897,7 +1078,10 @@ mod tests {
             ..request("127.0.0.1:443".parse().unwrap(), "GET", None)
         };
         let (_, error) = exchange(request).await.unwrap_err();
-        assert!(matches!(error, ExchangeError::Protocol(message) if message.contains("https")));
+        assert!(matches!(
+            error,
+            ExchangeError::Protocol(message) if message == "HTTP/3 requires an https:// URL"
+        ));
     }
 
     fn next_random(state: &mut u64) -> u64 {
