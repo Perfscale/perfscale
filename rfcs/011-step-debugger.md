@@ -46,6 +46,8 @@ the YAML is already open in is a differentiator, not parity.
   step over, step into (composite/library steps), step out.
 - Line breakpoints on a step in the YAML file, plus conditional breakpoints
   (`${status} != 200`) using the existing `condition:` evaluator.
+- Debug sessions are never cut short by perfscale itself: always 1 VU and
+  1 iteration, every timeout infinite (`--keep-timeouts` to opt out).
 - Break without setting anything up: `--break-on-start` stops before the
   first step, `--break-on-fail` on the first failure, and a `std/debug@v1`
   step stops exactly where it is written — useful in a terminal, in CI, and
@@ -97,9 +99,20 @@ perfscale debug -f test.yaml [-c config.yaml] [--dap]
 - Without any breakpoint, `std/debug@v1` step or `--break-on-*` flag the
   terminal mode still pauses at the first step and says why — a debugger that
   just runs the test is `perfscale run` with extra steps.
-- The config is loaded as for `run`, then overridden: `vus: 1`,
-  `iterations: 1`, arrival and duration removed, thresholds reported but not
-  enforced. Overrides are printed at start so nothing is silently different.
+- The config is loaded as for `run`, then **always** overridden — none of
+  this is configurable, because each one breaks interactive debugging:
+  - `vus: 1`, `iterations: 1` — one VU to follow, one pass through the steps;
+    `stages:` and `arrival:` are removed;
+  - **every timeout is infinite**: the run `duration`, the per-step / per-
+    request `timeout` (HTTP, gRPC, WebSocket, DB, pub/sub, LLM steps), the
+    `setup` / `teardown` deadlines and `wait_until` limits. A user reading a
+    response for ten minutes must not come back to a timed-out step or a run
+    that ended on its own. A hung target is ended by the user (pause /
+    terminate), not by a clock;
+  - thresholds are evaluated and reported but never abort or fail the run.
+  The overrides are printed at start (`debug: vus=1, iterations=1, timeouts=∞`)
+  so nothing is silently different. `--keep-timeouts` restores the configured
+  per-step timeouts for the one case that needs them: debugging a timeout.
 
 ### Engine: a separate driver, not a flag in the hot loop
 
@@ -279,9 +292,9 @@ not.
 - **stdout is the protocol.** Any `println!` reachable from a step (a
   library, `std/log`) would corrupt DAP framing. In `--dap` mode the log
   channel must be the only sink and must be wired to `output` events.
-- **Timeouts while paused.** A paused step must not count toward the step's
-  or run's timeout, and connection-reuse pools may close idle keep-alive
-  connections while the user reads a response. The first request after a
+- **Timeouts while paused.** Infinite timeouts (above) cover perfscale's own
+  clocks, not the other side's: connection-reuse pools and servers may close
+  idle keep-alive connections while the user reads a response. The first request after a
   long pause may reconnect; the *Result* scope should show connect time so
   this is not mistaken for a server regression.
 - **Secrets in variables.** Masking today applies to log lines. Variables,
