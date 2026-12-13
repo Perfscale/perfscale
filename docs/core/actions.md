@@ -1203,7 +1203,8 @@ inserts a history row, and returns the account balance in one atomic transaction
 | `accounts_per_branch` | integer | `100000` | Accounts per branch; use the same value at init and run time |
 | `tellers_per_branch` | integer | `10` | Tellers per branch; use the same value at init and run time |
 | `drop_existing` | bool | `false` | Init only: drop existing TPC tables before creating them; destructive |
-| `timeout_ms` | integer | `300000` init / `30000` transaction | Timeout for the whole operation |
+| `timeout_ms` | integer | `300000` init / `30000` transaction | Timeout for the whole operation (all retries included) |
+| `max_retries` | integer | `3` | Transaction only: retries after a lock-contention failure — SQLite `BUSY`/`LOCKED`, Postgres `40001`/`40P01`, MySQL `1213` (`pgbench --max-tries`); `0` fails fast |
 
 Each VU selects its home branch for 85% of transactions and a random branch for
 the rest. A run-level `seed:` makes ID selection reproducible. IDs are contiguous:
@@ -1239,7 +1240,12 @@ steps:
 Successful transactions emit `db_tpcab_transactions: 1`,
 `db_tpcab_duration`, and the usual `db_query_duration`, `db_rows`, and
 `db_errors`. The transaction counter's rate is TPS. Failures additionally emit
-`db_tpcab_errors` and the classified `db_errors_*` counters. Initialization has
+`db_tpcab_errors` and the classified `db_errors_*` counters. Every transaction
+reports `db_tpcab_retries`: how many lock-contention retries it took (counted
+whether it finally committed or failed). SQLite allows one writer per file and
+its busy handler is not fair, so under sustained concurrent writes a
+transaction can wait out the whole `busy_timeout` (5s) even with a few VUs —
+the retry turns that into latency instead of an error. Initialization has
 its own `db_tpcab_init_duration` histogram. See
 `examples/db-tpcab-sqlite.test.yaml` and `examples/db-tpcab-sqlite.config.yaml`.
 
@@ -1294,6 +1300,7 @@ collides on the shared backend, which is exactly why the default is
 | `db_tpcab_transactions` | counter | `std/db-tpcab@v1` | Committed bank-debit transactions; its rate is TPS |
 | `db_tpcab_duration` / `db_tpcab_init_duration` | histogram | TPC-A/B steps | Whole transaction / one-time initialization latency |
 | `db_tpcab_errors` | counter | `std/db-tpcab@v1` | Failed bank-debit transactions |
+| `db_tpcab_retries` | counter | `std/db-tpcab@v1` | Lock-contention retries (`max_retries`) |
 
 Metric labels carry the step name only — never raw SQL.
 

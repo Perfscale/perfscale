@@ -19,4 +19,7 @@ after:
   - use: std/thresholds@v1
     with:
       db_tpcab_errors: ["count==0"]
+      # Contention is expected on one SQLite file and retried; alert only if
+      # it stops being rare (the 2026-12 baseline was ~0.04 retries/s).
+      db_tpcab_retries: ["rate<5"]
       db_tpcab_duration: ["p95<1000"]

@@ -18,6 +18,9 @@ const DEFAULT_BRANCHES: u64 = 1;
 const DEFAULT_ACCOUNTS_PER_BRANCH: u64 = 100_000;
 const DEFAULT_TELLERS_PER_BRANCH: u64 = 10;
 const DEFAULT_TX_TIMEOUT_MS: u64 = 30_000;
+/// Default `max_retries` for lock-contention failures of one TPC-A/B
+/// transaction (`pgbench --max-tries` semantics: 0 disables retries).
+const DEFAULT_MAX_RETRIES: u64 = 3;
 const DEFAULT_INIT_TIMEOUT_MS: u64 = 300_000;
 const INSERT_BATCH: u64 = 1_000;
 
@@ -582,13 +585,33 @@ pub(crate) async fn tpcab_action(params: &Value, ctx: &Context, step_name: &str)
     let target = conn.target.clone();
     drop(conn.held.take());
 
+    // Lock-contention failures (SQLite BUSY/LOCKED, Postgres serialization /
+    // deadlock, MySQL deadlock — the `deadlock` class) are retried, like
+    // `pgbench --max-tries`: under sustained writes SQLite's busy handler is
+    // not fair, so a writer can lose the lock for the whole `busy_timeout`
+    // even with a handful of VUs. The step timeout covers every attempt.
+    let max_retries = params
+        .get("max_retries")
+        .and_then(Value::as_u64)
+        .unwrap_or(DEFAULT_MAX_RETRIES);
+    let mut retries = 0u64;
     let started = Instant::now();
     let result = tokio::time::timeout(Duration::from_millis(timeout_ms), async {
-        match &conn.state {
-            DbState::Pool(DbPool::Pg(pool)) => run_transaction(pool, ids, pg_ops()).await,
-            DbState::Pool(DbPool::My(pool)) => run_transaction(pool, ids, mysql_ops()).await,
-            DbState::Pool(DbPool::Sqlite(pool)) => run_transaction(pool, ids, sqlite_ops()).await,
-            DbState::Profile(_) => unreachable!("per-query connections were rejected above"),
+        loop {
+            let attempt = match &conn.state {
+                DbState::Pool(DbPool::Pg(pool)) => run_transaction(pool, ids, pg_ops()).await,
+                DbState::Pool(DbPool::My(pool)) => run_transaction(pool, ids, mysql_ops()).await,
+                DbState::Pool(DbPool::Sqlite(pool)) => {
+                    run_transaction(pool, ids, sqlite_ops()).await
+                }
+                DbState::Profile(_) => unreachable!("per-query connections were rejected above"),
+            };
+            match attempt {
+                Err(e) if retries < max_retries && classify(&e, driver) == "deadlock" => {
+                    retries += 1;
+                }
+                done => break done,
+            }
         }
     })
     .await;
@@ -610,6 +633,7 @@ pub(crate) async fn tpcab_action(params: &Value, ctx: &Context, step_name: &str)
                     "db_tpcab_duration": [duration_ms],
                     "db_tpcab_transactions": 1,
                     "db_tpcab_errors": 0,
+                    "db_tpcab_retries": retries,
                     "db_rows": 4,
                     "db_errors": 0,
                 },
@@ -625,7 +649,7 @@ pub(crate) async fn tpcab_action(params: &Value, ctx: &Context, step_name: &str)
         },
         Ok(Err(e)) => {
             let class = classify(&e, driver);
-            tx_failure(
+            let mut out = tx_failure(
                 step_name,
                 driver,
                 &target,
@@ -633,17 +657,23 @@ pub(crate) async fn tpcab_action(params: &Value, ctx: &Context, step_name: &str)
                 class,
                 &error_chain(&e),
                 duration_ms,
-            )
+            );
+            out.value["metrics"]["db_tpcab_retries"] = json!(retries);
+            out
         }
-        Err(_) => tx_failure(
-            step_name,
-            driver,
-            &target,
-            id,
-            "timeout",
-            &format!("TPC-A/B transaction TIMEOUT after {duration_ms:.2}ms"),
-            duration_ms,
-        ),
+        Err(_) => {
+            let mut out = tx_failure(
+                step_name,
+                driver,
+                &target,
+                id,
+                "timeout",
+                &format!("TPC-A/B transaction TIMEOUT after {duration_ms:.2}ms"),
+                duration_ms,
+            );
+            out.value["metrics"]["db_tpcab_retries"] = json!(retries);
+            out
+        }
     }
 }
 
@@ -692,6 +722,103 @@ mod tests {
             let params = json!({ field: value });
             assert!(parse_shape(&params).unwrap_err().contains(field));
         }
+    }
+
+    /// Every metric a TPC-A/B step emits is declared in the `db` family with
+    /// the JSON shape it is emitted in (histograms as arrays, counters as
+    /// scalars), so the runner's kind validation never warns on it.
+    #[tokio::test]
+    async fn tpcab_metrics_match_the_db_family_declarations() {
+        let ctx = Context::new();
+        let connected = execute_action(
+            "std/db-connect@v1",
+            &json!({ "driver": "sqlite", "dsn": "sqlite::memory:" }),
+            &ctx,
+            "connect",
+        )
+        .await;
+        let params = json!({
+            "id": connected.value["id"].clone(),
+            "branches": 1,
+            "accounts_per_branch": 10,
+            "tellers_per_branch": 2,
+        });
+        let init = execute_action("std/db-tpcab-init@v1", &params, &ctx, "init").await;
+        let tx = execute_action("std/db-tpcab@v1", &params, &ctx, "tx").await;
+        assert!(init.success && tx.success, "{:?} {:?}", init.logs, tx.logs);
+        let catalog = crate::metrics::catalog();
+        for out in [&init, &tx] {
+            for (name, value) in out.value["metrics"].as_object().unwrap() {
+                assert!(
+                    catalog.iter().any(|(f, d)| *f == "db" && d.name == name),
+                    "{name} is not declared in the db metrics family"
+                );
+                assert_eq!(
+                    crate::metrics::kind_mismatch_warning(name, value.is_array()),
+                    None,
+                    "{name}"
+                );
+            }
+        }
+    }
+
+    /// A writer holding the SQLite lock past `busy_timeout` (5s) fails the
+    /// first attempt with BUSY; the retry runs after the lock is released.
+    /// `max_retries: 0` restores fail-fast.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn sqlite_tpcab_retries_lock_contention() {
+        use sqlx::Connection as _;
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("tpc.db");
+        let dsn = format!("sqlite://{}?mode=rwc", file.display());
+        let shape = json!({ "branches": 1, "accounts_per_branch": 10, "tellers_per_branch": 2 });
+        let ctx = Context::new();
+        let connected = execute_action(
+            "std/db-connect@v1",
+            &json!({ "driver": "sqlite", "dsn": dsn }),
+            &ctx,
+            "connect",
+        )
+        .await;
+        assert!(connected.success, "{:?}", connected.logs);
+        let mut params = shape.clone();
+        params["id"] = connected.value["id"].clone();
+        let init = execute_action("std/db-tpcab-init@v1", &params, &ctx, "init").await;
+        assert!(init.success, "{:?}", init.logs);
+
+        // Hold the write lock for 6s from another connection.
+        async fn hold_lock(dsn: &str) -> tokio::task::JoinHandle<()> {
+            let mut blocker = sqlx::SqliteConnection::connect(dsn).await.unwrap();
+            sqlx::query("BEGIN IMMEDIATE")
+                .execute(&mut blocker)
+                .await
+                .unwrap();
+            tokio::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_secs(6)).await;
+                sqlx::query("COMMIT").execute(&mut blocker).await.unwrap();
+            })
+        }
+
+        let release = hold_lock(&dsn).await;
+        let retried = execute_action("std/db-tpcab@v1", &params, &ctx, "tx").await;
+        release.await.unwrap();
+        assert!(retried.success, "{:?}", retried.logs);
+        assert_eq!(retried.value["metrics"]["db_tpcab_retries"], 1);
+        assert_eq!(retried.value["metrics"]["db_tpcab_errors"], 0);
+
+        let release = hold_lock(&dsn).await;
+        let mut no_retry = params.clone();
+        no_retry["max_retries"] = json!(0);
+        let failed = execute_action("std/db-tpcab@v1", &no_retry, &ctx, "tx").await;
+        release.await.unwrap();
+        assert!(!failed.success);
+        assert_eq!(failed.value["metrics"]["db_tpcab_errors"], 1);
+        assert_eq!(failed.value["metrics"]["db_tpcab_retries"], 0);
+        assert!(
+            failed.logs.iter().any(|(_, l)| l.contains("deadlock")),
+            "{:?}",
+            failed.logs
+        );
     }
 
     #[tokio::test]
