@@ -20,7 +20,9 @@ scope. The command speaks the
 VS Code, Zed and JetBrains IDEs only launch it. A new meta step,
 `std/debug@v1`, is a breakpoint written in the test itself (the YAML
 equivalent of JavaScript's `debugger;`): it pauses `perfscale debug` and is a
-no-op everywhere else. An interactive
+no-op everywhere else. `perfscale debug --agents` exposes the same session
+to AI coding agents (Claude Code, Codex, …) as MCP tools, so an agent can
+reproduce a failing step, inspect it and fix the YAML on its own. An interactive
 terminal prompt covers users with no editor.
 
 ## Motivation
@@ -60,6 +62,8 @@ the YAML is already open in is a differentiator, not parity.
 - Evaluate an expression in the paused context (`${...}` / condition syntax)
   from the editor's debug console.
 - One DAP adapter in the CLI; editor extensions contain no engine logic.
+- AI coding agents drive the same debugger through MCP (`--agents`), with
+  outputs sized for a model's context and secrets always masked.
 - **Zero cost when not debugging**: no new branches, allocations or atomics
   on the `run` hot path.
 
@@ -80,7 +84,7 @@ the YAML is already open in is a differentiator, not parity.
 ### CLI
 
 ```
-perfscale debug -f test.yaml [-c config.yaml] [--dap]
+perfscale debug -f test.yaml [-c config.yaml] [--dap | --agents]
                 [--break-on-start] [--break-on-fail]
 ```
 
@@ -197,6 +201,62 @@ Semantics:
 - **WASM / platform runner**: accepted and stripped like in `run`; the
   platform editor may later surface it as a breakpoint in its own debugger.
 
+### Agent mode (`--agents`)
+
+Coding agents are now a common way tests get written and fixed, and an agent
+debugging a test today can only re-run it and grep logs. `--agents` serves
+the debug session as an **MCP server over stdio** — the protocol Claude
+Code, Codex and other agents already speak, and the one `perfscale
+init-agents` already writes configs for. It is a third front end over the
+same `debug_steps` driver and `DebugHook` as the terminal and DAP modes: no
+second engine.
+
+```
+perfscale debug --agents            # MCP server on stdio; the test is chosen per session
+```
+
+Tools (v1):
+
+| Tool | Does |
+|---|---|
+| `debug_start` | `{ test, config?, break_on_start?, break_on_fail?, breakpoints? }` → session id; runs until the first stop |
+| `debug_breakpoints` | Set / clear breakpoints by step path (`/steps/2`) or by step `name`, optional condition |
+| `debug_continue` / `debug_step` | `continue`, `next`, `into`, `out` → the next stop (reason, step path, `StepReport` summary) |
+| `debug_inspect` | The paused step: raw and interpolated `with:`, request, response status/headers, check results, outputs |
+| `debug_body` | A response or request body by range (`offset`, `limit`), so large bodies are fetched only when needed |
+| `debug_eval` | Evaluate a `${…}` / condition expression in the paused context |
+| `debug_variables` | Run / VU variables and previous outputs (masked) |
+| `debug_stop` | Run `teardown` (unless `abort`), end the session, return the run summary |
+
+One-shot form for agents that prefer a single command to a session:
+
+```
+perfscale debug -f test.yaml --agents --break-on-fail --report json
+```
+
+runs to the first failure (or the end) and prints one JSON document — the
+failing step's path, `StepReport`, the variables in scope and the summary —
+then exits. It is what an agent's "reproduce the failure" step calls first.
+
+Agent-specific rules:
+
+- **Context budget**: every tool result is size-capped (bodies previewed to
+  a few KiB, header and variable lists truncated with a count of what was
+  left out); `debug_body` pages through the rest.
+- **Secrets are always masked**, with no override in agent mode — anything
+  in a tool result lands in the model's context and, through it, in
+  transcripts and logs.
+- **The agent sees the same stops as a human**: `std/debug@v1`,
+  `--break-on-*` and breakpoints all work; the stop reason and the step's
+  `name` are in every result so the agent can map it back to the YAML.
+- **Session lifetime**: timeouts are still infinite (see above), but an
+  agent session ends when the MCP client disconnects, and an idle session is
+  closed after a generous limit (default 30 min, `--agent-idle`) so an
+  abandoned agent cannot hold a VU and its connections forever.
+- **`perfscale init-agents`** adds the debug server to the generated MCP
+  config and a short skill: "reproduce with `--break-on-fail --report json`,
+  inspect, edit the YAML, re-run".
+
 ### Source positions for breakpoints
 
 `Step` has no line numbers and `serde_yaml` 0.9 does not expose spans. DAP
@@ -308,6 +368,12 @@ not.
   per-file map, breakpoints inside them silently never hit.
 - **`setup` outputs** are shared run-wide. Re-running a single step (v2)
   must not re-run setup implicitly.
+- **Agents can send real requests.** A paused session lets an agent step
+  into a `DELETE` or a payment call against whatever the config targets.
+  Agent mode inherits the run's environment like a human session does; the
+  skill tells agents to inspect the interpolated request (`debug_inspect`)
+  before `debug_step` on non-idempotent methods, and the platform can later
+  add an allow-list of hosts for agent sessions.
 - **A forgotten `std/debug@v1`** must never stall a load test. Stripping it
   at load (not skipping it per iteration) guarantees that, and the one-line
   notice plus the lint warning make it visible; `--deny-debug-steps` keeps
@@ -341,11 +407,14 @@ not.
    meta step (registry entry, strip-at-load for every other runner, lint
    warning and `--deny-debug-steps`), secret masking of captured data.
    (~3–4 days)
-3. **DAP adapter** — `--dap`, YAML position map, breakpoints, scopes,
+3. **Agent mode** — `--agents` MCP server with the v1 tools, `--report
+   json` one-shot, result size caps, `perfscale init-agents` config and
+   skill. (~2–3 days)
+4. **DAP adapter** — `--dap`, YAML position map, breakpoints, scopes,
    evaluate; conformance tested with the DAP test client. (~4–5 days)
-4. **VS Code extension** (~1–2 days), **Zed** (~1 day), **JetBrains via
+5. **VS Code extension** (~1–2 days), **Zed** (~1 day), **JetBrains via
    LSP4IJ** (~2–3 days).
-5. Docs (EN/RU): authoring guide "Debug a test step by step", extension
+6. Docs (EN/RU): authoring guide "Debug a test step by step", extension
    READMEs; release notes.
 
 Steps 1–3 ship in one minor release behind no flag (the command is new);
@@ -362,13 +431,16 @@ extensions follow as they are ready.
    `--break-on-start` maps to `stopOnEntry`, on by default in the editor
    launch snippets, off by default on the CLI (where the terminal mode pauses
    at the first step anyway when nothing else would stop it).
-6. Should `std/debug@v1` accept a `capture:` list (variables to print at the
-   stop) so a CI run of `perfscale debug --break-on-fail` doubles as a
-   structured trace, or is the `StepReport` already enough?
 4. Position-aware parser: `saphyr` vs `yaml-rust2` — pick by error message
    quality and maintenance, since it also seeds a future LSP.
 5. Ship the terminal mode in the platform UI (YAML workbench) as a
    "Step through" button, reusing the same `StepReport` JSON?
+6. Should `std/debug@v1` accept a `capture:` list (variables to print at the
+   stop) so a CI run of `perfscale debug --break-on-fail` doubles as a
+   structured trace, or is the `StepReport` already enough?
+7. Agent mode: should `debug_step` refuse non-idempotent methods
+   (`POST`/`PUT`/`PATCH`/`DELETE`) unless the agent passes `confirm: true`,
+   or is that the agent's own policy to enforce?
 
 ## Success metrics
 
