@@ -245,8 +245,6 @@ impl MetricsFamily for EngineFamily {
     }
 }
 
-/// `std/pubsub@v1` metrics (emitted by the core step in `step/pubsub.rs` —
-
 /// The DB family: what the `std/db-*` steps emit (connect, query,
 /// transactions, TPC-A/B), including the classified `db_errors_*` split.
 pub(crate) struct DbFamily;
@@ -346,6 +344,7 @@ impl MetricsFamily for DbFamily {
     }
 }
 
+/// `std/pubsub@v1` metrics (emitted by the core step in `step/pubsub.rs` —
 /// the pro packages only ship the broker drivers, so the defs live here).
 pub(crate) struct PubsubFamily;
 
