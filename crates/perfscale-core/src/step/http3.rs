@@ -769,6 +769,72 @@ mod tests {
         assert!(outcome.headers.is_empty());
     }
 
+    #[test]
+    fn connection_maps_cover_the_shared_shard_and_wrap_indices() {
+        let shared = super::super::actions::client_shard_count();
+        assert!(!std::ptr::eq(connections(0), connections(shared)));
+        assert!(std::ptr::eq(connections(1), connections(1 + shared + 1)));
+    }
+
+    #[tokio::test]
+    async fn drop_vu_removes_dedicated_connections() {
+        let address = server().await;
+        let vu_id = next_random(&mut 0x1234);
+        let mut request = request(address, "GET", None);
+        request.pool = ClientPool::Dedicated;
+        request.vu_id = vu_id;
+        exchange(request).await.unwrap();
+        assert!(connections(0)
+            .read()
+            .unwrap()
+            .keys()
+            .any(|key| key.vu_id == vu_id));
+        drop_vu(vu_id);
+        for shard in 0..super::super::actions::client_shard_count() + 1 {
+            assert!(connections(shard)
+                .read()
+                .unwrap()
+                .keys()
+                .all(|key| key.vu_id != vu_id));
+        }
+    }
+
+    #[tokio::test]
+    async fn reports_positive_subsecond_durations() {
+        let address = server().await;
+        let outcome = exchange(request(address, "GET", None)).await.unwrap();
+        assert!(outcome.duration_ms >= 0.1, "{}", outcome.duration_ms);
+        assert!(outcome.duration_ms < 1_000.0, "{}", outcome.duration_ms);
+
+        let (duration, error) = exchange(Http3Request {
+            url: "http://localhost:443/",
+            ..request(address, "GET", None)
+        })
+        .await
+        .unwrap_err();
+        assert!(matches!(error, ExchangeError::Protocol(_)));
+        assert!(duration >= 0.001, "{duration}");
+        assert!(duration < 1_000.0, "{duration}");
+    }
+
+    #[tokio::test]
+    async fn accepts_a_response_exactly_at_the_body_cap() {
+        let address = server().await;
+        let mut request = request(address, "GET", None);
+        request.max_body_bytes = 2;
+        let outcome = exchange(request).await.unwrap();
+        assert_eq!(outcome.body, "ok");
+    }
+
+    #[tokio::test]
+    async fn binds_an_ipv4_source_address() {
+        let address = server().await;
+        let mut request = request(address, "GET", None);
+        request.source_ip = Some(IpAddr::from(std::net::Ipv4Addr::LOCALHOST));
+        let outcome = exchange(request).await.unwrap();
+        assert_eq!(outcome.status, 200);
+    }
+
     #[tokio::test]
     async fn requires_tls() {
         let request = Http3Request {
