@@ -245,6 +245,105 @@ impl MetricsFamily for EngineFamily {
     }
 }
 
+/// The DB family: what the `std/db-*` steps emit (connect, query,
+/// transactions, TPC-A/B), including the classified `db_errors_*` split.
+pub(crate) struct DbFamily;
+
+impl MetricsFamily for DbFamily {
+    fn family(&self) -> &'static str {
+        "db"
+    }
+
+    fn defs(&self) -> &'static [MetricDef] {
+        &[
+            MetricDef {
+                name: "db_connect_duration",
+                kind: MetricKind::Histogram,
+                unit: "ms",
+                description: "Connect + pool setup latency (std/db-connect@v1, success)",
+            },
+            MetricDef {
+                name: "db_query_duration",
+                kind: MetricKind::Histogram,
+                unit: "ms",
+                description: "Query latency (std/db-query@v1, tx steps); includes the fresh connect in per-query mode",
+            },
+            MetricDef {
+                name: "db_rows",
+                kind: MetricKind::Counter,
+                unit: "count",
+                description: "Rows returned, or rows affected when the statement returned none",
+            },
+            MetricDef {
+                name: "db_errors",
+                kind: MetricKind::Counter,
+                unit: "count",
+                description: "Failed DB steps, total",
+            },
+            MetricDef {
+                name: "db_errors_connection",
+                kind: MetricKind::Counter,
+                unit: "count",
+                description: "Failed DB steps: connection errors",
+            },
+            MetricDef {
+                name: "db_errors_constraint",
+                kind: MetricKind::Counter,
+                unit: "count",
+                description: "Failed DB steps: constraint violations",
+            },
+            MetricDef {
+                name: "db_errors_deadlock",
+                kind: MetricKind::Counter,
+                unit: "count",
+                description: "Failed DB steps: lock contention (SQLite BUSY/LOCKED, Postgres 40001/40P01, MySQL 1213)",
+            },
+            MetricDef {
+                name: "db_errors_timeout",
+                kind: MetricKind::Counter,
+                unit: "count",
+                description: "Failed DB steps: timeouts",
+            },
+            MetricDef {
+                name: "db_errors_other",
+                kind: MetricKind::Counter,
+                unit: "count",
+                description: "Failed DB steps: anything else",
+            },
+            MetricDef {
+                name: "db_tpcab_transactions",
+                kind: MetricKind::Counter,
+                unit: "count",
+                description: "Committed TPC-A/B bank-debit transactions; its rate is TPS",
+            },
+            MetricDef {
+                name: "db_tpcab_duration",
+                kind: MetricKind::Histogram,
+                unit: "ms",
+                description: "Whole TPC-A/B transaction latency, retries included",
+            },
+            MetricDef {
+                name: "db_tpcab_init_duration",
+                kind: MetricKind::Histogram,
+                unit: "ms",
+                description: "One-time TPC-A/B initialization latency",
+            },
+            MetricDef {
+                name: "db_tpcab_errors",
+                kind: MetricKind::Counter,
+                unit: "count",
+                description: "Failed TPC-A/B transactions (after retries)",
+            },
+            MetricDef {
+                name: "db_tpcab_retries",
+                kind: MetricKind::Counter,
+                unit: "count",
+                description: "TPC-A/B lock-contention retries (max_retries, like pgbench --max-tries)",
+            },
+        ]
+    }
+}
+
 /// `std/pubsub@v1` metrics (emitted by the core step in `step/pubsub.rs` —
 /// the pro packages only ship the broker drivers, so the defs live here).
 pub(crate) struct PubsubFamily;

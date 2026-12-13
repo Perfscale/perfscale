@@ -1,4 +1,6 @@
-vus: 25
+# One SQLite file has one writer at a time; the soak workflow runs this
+# scenario with 4 VUs (25 contend on the single branch row past busy_timeout).
+vus: 4
 duration: 30m
 before:
   - use: std/db-connect@v1
@@ -17,4 +19,8 @@ after:
   - use: std/thresholds@v1
     with:
       db_tpcab_errors: ["count==0"]
+      # Contention is expected on one SQLite file and retried; alert only if
+      # it stops being rare. Counters take `count` thresholds only: the 2026-12
+      # baseline was ~0.1 retries/s (~190 per 30m), the ceiling is ~1/s.
+      db_tpcab_retries: ["count<1800"]
       db_tpcab_duration: ["p95<1000"]

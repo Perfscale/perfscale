@@ -235,6 +235,7 @@ GraphQL — [graphql.md](graphql.md):
 - `db_tpcab_duration` / `db_tpcab_init_duration` — HDR-гистограммы (мс)
   полной банковской транзакции и однократной инициализации данных.
 - `db_tpcab_errors` — счётчик неудачных транзакций TPC-A/B.
+- `db_tpcab_retries` — счётчик повторов транзакций TPC-A/B из-за конкуренции за блокировку.
 - `db_errors_connection` / `_constraint` / `_deadlock` / `_timeout` /
   `_other` — счётчики; то же, разбитое по классам (SQLSTATE / errno / код
   результата SQLite), эмитируются при ошибке.

@@ -455,7 +455,9 @@ fi
 
 H2_ADDR="127.0.0.1:50053"
 HAS_H2=0
-if has_suite http2; then
+# The http3 suite's netem rows compare against HTTP/2 prior knowledge, so
+# h2_server and its YAML are needed for `SUITES=http3` alone too.
+if has_suite http2 || has_suite http3; then
   if h2_bin=$(example_bin h2_server); then
     "$h2_bin" "$H2_ADDR" >"$WORKDIR/h2-serve.log" 2>&1 &
     H2_SERVE_PID=$!
@@ -516,7 +518,7 @@ steps:
 EOF
 fi
 
-if has_suite http2; then
+if has_suite http2 || has_suite http3; then
   # HTTP/2 negotiated by ALPN over TLS — the same transport k6 / oha / h2load
   # use against serve --tls, so client costs compare like for like.
   cat >"$WORKDIR/yaml-http2-tls.yaml" <<EOF
@@ -3243,6 +3245,7 @@ if has_suite http3 && [[ "$HAS_H3" == 1 ]] && command -v tc >/dev/null 2>&1 && c
       echo "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|"
     } >>"$OUTPUT"
     for protocol in http2-prior http3; do
+      [[ "$protocol" == http2-prior && "$HAS_H2" != 1 ]] && continue
       measure "http3-netem-$protocol" "$(cmd_yaml "$VUS" "$RAW_DURATION" "$WORKDIR/yaml-$protocol.yaml")"
       json_row http3.json "netem / $protocol"
       echo "| $protocol | $requests | $rps | $p50_ms | $p95_ms | $p99_ms | $err_pct% | $(cpu_per_req "$requests") µs | $T_RSS |" >>"$OUTPUT"

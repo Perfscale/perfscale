@@ -225,6 +225,7 @@ Databases:
 - `db_tpcab_duration` / `db_tpcab_init_duration` — HDR histograms (ms);
   complete bank-debit transaction and one-time data initialization latency.
 - `db_tpcab_errors` — counter; failed TPC-A/B transactions.
+- `db_tpcab_retries` — counter; lock-contention retries of TPC-A/B transactions.
 - `db_errors_connection` / `_constraint` / `_deadlock` / `_timeout` /
   `_other` — counters; same, split by class (SQLSTATE / errno / SQLite
   result code), emitted on failure.
