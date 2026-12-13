@@ -17,7 +17,10 @@ the request and response, `check:` results, `outputs:` and the variables in
 scope. The command speaks the
 [Debug Adapter Protocol](https://microsoft.github.io/debug-adapter-protocol/)
 (DAP) on stdio, so one adapter serves every editor; thin extensions for
-VS Code, Zed and JetBrains IDEs only launch it. An interactive
+VS Code, Zed and JetBrains IDEs only launch it. A new meta step,
+`std/debug@v1`, is a breakpoint written in the test itself (the YAML
+equivalent of JavaScript's `debugger;`): it pauses `perfscale debug` and is a
+no-op everywhere else. An interactive
 terminal prompt covers users with no editor.
 
 ## Motivation
@@ -43,6 +46,10 @@ the YAML is already open in is a differentiator, not parity.
   step over, step into (composite/library steps), step out.
 - Line breakpoints on a step in the YAML file, plus conditional breakpoints
   (`${status} != 200`) using the existing `condition:` evaluator.
+- Break without setting anything up: `--break-on-start` stops before the
+  first step, `--break-on-fail` on the first failure, and a `std/debug@v1`
+  step stops exactly where it is written — useful in a terminal, in CI, and
+  in editors without breakpoint UI.
 - At a pause, inspect: the step's raw and **interpolated** `with:`; after it
   runs, its output value, HTTP request/response (status, headers, body,
   timings), `check:` pass/fail per assertion, `outputs:` extraction result.
@@ -71,7 +78,8 @@ the YAML is already open in is a differentiator, not parity.
 ### CLI
 
 ```
-perfscale debug -f test.yaml [-c config.yaml] [--dap] [--break-on-fail]
+perfscale debug -f test.yaml [-c config.yaml] [--dap]
+                [--break-on-start] [--break-on-fail]
 ```
 
 - Without `--dap`: interactive terminal prompt
@@ -79,8 +87,16 @@ perfscale debug -f test.yaml [-c config.yaml] [--dap] [--break-on-fail]
   panels the editor shows. Useful over SSH and in CI repro.
 - With `--dap`: DAP over stdin/stdout; all human output goes to DAP `output`
   events, never to stdout (which would corrupt the protocol stream).
+- `--break-on-start`: pause before the first step that will run (the first
+  `setup` step, else the first `steps` entry) even when no breakpoint is set,
+  so a session never runs to completion before the user can look. In DAP
+  mode it is the default for `stopOnEntry` (see below); the launch argument
+  overrides it.
 - `--break-on-fail`: pause after any step whose action fails or whose
   `check:` fails, even without a breakpoint — the "why is this red" mode.
+- Without any breakpoint, `std/debug@v1` step or `--break-on-*` flag the
+  terminal mode still pauses at the first step and says why — a debugger that
+  just runs the test is `perfscale run` with extra steps.
 - The config is loaded as for `run`, then overridden: `vus: 1`,
   `iterations: 1`, arrival and duration removed, thresholds reported but not
   enforced. Overrides are printed at start so nothing is silently different.
@@ -125,6 +141,49 @@ linter already uses for `LintIssue.location` (`/steps/2`,
 from this path: frame 0 is the current step, outer frames are the
 composite/list containing it.
 
+### The `std/debug@v1` meta step
+
+A breakpoint that lives in the test file, versioned with it, and works in
+every client — the terminal prompt, any DAP editor, CI logs:
+
+```yaml
+steps:
+  - name: login
+    use: std/http@v1
+    with: { url: "${BASE}/login", method: POST, body: { user: demo } }
+    outputs: login
+
+  - use: std/debug@v1              # pause here in `perfscale debug`
+    with:
+      message: "token issued?"     # optional, shown in the stop reason
+    condition: "${login.status} != 200"   # optional — the usual step condition
+
+  - name: orders
+    use: std/http@v1
+    with: { url: "${BASE}/orders", headers: { Authorization: "Bearer ${login.body.token}" } }
+```
+
+Semantics:
+
+- **Meta step**: it performs no action, emits no metrics, never fails, does
+  not touch `__last__` and has no `outputs:` / `check:` (lint rejects them).
+  The standard step fields `name:` and `condition:` work as for any step, so
+  a conditional pause needs no new syntax.
+- **`perfscale debug`**: when reached (and its `condition:` holds), it stops
+  like a breakpoint — DAP `stopped` with `reason: "breakpoint"` and
+  `description: "std/debug@v1: <message>"`; the terminal prompt prints the
+  message. Stepping onto it with `next` stops there too.
+- **`perfscale run`, `serve`, agents, the platform**: **removed at load**,
+  before VUs start — the step list the hot loop iterates does not contain it,
+  so it costs nothing per iteration (not even a no-op dispatch). A run prints
+  one line, `ignoring N std/debug@v1 step(s) (use perfscale debug)`, so a
+  forgotten pause is visible.
+- **Lint**: `perfscale lint` warns (not errors) on `std/debug@v1` in a test
+  file, with `--deny-debug-steps` to make it an error for CI — the
+  equivalent of a "no `debugger;` in main" lint rule.
+- **WASM / platform runner**: accepted and stripped like in `run`; the
+  platform editor may later surface it as a breakpoint in its own debugger.
+
 ### Source positions for breakpoints
 
 `Step` has no line numbers and `serde_yaml` 0.9 does not expose spans. DAP
@@ -144,7 +203,7 @@ their own map per file; `StepRef` gains a `file` field.
 |---|---|
 | `initialize` / `launch` | `launch` arguments: `program` (test file), `config`, `breakOnFail`, `env` |
 | `setBreakpoints` | Line → step mapping above; unmapped lines are reported `verified: false` with a reason |
-| `configurationDone` | Run starts; pauses on entry if `stopOnEntry` |
+| `configurationDone` | Run starts; pauses before the first step if `stopOnEntry` (defaults to `--break-on-start`, `true` in the editor launch snippets) |
 | `threads` | One thread: `VU 1` |
 | `stackTrace` | Step path frames (`teardown › cleanup`, `steps › login`) |
 | `scopes` / `variables` | Scopes: *Step* (raw `with:`, interpolated `with:`), *Result* (output, request, response, checks, outputs), *Run variables*, *VU variables*, *Previous outputs* |
@@ -152,8 +211,10 @@ their own map per file; `StepRef` gains a `file` field.
 | `evaluate` | Expression in the paused `Context`, via the existing interpolation / condition evaluator |
 | `disconnect` / `terminate` | Run `teardown` (unless the user disconnects with "abort"), then exit |
 
-Events: `stopped` (`reason: breakpoint | step | entry | exception`, where a
-failed step under `--break-on-fail` is `exception`), `output` (log lines,
+Events: `stopped` (`reason: breakpoint | step | entry | exception`, where
+`--break-on-start` is `entry`, a `std/debug@v1` step is `breakpoint` with its
+message as `description`, and a failed step under `--break-on-fail` is
+`exception`), `output` (log lines,
 with the same `LogTag` categories), `terminated` with the end-of-run
 summary as an `output` event.
 
@@ -234,6 +295,13 @@ not.
   per-file map, breakpoints inside them silently never hit.
 - **`setup` outputs** are shared run-wide. Re-running a single step (v2)
   must not re-run setup implicitly.
+- **A forgotten `std/debug@v1`** must never stall a load test. Stripping it
+  at load (not skipping it per iteration) guarantees that, and the one-line
+  notice plus the lint warning make it visible; `--deny-debug-steps` keeps
+  it out of `main` for teams that want that.
+- **`--break-on-start` with `setup`**: the first step is the first `setup`
+  step, which may be a slow fixture; the stop reason must name the list
+  (`setup › create-user`) so the user is not surprised it is not `steps[0]`.
 - **wasm libraries** run on their own executor; a pause must not hold a
   wasm call mid-flight. Pauses happen only between actions, never inside.
 
@@ -256,7 +324,9 @@ not.
    against `run_steps`, bench gate: no regression in the throughput suite
    beyond noise. (~2–3 days)
 2. **`perfscale debug` terminal mode** — debug driver, `DebugHook`,
-   `StepReport`, `--break-on-fail`, secret masking of captured data.
+   `StepReport`, `--break-on-start`, `--break-on-fail`, the `std/debug@v1`
+   meta step (registry entry, strip-at-load for every other runner, lint
+   warning and `--deny-debug-steps`), secret masking of captured data.
    (~3–4 days)
 3. **DAP adapter** — `--dap`, YAML position map, breakpoints, scopes,
    evaluate; conformance tested with the DAP test client. (~4–5 days)
@@ -275,7 +345,13 @@ extensions follow as they are ready.
    needs a rule for what "re-run" means for `outputs:` already consumed.
 2. Should `debug` support picking a VU-specific data row (CSV/feeder) so a
    failure seen at VU 17 can be reproduced exactly?
-3. Is `stopOnEntry` the default in the editor, or `--break-on-fail`?
+3. ~~Is `stopOnEntry` the default in the editor?~~ Resolved:
+   `--break-on-start` maps to `stopOnEntry`, on by default in the editor
+   launch snippets, off by default on the CLI (where the terminal mode pauses
+   at the first step anyway when nothing else would stop it).
+6. Should `std/debug@v1` accept a `capture:` list (variables to print at the
+   stop) so a CI run of `perfscale debug --break-on-fail` doubles as a
+   structured trace, or is the `StepReport` already enough?
 4. Position-aware parser: `saphyr` vs `yaml-rust2` — pick by error message
    quality and maintenance, since it also seeds a future LSP.
 5. Ship the terminal mode in the platform UI (YAML workbench) as a
