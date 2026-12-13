@@ -15,6 +15,7 @@ and the pitfalls — before code, so the hard decisions are argued on paper.
 | [008](008-pro-steps.md) | Pro step families — architecture, catalog, registration contract | Draft | 004, 005 |
 | [009](009-custom-sdk-steps.md) | Custom SDK steps — wasm components as `use:` actions | Draft | 005, 008 |
 | [010](010-metrics-module.md) | Metrics module — families, registry, catalog | Draft | — |
+| [011](011-step-debugger.md) | Step debugger — `perfscale debug` over DAP and MCP (`--agents`), `std/debug@v1`, editor extensions | Draft | — |
 
 ## Status values
 
