@@ -4,8 +4,10 @@ on:
   workflow_dispatch:
     inputs:
       vus:
-        description: "Virtual users per scenario"
-        default: "25"
+        # Empty = per-scenario default (25; 4 for sql) — a non-empty default
+        # here would override that for every manual run.
+        description: "Virtual users per scenario (empty: 25, or 4 for sql)"
+        default: ""
       duration:
         description: "Duration per scenario"
         default: "30m"
