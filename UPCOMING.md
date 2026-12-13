@@ -12,12 +12,13 @@ Release notes for the next release, written as features land.
   auto-generated notes and the workflow prints a warning.
 -->
 
+- **HTTP/3 gzip**: `version: http3` now requests and transparently decompresses
+  gzip responses just like HTTP/1.1 and HTTP/2.
 - **TPC-A/B retries lock contention**: `std/db-tpcab@v1` retries a
   transaction that failed on lock contention (SQLite `BUSY`/`LOCKED`, Postgres
   serialization/deadlock, MySQL deadlock) up to `max_retries` (default 3, like
   `pgbench --max-tries`) and reports `db_tpcab_retries`. Concurrent SQLite
   writers no longer fail transactions when the busy handler starves one.
-
 - **Faster HTTP/2**: `version: http2` and `http2-prior` now run on a native
   HTTP/2 client (no reqwest/tower layers on the hot path; static steps resend
   a pre-assembled request), and every VU holds its own HTTP/2 connection per

@@ -200,6 +200,14 @@ steps:
 порт удаляет `Authorization`, `Cookie`, `Proxy-Authorization` и
 `WWW-Authenticate`. `duration_ms` шага покрывает всю цепочку.
 
+### Сжатие
+
+Каждая версия (`http1`, `http2`, `http2-prior` и `http3`) отправляет
+`accept-encoding: gzip`, если в запросе уже не заданы `accept-encoding` или
+`range`. Gzip-ответы прозрачно распаковываются, а заголовки `content-encoding`
+и `content-length` удаляются из результата. Лимит `max_response_body_bytes`
+действует и на сжатый поток, и на тело после распаковки.
+
 ## `std/graphql@v1`
 
 Отправляет одну GraphQL-операцию (запрос или мутацию) за итерацию по HTTP, с
