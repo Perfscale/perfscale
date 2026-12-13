@@ -1,4 +1,6 @@
-vus: 25
+# One SQLite file has one writer at a time; the soak workflow runs this
+# scenario with 4 VUs (25 contend on the single branch row past busy_timeout).
+vus: 4
 duration: 30m
 before:
   - use: std/db-connect@v1

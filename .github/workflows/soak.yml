@@ -113,7 +113,10 @@ jobs:
           if [ -f "examples/soak/${{ matrix.scenario }}.config.yaml" ]; then
             config="examples/soak/${{ matrix.scenario }}.config.yaml"
           fi
-          sed -e 's/^vus: .*/vus: ${{ inputs.vus || 25 }}/' \
+          # SQLite allows one writer per file: 25 VUs on one TPC-B branch row
+          # exhaust busy_timeout (5s) and fail transactions by design, so the
+          # sql soak defaults to 4 VUs; an explicit `vus` input still wins.
+          sed -e 's/^vus: .*/vus: ${{ inputs.vus || (matrix.scenario == 'sql' && '4' || '25') }}/' \
             -e "s/^duration: .*/duration: ${{ inputs.duration || '30m' }}/" \
             "$config" > /tmp/perfscale-soak-config.yaml
           target/release/perfscale run \
