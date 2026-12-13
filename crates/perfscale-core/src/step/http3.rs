@@ -487,6 +487,16 @@ mod tests {
                                         response.status(303).header("location", "/redirected");
                                     request_body
                                 }
+                                "/redirect-cross" => {
+                                    response = response.status(303).header(
+                                        "location",
+                                        format!(
+                                            "https://127.0.0.1:{}/echo-headers",
+                                            address.port()
+                                        ),
+                                    );
+                                    request_body
+                                }
                                 "/gz" => {
                                     let body = gzip(br#"{"ok":true}"#);
                                     response = response
@@ -525,6 +535,7 @@ mod tests {
                                 _ => {
                                     response = response
                                         .header("content-type", "text/plain")
+                                        .header("content-length", request_body.len())
                                         .header("x-method", request.method().as_str());
                                     request_body
                                 }
@@ -564,6 +575,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[serial_test::serial]
     async fn exchanges_reuse_quic_connection_and_send_request_bodies() {
         let address = server().await;
         let first = exchange(request(address, "GET", None)).await.unwrap();
@@ -583,6 +595,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[serial_test::serial]
     async fn http_step_selects_the_http3_transport() {
         let address = server().await;
         let output = super::super::http::http_action(
@@ -601,6 +614,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[serial_test::serial]
     async fn follows_redirects_and_rewrites_post_to_get() {
         let address = server().await;
         let url =
@@ -617,6 +631,27 @@ mod tests {
     }
 
     #[tokio::test]
+    #[serial_test::serial]
+    async fn cross_host_redirects_strip_sensitive_headers() {
+        let address = server().await;
+        let url = Box::leak(
+            format!("https://localhost:{}/redirect-cross", address.port()).into_boxed_str(),
+        );
+        let headers = vec![("Authorization".to_string(), "Bearer secret".to_string())];
+        let outcome = exchange(Http3Request {
+            url,
+            headers: &headers,
+            ..request(address, "GET", None)
+        })
+        .await
+        .unwrap();
+        let headers: serde_json::Value = serde_json::from_str(&outcome.body).unwrap();
+        assert!(headers.get("authorization").is_none());
+        assert_eq!(headers["accept"], "*/*");
+    }
+
+    #[tokio::test]
+    #[serial_test::serial]
     async fn http_step_sends_multipart_bodies() {
         let address = server().await;
         let output = super::super::http::http_action(
@@ -637,6 +672,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[serial_test::serial]
     async fn enforces_the_response_body_cap() {
         let address = server().await;
         let mut request = request(address, "GET", None);
@@ -652,6 +688,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[serial_test::serial]
     async fn decodes_gzip_responses_and_removes_compressed_headers() {
         let address = server().await;
         let url = Box::leak(format!("https://localhost:{}/gz", address.port()).into_boxed_str());
@@ -668,6 +705,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[serial_test::serial]
     async fn requests_gzip_and_any_content_by_default() {
         let address = server().await;
         let url = Box::leak(
@@ -685,6 +723,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[serial_test::serial]
     async fn preserves_a_user_accept_encoding_header() {
         let address = server().await;
         let url = Box::leak(
@@ -703,6 +742,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[serial_test::serial]
     async fn range_requests_do_not_add_accept_encoding() {
         let address = server().await;
         let url = Box::leak(
@@ -721,6 +761,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[serial_test::serial]
     async fn reports_malformed_gzip_without_panicking() {
         let address = server().await;
         let url =
@@ -738,6 +779,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[serial_test::serial]
     async fn enforces_the_body_cap_after_gzip_decompression() {
         let address = server().await;
         let url =
@@ -756,6 +798,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[serial_test::serial]
     async fn discard_skips_gzip_decoding_and_response_headers() {
         let address = server().await;
         let url = Box::leak(format!("https://localhost:{}/gz", address.port()).into_boxed_str());
@@ -770,13 +813,16 @@ mod tests {
     }
 
     #[test]
+    #[serial_test::serial]
     fn connection_maps_cover_the_shared_shard_and_wrap_indices() {
         let shared = super::super::actions::client_shard_count();
         assert!(!std::ptr::eq(connections(0), connections(shared)));
+        assert!(!std::ptr::eq(connections(0), connections(1)));
         assert!(std::ptr::eq(connections(1), connections(1 + shared + 1)));
     }
 
     #[tokio::test]
+    #[serial_test::serial]
     async fn drop_vu_removes_dedicated_connections() {
         let address = server().await;
         let vu_id = next_random(&mut 0x1234);
@@ -784,11 +830,16 @@ mod tests {
         request.pool = ClientPool::Dedicated;
         request.vu_id = vu_id;
         exchange(request).await.unwrap();
-        assert!(connections(0)
+        let key = connections(0)
             .read()
             .unwrap()
             .keys()
-            .any(|key| key.vu_id == vu_id));
+            .find(|key| key.vu_id == vu_id)
+            .cloned()
+            .unwrap();
+        let (key, connection) = connections(0).write().unwrap().remove_entry(&key).unwrap();
+        let shared = super::super::actions::client_shard_count();
+        connections(shared).write().unwrap().insert(key, connection);
         drop_vu(vu_id);
         for shard in 0..super::super::actions::client_shard_count() + 1 {
             assert!(connections(shard)
@@ -800,6 +851,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[serial_test::serial]
     async fn reports_positive_subsecond_durations() {
         let address = server().await;
         let outcome = exchange(request(address, "GET", None)).await.unwrap();
@@ -818,6 +870,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[serial_test::serial]
     async fn accepts_a_response_exactly_at_the_body_cap() {
         let address = server().await;
         let mut request = request(address, "GET", None);
@@ -827,6 +880,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[serial_test::serial]
     async fn binds_an_ipv4_source_address() {
         let address = server().await;
         let mut request = request(address, "GET", None);
@@ -836,6 +890,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[serial_test::serial]
     async fn requires_tls() {
         let request = Http3Request {
             url: "http://localhost:443/",
