@@ -191,6 +191,15 @@ a body-less `GET` (except for `HEAD`), `301` / `302` turn a `POST` into a
 port drops `Authorization`, `Cookie`, `Proxy-Authorization` and
 `WWW-Authenticate`. The step's `duration_ms` covers the whole chain.
 
+### Compression
+
+Every version (`http1`, `http2`, `http2-prior`, and `http3`) sends
+`accept-encoding: gzip` unless the request already sets `accept-encoding` or
+`range`. Gzip responses are transparently decompressed, and `content-encoding`
+and `content-length` are removed from the returned headers.
+`max_response_body_bytes` applies to the decompressed body as well as the
+compressed stream.
+
 ## `std/graphql@v1`
 
 Send one GraphQL operation (query or mutation) per iteration over HTTP, with

@@ -19,6 +19,7 @@ jobs:
         file:
           - crates/perfscale-core/src/step/mod.rs
           - crates/perfscale-core/src/step/db/tpc.rs
+          - crates/perfscale-core/src/step/http3.rs
         shard: [0/4, 1/4, 2/4, 3/4]
     steps:
       - uses: actions/checkout@v5
