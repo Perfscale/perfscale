@@ -13,7 +13,7 @@ Release notes for the next release, written as features land.
 -->
 
 - **Lifecycle WASM reporters (ABI 0.2)**: a reporter can now implement
-  `onStart`, `onBefore`, `onIteration`, `onStep`, `onError`, and `onAfter`
+  `onStart`, `onBefore`, `onIteration`, `onStep`, `onStdout`, `onError`, and `onAfter`
   in addition to the final `onReport`. One component instance is retained
   across events, so guest state survives until the final report. Existing
   `perfscale:reporter@0.1.0` components keep working unchanged. TypeScript,

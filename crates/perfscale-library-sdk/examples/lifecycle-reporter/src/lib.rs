@@ -27,6 +27,9 @@ impl LifecycleGuest for LifecycleReporter {
     fn on_step(event_json: String) -> Result<(), String> {
         record("onStep", &event_json)
     }
+    fn on_stdout(event_json: String) -> Result<(), String> {
+        record("onStdout", &event_json)
+    }
     fn on_error(event_json: String) -> Result<(), String> {
         record("onError", &event_json)
     }

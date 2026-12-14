@@ -16,6 +16,7 @@ interface lifecycle {
     on-before: func(event-json: string) -> result<_, string>;
     on-iteration: func(event-json: string) -> result<_, string>;
     on-step: func(event-json: string) -> result<_, string>;
+    on-stdout: func(event-json: string) -> result<_, string>;
     on-error: func(event-json: string) -> result<_, string>;
     on-after: func(event-json: string) -> result<_, string>;
 }

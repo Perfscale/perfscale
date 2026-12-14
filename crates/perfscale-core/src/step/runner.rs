@@ -2239,6 +2239,18 @@ async fn run_before(
             if quiet && !matches!(tag, LogTag::Err | LogTag::User) {
                 continue;
             }
+            if matches!(tag, LogTag::Out | LogTag::User) {
+                lifecycle_event(
+                    lifecycle,
+                    "onStdout",
+                    serde_json::json!({
+                        "phase": "before",
+                        "step": step_name,
+                        "action": action,
+                        "text": secrets.mask(text),
+                    }),
+                );
+            }
             emit(tx, LogSource::from(*tag), text, secrets).await;
         }
 
@@ -2369,6 +2381,18 @@ async fn run_after(
         for (tag, text) in &output.logs {
             if quiet && !matches!(tag, LogTag::Err | LogTag::User) {
                 continue;
+            }
+            if matches!(tag, LogTag::Out | LogTag::User) {
+                lifecycle_event(
+                    lifecycle,
+                    "onStdout",
+                    serde_json::json!({
+                        "phase": "after",
+                        "step": step_name,
+                        "action": action,
+                        "text": shared.secrets.mask(text),
+                    }),
+                );
             }
             emit(tx, LogSource::from(*tag), text, &shared.secrets).await;
         }
@@ -2550,6 +2574,20 @@ async fn execute_step(
         if quiet && !matches!(tag, LogTag::Err | LogTag::User) {
             continue;
         }
+        if matches!(tag, LogTag::Out | LogTag::User) {
+            lifecycle_event(
+                lifecycle,
+                "onStdout",
+                serde_json::json!({
+                    "phase": "step",
+                    "step": step_name,
+                    "action": action,
+                    "vu_id": vu_id,
+                    "iteration": ctx.iteration_seq,
+                    "text": ctx.secrets.mask(text),
+                }),
+            );
+        }
         emit_lossy(
             tx,
             LogSource::from(*tag),
@@ -2614,6 +2652,20 @@ async fn execute_step(
         for (tag, text) in &check_out.logs {
             if quiet && !matches!(tag, LogTag::Err | LogTag::User) {
                 continue;
+            }
+            if matches!(tag, LogTag::Out | LogTag::User) {
+                lifecycle_event(
+                    lifecycle,
+                    "onStdout",
+                    serde_json::json!({
+                        "phase": "check",
+                        "step": step_name,
+                        "action": "std/check@v1",
+                        "vu_id": vu_id,
+                        "iteration": ctx.iteration_seq,
+                        "text": ctx.secrets.mask(text),
+                    }),
+                );
             }
             emit_lossy(
                 tx,

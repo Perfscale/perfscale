@@ -79,6 +79,7 @@ impl LifecycleSession {
             "onBefore" => lifecycle.call_on_before(store, &event_json),
             "onIteration" => lifecycle.call_on_iteration(store, &event_json),
             "onStep" => lifecycle.call_on_step(store, &event_json),
+            "onStdout" => lifecycle.call_on_stdout(store, &event_json),
             "onError" => lifecycle.call_on_error(store, &event_json),
             "onAfter" => lifecycle.call_on_after(store, &event_json),
             _ => return Err(format!("unknown lifecycle event '{event}'")),
@@ -314,7 +315,14 @@ mod tests {
             serde_json::json!({"steps": []}),
         )
         .unwrap();
-        for event in ["onBefore", "onIteration", "onStep", "onError", "onAfter"] {
+        for event in [
+            "onBefore",
+            "onIteration",
+            "onStep",
+            "onStdout",
+            "onError",
+            "onAfter",
+        ] {
             sink(event, serde_json::json!({"event": event}));
         }
         let summary = finish_run(
@@ -325,7 +333,7 @@ mod tests {
         )
         .expect("lifecycle reporter")
         .unwrap();
-        assert_eq!(summary, "7 events");
+        assert_eq!(summary, "8 events");
         let events = std::fs::read_to_string(dir.path().join("events.jsonl")).unwrap();
         let names = events
             .lines()
@@ -343,6 +351,7 @@ mod tests {
                 "onBefore",
                 "onIteration",
                 "onStep",
+                "onStdout",
                 "onError",
                 "onAfter",
                 "onReport"
@@ -439,8 +448,24 @@ mod runner_tests {
             })
             .collect::<Vec<_>>();
         assert_eq!(&names[..3], ["onStart", "onBefore", "onStep"]);
-        assert_eq!(&names[names.len() - 3..], ["onAfter", "onStep", "onReport"]);
+        assert_eq!(
+            &names[names.len() - 4..],
+            ["onAfter", "onStep", "onStdout", "onReport"]
+        );
         assert!(names.iter().any(|name| name == "onIteration"));
+        let stdout = events
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap())
+            .find(|event| {
+                event["event"] == "onStdout"
+                    && event["payload"]["phase"] == "step"
+                    && event["payload"]["text"] == "hello"
+            })
+            .expect("masked step stdout event");
+        assert_eq!(stdout["payload"]["step"], "std/log@v1");
+        assert_eq!(stdout["payload"]["action"], "std/log@v1");
+        assert_eq!(stdout["payload"]["vu_id"], 1);
+        assert_eq!(stdout["payload"]["iteration"], 1);
     }
 }
 
@@ -505,7 +530,14 @@ mod property_tests {
                 serde_json::json!({"steps": []}),
             )
             .unwrap();
-            let events = ["onBefore", "onIteration", "onStep", "onError", "onAfter"];
+            let events = [
+                "onBefore",
+                "onIteration",
+                "onStep",
+                "onStdout",
+                "onError",
+                "onAfter",
+            ];
             let count = 8 + (rng(&mut state) % 24) as usize;
             for _ in 0..count {
                 let event = events[rng(&mut state) as usize % events.len()];

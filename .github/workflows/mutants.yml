@@ -29,13 +29,18 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: 1.99.0
+          targets: wasm32-wasip2
       - uses: Swatinem/rust-cache@v2
         env:
           CACHE_ON_FAILURE: "true"
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-mutants
+      - name: Build the lifecycle reporter fixture
+        if: matrix.file == 'crates/perfscale-core/src/report/lifecycle_wasm.rs'
+        run: cargo build --manifest-path crates/perfscale-library-sdk/examples/lifecycle-reporter/Cargo.toml --target wasm32-wasip2 --release
       - name: Test mutants in ${{ matrix.file }} shard ${{ matrix.shard }}
         env:
           CARGO_BUILD_JOBS: "2"
+          PERFSCALE_LIFECYCLE_FIXTURE: ${{ github.workspace }}/crates/perfscale-library-sdk/examples/lifecycle-reporter/target/wasm32-wasip2/release/perfscale_lifecycle_reporter_example.wasm
         run: cargo mutants -p perfscale-core --file "${{ matrix.file }}" --shard "${{ matrix.shard }}" -j 2 --timeout 300 --build-timeout 900 --no-times -- --all-features --lib -- --test-threads=1

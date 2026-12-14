@@ -10,6 +10,7 @@ Lifecycle-репортер наблюдает прогон от старта д�
 | `onBefore` | Один раз до непустого `before:` | `run_id` |
 | `onIteration` | Перед каждой итерацией VU | `vu_id`, `iteration` |
 | `onStep` | Перед каждым действием, включая setup и teardown | `phase`, `step`, `action`, `vu_id`, `iteration` |
+| `onStdout` | Для каждой строки stdout действия, включая `std/log@v1` | `phase`, `step`, `action`, `vu_id`, `iteration`, `text` |
 | `onError` | Ошибка действия, check, setup/teardown или thresholds | `phase`, `step`, `action`, `error` |
 | `onAfter` | Один раз до непустого `after:`, включая ошибку setup | `run_id` |
 | `onReport` | Один раз в конце с каноническим отчётом | `report@v1`, `with.config`, `emit` |
@@ -28,6 +29,7 @@ onBefore                → начало setup
 onStep (phase=before)   → действие setup
 onIteration             → VU 1 начинает итерацию 1
 onStep (phase=step)     → HTTP-действие
+onStdout (phase=step)   → только если действие пишет в stdout
 onError (phase=check)   → только если inline check провалился
 onIteration             → VU 1 начинает итерацию 2
 onStep (phase=step)     → HTTP-действие повторно
@@ -38,12 +40,13 @@ onReport                → итоговый report@v1
 
 При провале threshold приходит `onError (phase=thresholds)` после итогового вычисления метрик и перед `onReport`. Ошибка действия и ошибка inline check — отдельные события. `onBefore` и `onAfter` пропускаются, если соответствующие YAML-блоки пусты. `onError` не заменяет `onReport`: даже неудачный прогон формирует итоговый документ.
 
-Payload — JSON-значения, а не отформатированные строки логов:
+Payload — структурированные JSON-значения; `onStdout.text` содержит исходную замаскированную строку лога:
 
 - `onStart`: идентификатор прогона, окружение, полная конфигурация нагрузки и steps/before/after сценария;
 - `onBefore` / `onAfter`: только `run_id`;
 - `onIteration`: `vu_id` и номер итерации с 1;
 - `onStep`: `phase` жизненного цикла, имя `step`, ID `action`, а для VU-шагов `vu_id` и `iteration`;
+- `onStdout`: тот же контекст действия и замаскированный `text`. Перехватывается stdout действий, но не системные сводки и stderr. Действует обычная фильтрация `quiet`, а строка по-прежнему выводится в консоль;
 - `onError`: тот же контекст шага плюс `error` — строка или структурированное JSON-значение.
 
 Хост сериализует вызовы конкурентных VU через отдельного работника репортера. Два callback на одном экземпляре никогда не выполняются одновременно.
@@ -69,6 +72,9 @@ export default defineReporter({
   },
   onStep(event) {
     events.push(`step ${event.step} (${event.phase})`);
+  },
+  onStdout(event) {
+    events.push(`stdout ${event.step}: ${event.text}`);
   },
   onError(event) {
     events.push(`error ${event.phase}`);
@@ -102,7 +108,7 @@ report:
 
 ## Rust и Go
 
-Используйте `wit/reporter-lifecycle/reporter.wit` с миром `perfscale-lifecycle-reporter`. Реализуйте `reporter.on-report` и шесть методов `lifecycle`. В Rust bindings применяется `wit-bindgen`, в Go — `wit-bindgen-go` и `cm.Result`. Методы называются `on_start`, `on_before` в Rust и `OnStart`, `OnBefore` в Go.
+Используйте `wit/reporter-lifecycle/reporter.wit` с миром `perfscale-lifecycle-reporter`. Реализуйте `reporter.on-report` и семь методов `lifecycle`. В Rust bindings применяется `wit-bindgen`, в Go — `wit-bindgen-go` и `cm.Result`. Методы называются `on_start`, `on_before` в Rust и `OnStart`, `OnBefore` в Go.
 
 Полный Rust fixture: [`crates/perfscale-library-sdk/examples/lifecycle-reporter`](https://github.com/Perfscale/perfscale/tree/main/crates/perfscale-library-sdk/examples/lifecycle-reporter).
 
