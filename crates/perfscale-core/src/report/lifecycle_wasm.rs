@@ -444,7 +444,6 @@ mod runner_tests {
     }
 }
 
-
 #[cfg(test)]
 mod property_tests {
     use super::*;
@@ -560,7 +559,10 @@ mod property_tests {
                 session.emit(event, &random_payload(&mut state))
             }));
             assert!(result.is_ok(), "panicked at iteration {index}");
-            assert!(result.unwrap().is_err(), "unknown event accepted at {index}");
+            assert!(
+                result.unwrap().is_err(),
+                "unknown event accepted at {index}"
+            );
         }
     }
 }
