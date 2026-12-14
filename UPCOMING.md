@@ -11,3 +11,10 @@ Release notes for the next release, written as features land.
 - If this file has no entries at tag time, the release falls back to
   auto-generated notes and the workflow prints a warning.
 -->
+
+- **Lifecycle WASM reporters (ABI 0.2)**: a reporter can now implement
+  `onStart`, `onBefore`, `onIteration`, `onStep`, `onError`, and `onAfter`
+  in addition to the final `onReport`. One component instance is retained
+  across events, so guest state survives until the final report. Existing
+  `perfscale:reporter@0.1.0` components keep working unchanged. TypeScript,
+  Rust, and Go WIT bindings are included.

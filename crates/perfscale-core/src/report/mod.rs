@@ -20,6 +20,8 @@ pub mod cpu;
 pub mod delivery;
 pub mod html;
 // OTLP over gRPC (tonic) — native only.
+#[cfg(feature = "wasm-libs")]
+pub mod lifecycle_wasm;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod otel;
 pub mod prometheus_rw;

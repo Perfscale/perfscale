@@ -1,0 +1,445 @@
+//! Stateful `perfscale:reporter@0.2.0` lifecycle components.
+
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::{Arc, Mutex, OnceLock};
+
+use serde_json::{json, Value};
+use wasmtime::component::Linker;
+use wasmtime::{Store, StoreLimitsBuilder};
+use wasmtime_wasi::WasiCtx;
+use wasmtime_wasi_http::WasiHttpCtx;
+
+use super::wasm::{WasmReporter, REPORTER_FUEL, REPORTER_MEMORY_CAP};
+use crate::library::wasm::{engine, net_allowlist, off_runtime, HostState};
+use crate::report::ReportRunConfig;
+
+mod bindings {
+    wasmtime::component::bindgen!({
+        path: "../../wit/reporter-lifecycle",
+        world: "perfscale-lifecycle-reporter",
+    });
+}
+
+impl bindings::perfscale::reporter::host::Host for &mut HostState {
+    fn emit_file(&mut self, name: String, contents: String) -> Result<(), String> {
+        super::wasm::bindings::perfscale::reporter::host::Host::emit_file(self, name, contents)
+    }
+}
+
+struct HasLifecycleReporter;
+
+impl wasmtime::component::HasData for HasLifecycleReporter {
+    type Data<'a> = &'a mut HostState;
+}
+
+struct LifecycleSession {
+    store: Store<HostState>,
+    instance: bindings::PerfscaleLifecycleReporter,
+}
+
+impl LifecycleSession {
+    fn new(reporter: &WasmReporter, module: &Path, output: &Path) -> Result<Self, String> {
+        let display = || module.display().to_string();
+        let mut ctx = WasiCtx::builder();
+        ctx.insecure_random_seed(0);
+        let state = HostState {
+            ctx: ctx.build(),
+            http_ctx: WasiHttpCtx::new(),
+            hooks: net_allowlist::NetHooks::new(Vec::new()),
+            table: wasmtime::component::ResourceTable::new(),
+            limits: StoreLimitsBuilder::new()
+                .memory_size(REPORTER_MEMORY_CAP)
+                .instances(16)
+                .tables(16)
+                .memories(1)
+                .build(),
+            reporter_output: Some(output.to_path_buf()),
+        };
+        let mut store = Store::new(engine()?, state);
+        store.limiter(|state| &mut state.limits);
+        store
+            .set_fuel(REPORTER_FUEL)
+            .map_err(|error| format!("reporter '{}': {error}", display()))?;
+        let instance = bindings::PerfscaleLifecycleReporter::instantiate(
+            &mut store,
+            &reporter.component,
+            &reporter.linker,
+        )
+        .map_err(|error| format!("reporter '{}': failed to instantiate: {error}", display()))?;
+        Ok(Self { store, instance })
+    }
+
+    fn emit(&mut self, event: &str, payload: &Value) -> Result<(), String> {
+        let event_json = serde_json::to_string(payload).map_err(|error| error.to_string())?;
+        let lifecycle = self.instance.perfscale_reporter_lifecycle();
+        let store = &mut self.store;
+        let call = match event {
+            "onStart" => lifecycle.call_on_start(store, &event_json),
+            "onBefore" => lifecycle.call_on_before(store, &event_json),
+            "onIteration" => lifecycle.call_on_iteration(store, &event_json),
+            "onStep" => lifecycle.call_on_step(store, &event_json),
+            "onError" => lifecycle.call_on_error(store, &event_json),
+            "onAfter" => lifecycle.call_on_after(store, &event_json),
+            _ => return Err(format!("unknown lifecycle event '{event}'")),
+        };
+        let result = off_runtime(|| call).map_err(|error| format!("{event} trapped: {error}"))?;
+        result.map_err(|error| format!("{event} failed: {error}"))
+    }
+
+    fn report(&mut self, report_json: &str, config_json: &str) -> Result<String, String> {
+        let result = off_runtime(|| {
+            self.instance.perfscale_reporter_reporter().call_on_report(
+                &mut self.store,
+                report_json,
+                config_json,
+            )
+        });
+        match result {
+            Ok(Ok(summary)) => Ok(summary),
+            Ok(Err(error)) => Err(format!("onReport failed: {error}")),
+            Err(error) => Err(format!("onReport trapped: {error}")),
+        }
+    }
+}
+
+enum LifecycleRequest {
+    Event(String, Value, std::sync::mpsc::Sender<Result<(), String>>),
+    Report(
+        String,
+        String,
+        std::sync::mpsc::Sender<Result<String, String>>,
+    ),
+}
+
+struct RegisteredReporter {
+    tx: std::sync::mpsc::Sender<LifecycleRequest>,
+}
+
+impl RegisteredReporter {
+    fn emit(&self, event: &str, payload: &Value) -> Result<(), String> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.tx
+            .send(LifecycleRequest::Event(
+                event.to_string(),
+                payload.clone(),
+                tx,
+            ))
+            .map_err(|error| error.to_string())?;
+        rx.recv().map_err(|error| error.to_string())?
+    }
+
+    fn report(&self, report_json: &str, config_json: &str) -> Result<String, String> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.tx
+            .send(LifecycleRequest::Report(
+                report_json.to_string(),
+                config_json.to_string(),
+                tx,
+            ))
+            .map_err(|error| error.to_string())?;
+        rx.recv().map_err(|error| error.to_string())?
+    }
+}
+
+type Reporters = Vec<(String, Arc<RegisteredReporter>)>;
+
+static RUNS: OnceLock<Mutex<HashMap<String, Reporters>>> = OnceLock::new();
+
+fn runs() -> &'static Mutex<HashMap<String, Reporters>> {
+    RUNS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+pub type LifecycleSink = Arc<dyn Fn(&str, Value) + Send + Sync>;
+
+/// Start all 0.2 lifecycle reporters for one run and return the runner's
+/// thread-safe event sink. Final-only 0.1 reporters are deliberately skipped.
+pub fn start_run(
+    run_id: &str,
+    config: &ReportRunConfig,
+    configuration: Value,
+    scenario: Value,
+) -> Result<LifecycleSink, String> {
+    let mut registered = Vec::new();
+    for reporter in &config.reporters {
+        let Some(module) = super::wasm_reporter_module(&reporter.use_) else {
+            continue;
+        };
+        let path = Path::new(module);
+        let reporter = WasmReporter::load(path, reporter.with.output.as_deref())?;
+        if !reporter.is_lifecycle() {
+            continue;
+        }
+        let output = reporter.output.clone();
+        let mut session = LifecycleSession::new(&reporter, path, &output)?;
+        let (tx, rx) = std::sync::mpsc::channel::<LifecycleRequest>();
+        std::thread::spawn(move || {
+            while let Ok(request) = rx.recv() {
+                match request {
+                    LifecycleRequest::Event(event, payload, reply) => {
+                        let _ = reply.send(session.emit(&event, &payload));
+                    }
+                    LifecycleRequest::Report(report, config, reply) => {
+                        let _ = reply.send(session.report(&report, &config));
+                    }
+                }
+            }
+        });
+        registered.push((module.to_string(), Arc::new(RegisteredReporter { tx })));
+    }
+    if registered.is_empty() {
+        return Ok(Arc::new(|_, _| {}));
+    }
+    runs()
+        .lock()
+        .unwrap()
+        .insert(run_id.to_string(), registered.clone());
+    let sink_run_id = run_id.to_string();
+    let sink: LifecycleSink = Arc::new(move |event, payload| {
+        if let Some(reporters) = runs().lock().unwrap().get(&sink_run_id).cloned() {
+            for (_, reporter) in reporters {
+                let result = reporter.emit(event, &payload);
+                if let Err(error) = result {
+                    eprintln!("[report] lifecycle reporter {event} failed: {error}");
+                }
+            }
+        }
+    });
+    sink(
+        "onStart",
+        json!({
+            "run_id": run_id,
+            "environment": {
+                "os": std::env::consts::OS,
+                "arch": std::env::consts::ARCH,
+                "env_values": "masked"
+            },
+            "configuration": configuration,
+            "scenario": scenario,
+        }),
+    );
+    Ok(sink)
+}
+
+/// Deliver onReport to a lifecycle reporter and remove it from the run map.
+/// `None` means this module is final-only and should use the 0.1 delivery path.
+pub fn finish_run(
+    run_id: &str,
+    module: &str,
+    report_json: &str,
+    config_json: &str,
+) -> Option<Result<String, String>> {
+    let session = runs()
+        .lock()
+        .unwrap()
+        .get_mut(run_id)
+        .and_then(|reporters| {
+            let index = reporters
+                .iter()
+                .position(|(candidate, _)| candidate == module)?;
+            Some(reporters.remove(index).1)
+        })?;
+    let result = session.report(report_json, config_json);
+    if runs()
+        .lock()
+        .unwrap()
+        .get(run_id)
+        .is_some_and(Vec::is_empty)
+    {
+        runs().lock().unwrap().remove(run_id);
+    }
+    Some(result)
+}
+
+/// Whether a compiled component exports the 0.2 lifecycle interface.
+pub(crate) fn is_lifecycle_component(component: &wasmtime::component::Component) -> bool {
+    let Ok(engine) = engine() else { return false };
+    component
+        .component_type()
+        .exports(engine)
+        .any(|(name, _)| name.starts_with("perfscale:reporter/lifecycle@0.2."))
+}
+
+/// Link the 0.2 emit-file import alongside the 0.1 import.
+pub(crate) fn add_host(linker: &mut Linker<HostState>) -> Result<(), String> {
+    bindings::perfscale::reporter::host::add_to_linker::<HostState, HasLifecycleReporter>(
+        linker,
+        |state| state,
+    )
+    .map_err(|error| error.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::report::ReporterConfig;
+    use std::path::PathBuf;
+
+    pub(crate) fn fixture() -> PathBuf {
+        std::env::var_os("PERFSCALE_LIFECYCLE_FIXTURE").map(PathBuf::from).unwrap_or_else(|| {
+            Path::new(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../perfscale-library-sdk/examples/lifecycle-reporter/target/wasm32-wasip2/release/perfscale_lifecycle_reporter_example.wasm"
+            )).to_path_buf()
+        })
+    }
+
+    #[test]
+    fn lifecycle_events_share_one_component_until_on_report() {
+        let module = fixture();
+        if !module.exists() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let run_id = format!("lifecycle-{}", uuid::Uuid::new_v4());
+        let config = ReportRunConfig {
+            reporters: vec![ReporterConfig {
+                use_: format!("wasm:{}", module.display()),
+                during_run: false,
+                interval_ms: None,
+                labels: Default::default(),
+                max_series: None,
+                max_samples: None,
+                with: crate::report::ReporterWith {
+                    output: Some(dir.path().display().to_string()),
+                    ..Default::default()
+                },
+            }],
+            ..Default::default()
+        };
+        let sink = start_run(
+            &run_id,
+            &config,
+            serde_json::json!({"vus": 1}),
+            serde_json::json!({"steps": []}),
+        )
+        .unwrap();
+        for event in ["onBefore", "onIteration", "onStep", "onError", "onAfter"] {
+            sink(event, serde_json::json!({"event": event}));
+        }
+        let summary = finish_run(
+            &run_id,
+            &module.to_string_lossy(),
+            "{\"schemaVersion\":\"report@v1\"}",
+            "{}",
+        )
+        .expect("lifecycle reporter")
+        .unwrap();
+        assert_eq!(summary, "7 events");
+        let events = std::fs::read_to_string(dir.path().join("events.jsonl")).unwrap();
+        let names = events
+            .lines()
+            .map(|line| {
+                serde_json::from_str::<Value>(line).unwrap()["event"]
+                    .as_str()
+                    .unwrap()
+                    .to_string()
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            names,
+            [
+                "onStart",
+                "onBefore",
+                "onIteration",
+                "onStep",
+                "onError",
+                "onAfter",
+                "onReport"
+            ]
+        );
+    }
+}
+
+#[cfg(test)]
+mod runner_tests {
+    use super::*;
+    use crate::report::ReporterConfig;
+    use crate::runner::LogLine;
+    use crate::step::RunConfig;
+    use tokio::sync::mpsc;
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn native_runner_emits_lifecycle_in_order() {
+        let module = tests::fixture();
+        if !module.exists() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let run_id = format!("runner-lifecycle-{}", uuid::Uuid::new_v4());
+        let config = ReportRunConfig {
+            reporters: vec![ReporterConfig {
+                use_: format!("wasm:{}", module.display()),
+                during_run: false,
+                interval_ms: None,
+                labels: Default::default(),
+                max_series: None,
+                max_samples: None,
+                with: crate::report::ReporterWith {
+                    output: Some(dir.path().display().to_string()),
+                    ..Default::default()
+                },
+            }],
+            ..Default::default()
+        };
+        let steps = crate::yaml::parse_test_file(
+            "steps:\n  - use: std/log@v1\n    with: { message: hello }",
+        )
+        .unwrap()
+        .steps;
+        let before = crate::yaml::parse_test_file(
+            "steps:\n  - use: std/log@v1\n    with: { message: before }",
+        )
+        .unwrap()
+        .steps;
+        let after = crate::yaml::parse_test_file(
+            "steps:\n  - use: std/log@v1\n    with: { message: after }",
+        )
+        .unwrap()
+        .steps;
+        let (tx, rx) = mpsc::channel::<LogLine>(128);
+        let outcome = crate::step::runner::run_native(
+            steps,
+            before,
+            after,
+            RunConfig {
+                vus: 1,
+                duration: "10ms".into(),
+                run_id_override: Some(run_id.clone()),
+                report: Some(config),
+                ..Default::default()
+            },
+            Default::default(),
+            Default::default(),
+            Vec::new(),
+            false,
+            tx,
+            None,
+        )
+        .await;
+        assert!(!outcome.failed());
+        drop(rx);
+        let summary = finish_run(
+            &run_id,
+            &module.to_string_lossy(),
+            "{\"schemaVersion\":\"report@v1\"}",
+            "{}",
+        )
+        .expect("lifecycle reporter")
+        .unwrap();
+        assert!(summary.ends_with(" events"));
+        let events = std::fs::read_to_string(dir.path().join("events.jsonl")).unwrap();
+        let names = events
+            .lines()
+            .map(|line| {
+                serde_json::from_str::<Value>(line).unwrap()["event"]
+                    .as_str()
+                    .unwrap()
+                    .to_string()
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(&names[..3], ["onStart", "onBefore", "onStep"]);
+        assert_eq!(&names[names.len() - 3..], ["onAfter", "onStep", "onReport"]);
+        assert!(names.iter().any(|name| name == "onIteration"));
+    }
+}

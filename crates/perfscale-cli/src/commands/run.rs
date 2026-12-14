@@ -1233,8 +1233,17 @@ async fn deliver_wasm_reporter(
     )
     .map_err(|e| e.to_string())?;
     let report_json = doc.to_json();
+    let run_id = doc.run.run_id.clone();
     // wasmtime is sync; keep the CLI runtime free while the guest renders.
     tokio::task::spawn_blocking(move || {
+        if let Some(result) = perfscale_core::report::lifecycle_wasm::finish_run(
+            &run_id,
+            &module,
+            &report_json,
+            &config_json,
+        ) {
+            return result;
+        }
         let reporter = perfscale_core::report::wasm::WasmReporter::load(
             Path::new(&module),
             output.as_deref(),

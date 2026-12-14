@@ -40,6 +40,9 @@ perfscale — это единый CLI для запуска нагрузочны
   / Go
 - [Метрики](core/metrics.md) — `http_req_*`, строки `[stats]`, пользовательские
   счётчики/гистограммы, `--quiet`, пересылка сводки
+- [Lifecycle-репортеры](core/lifecycle-reporters.md) — `onStart`, `onBefore`,
+  `onIteration`, `onStep`, `onError`, `onAfter` и `onReport` в одном
+  stateful WASM-компоненте
 - [Руководство по WebSocket](core/websocket.md) — сессии, живые соединения, RTT
   сообщений, проверки
 - [Руководство по GraphQL](core/graphql.md) — запросы/мутации, валидация схемы

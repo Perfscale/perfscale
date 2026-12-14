@@ -40,6 +40,9 @@ tiny local dev server for collecting results.
   / Go SDKs
 - [Metrics](core/metrics.md) — `http_req_*`, `[stats]` lines, custom
   counters/histograms, `--quiet`, summary forwarding
+- [Lifecycle reporters](core/lifecycle-reporters.md) — `onStart`, `onBefore`,
+  `onIteration`, `onStep`, `onError`, `onAfter`, and `onReport` in one
+  stateful WASM component
 - [WebSocket guide](core/websocket.md) — sessions, live connections, message
   RTT, assertions
 - [GraphQL guide](core/graphql.md) — queries/mutations, introspection

@@ -1,0 +1,83 @@
+# Lifecycle reporters (WASM)
+
+Lifecycle reporters observe a run from startup to the final report. They implement `perfscale:reporter@0.2.0` and receive every event in one component instance, so guest state survives until `onReport`. Existing `perfscale:reporter@0.1.0` components keep working unchanged with only `onReport`.
+
+## Event order
+
+| Event | When it fires | Main payload fields |
+|---|---|---|
+| `onStart` | Once, before any setup step | `run_id`, `environment`, `configuration`, `scenario` |
+| `onBefore` | Once before a nonempty `before:` block | `run_id` |
+| `onIteration` | Before each VU iteration | `vu_id`, `iteration` |
+| `onStep` | Before every action, including setup and teardown | `phase`, `step`, `action`, `vu_id`, `iteration` |
+| `onError` | Failed action, failed check, failed setup/teardown, or failed thresholds | `phase`, `step`, `action`, `error` |
+| `onAfter` | Once before a nonempty `after:` block, including setup-failure paths | `run_id` |
+| `onReport` | Once at the end with the canonical report | `report@v1`, `with.config`, `emit` |
+
+A setup step appears after `onBefore`; a teardown step appears after `onAfter`. `onReport` is always the last lifecycle event delivered to that reporter.
+
+`onStart.environment` includes OS and architecture. Environment-variable values are marked as masked rather than exposed. Configuration and scenario describe the executable YAML model, not free-form log text.
+
+## TypeScript example
+
+Declare only the hooks you need; `onReport` remains required. The build selects the lifecycle world automatically when it finds lifecycle hooks.
+
+```ts
+import { defineReporter, type LifecycleReporterDefinition } from "@perfscale/library-sdk";
+
+const events: string[] = [];
+
+export default defineReporter({
+  onStart(event) {
+    events.push(`start ${event.run_id}: ${event.configuration.vus ?? "staged"}`);
+  },
+  onBefore() {
+    events.push("before");
+  },
+  onIteration(event) {
+    events.push(`iteration ${event.iteration}`);
+  },
+  onStep(event) {
+    events.push(`step ${event.step} (${event.phase})`);
+  },
+  onError(event) {
+    events.push(`error ${event.phase}`);
+  },
+  onAfter() {
+    events.push("after");
+  },
+  onReport(report, _config, emit) {
+    events.push(`report ${report.run.run_id}`);
+    emit("events.txt", events.join("\n") + "\n");
+    return `${events.length} events`;
+  },
+} as LifecycleReporterDefinition);
+```
+
+Build and run:
+
+```sh
+npx perfscale-library-build --kind reporter lifecycle.ts -o lifecycle.wasm
+perfscale run -f test.yaml -c config.yaml
+```
+
+```yaml
+# config.yaml
+report:
+  reporters:
+    - use: wasm:./lifecycle.wasm
+      with:
+        output: ./artifacts/lifecycle
+```
+
+## Rust and Go
+
+Use `wit/reporter-lifecycle/reporter.wit` with the `perfscale-lifecycle-reporter` world. Implement `reporter.on-report` plus the six `lifecycle` methods. Rust uses `wit-bindgen`; Go uses `wit-bindgen-go` and `cm.Result`. The generated methods use snake case in Rust (`on_start`, `on_before`, …) and camel case in Go (`OnStart`, `OnBefore`, …).
+
+The complete Rust fixture is [`crates/perfscale-library-sdk/examples/lifecycle-reporter`](https://github.com/Perfscale/perfscale/tree/main/crates/perfscale-library-sdk/examples/lifecycle-reporter).
+
+## State and errors
+
+One component instance serves all events for one run. A reporter can count iterations, accumulate failed steps, and use that state in `onReport`. Events from concurrent VUs are serialized by the host. Reporter failures are logged but do not change the test's exit code. A failed action or threshold is an `onError` input, not a reporter failure.
+
+`emit` is available during `onReport` and writes only traversal-safe relative paths under `with.output`. Lifecycle events carry structured data, not secret environment values. Do not print authorization headers or resolved secret outputs into event files.

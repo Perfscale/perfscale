@@ -45,7 +45,7 @@ use crate::library::wasm::{
 
 /// Host-side bindings generated from the same `wit/reporter.wit` the SDKs
 /// use (the current ABI, 0.1.x).
-mod bindings {
+pub(crate) mod bindings {
     wasmtime::component::bindgen!({
         path: "../../wit/reporter",
         world: "perfscale-reporter",
@@ -54,18 +54,18 @@ mod bindings {
 
 /// The WIT package versions this host implements. A component built against
 /// another major fails to load with both versions named.
-const SUPPORTED_WIT: &str = "perfscale:reporter/reporter@0.1.x";
+const SUPPORTED_WIT: &str = "perfscale:reporter/reporter@0.1.x and lifecycle@0.2.x";
 
 /// Fuel budget for the single `on-report` call. A reporter runs once per
 /// run — unlike the per-message library call budget — and JS-built guests
 /// (jco/StarlingMonkey) burn orders of magnitude more fuel parsing the
 /// report document than a native value generator does, so the budget is far
 /// more generous than [`PER_CALL_FUEL`] while still trapping runaway guests.
-const REPORTER_FUEL: u64 = 2_000_000_000;
+pub(crate) const REPORTER_FUEL: u64 = 2_000_000_000;
 
 /// Linear-memory cap for the reporter instance. Same reasoning: one call per
 /// run, and a JS runtime needs headroom for the parsed report document.
-const REPORTER_MEMORY_CAP: usize = 256 << 20; // 256 MiB
+pub(crate) const REPORTER_MEMORY_CAP: usize = 256 << 20; // 256 MiB
 
 /// The `perfscale:reporter/host` import: the guest's only output channel.
 /// Writes are confined to the instance's reporter output directory.
@@ -337,7 +337,7 @@ fn world_check(component: &Component, module: &Path) -> Result<(), String> {
         }
     }
     match exported_wit.as_deref() {
-        Some(v) if v.starts_with("0.1.") => Ok(()),
+        Some(v) if v.starts_with("0.1.") || v.starts_with("0.2.") => Ok(()),
         other => Err(format!(
             "reporter '{}': unsupported WIT interface version — this build supports {SUPPORTED_WIT}, the component exports perfscale:reporter/reporter@{}",
             module.display(),
@@ -371,9 +371,9 @@ pub fn burn_module(module: &Path) -> Result<(), String> {
 /// the disk burn cache), instantiated once for the single `on-report` call.
 pub struct WasmReporter {
     path: PathBuf,
-    output: PathBuf,
-    component: Component,
-    linker: Linker<HostState>,
+    pub(crate) output: PathBuf,
+    pub(crate) component: Component,
+    pub(crate) linker: Linker<HostState>,
 }
 
 impl WasmReporter {
@@ -395,7 +395,7 @@ impl WasmReporter {
             }
         }
         match exported_wit.as_deref() {
-            Some(v) if v.starts_with("0.1.") => {}
+            Some(v) if v.starts_with("0.1.") || v.starts_with("0.2.") => {}
             other => {
                 return Err(format!(
                     "reporter '{}': unsupported WIT interface version — this build supports {SUPPORTED_WIT}, the component exports perfscale:reporter/reporter@{}",
@@ -414,6 +414,13 @@ impl WasmReporter {
         )
         .map_err(|e| format!("reporter '{}': failed to connect emit-file: {e}", display()))?;
 
+        super::lifecycle_wasm::add_host(&mut linker).map_err(|e| {
+            format!(
+                "reporter '{}': failed to connect lifecycle emit-file: {e}",
+                display()
+            )
+        })?;
+
         let output = output.map(PathBuf::from).unwrap_or_else(|| {
             let stem = module
                 .file_stem()
@@ -427,6 +434,10 @@ impl WasmReporter {
             component,
             linker,
         })
+    }
+
+    pub(crate) fn is_lifecycle(&self) -> bool {
+        super::lifecycle_wasm::is_lifecycle_component(&self.component)
     }
 
     /// Compile-and-world-check only — the fail-fast lint/validation path.
