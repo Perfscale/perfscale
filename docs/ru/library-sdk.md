@@ -7,15 +7,15 @@ SDK для создания **библиотек perfscale** — WASM-компо
 написание собственных.
 
 Один ABI-контракт (`perfscale:library`, модель компонентов WASI Preview 2),
-одна форма SDK, три языка:
+высокоуровневые SDK и прямые WIT-bindings для трёх языков:
 
 | Язык | Пакет | Статус |
 |---|---|---|
 | **Rust** | [`perfscale-library-sdk`](../crates/perfscale-library-sdk) (этот репозиторий) | Стабильный, версионируется вместе с движком |
 | **TypeScript / JavaScript** | [`@perfscale/library-sdk`](https://www.npmjs.com/package/@perfscale/library-sdk) ([sdk-libraries](https://github.com/Perfscale/sdk-libraries)) | Стабильный (v0.3.x) |
-| **Go** | [`github.com/Perfscale/sdk-libraries/go`](https://github.com/Perfscale/sdk-libraries/tree/main/go) | Стабильный (ABI 0.3, TinyGo) |
+| **Go** | [`github.com/Perfscale/sdk-libraries/go`](https://github.com/Perfscale/sdk-libraries/tree/main/go) | WIT/TinyGo-пример; полный высокоуровневый SDK ещё в разработке |
 
-## Что даёт каждый SDK
+## Что дают высокоуровневые SDK
 
 SDK скрывает всю WIT-обвязку. Вы объявляете имя библиотеки и её функции;
 SDK предоставляет:
@@ -182,11 +182,10 @@ WIT-bindings для `perfscale-library-config`, как в полном
 ## Go
 
 Модуль [`github.com/Perfscale/sdk-libraries/go`](https://github.com/Perfscale/sdk-libraries/tree/main/go)
-— стабильный Go SDK для ABI 0.3: `Library`/`Ctx`, детерминированный PRNG,
-типизированные helpers аргументов, settings, расширения конфига и тесты без
-WASM-рантайма. `component.Export` работает с базовым миром,
-`component/config.Export` — с `perfscale-library-config`. Полный пример на
-TinyGo и pipeline сборки находятся в том же репозитории.
+демонстрирует компонент на TinyGo и pipeline его сборки. В Go актуальные
+WIT-контракты используются напрямую через `wit-bindgen-go`; высокоуровневых
+`Library`/`Ctx` helpers, как в TypeScript SDK, пока нет. Тот же WIT-подход
+работает для пользовательских шагов и репортеров, а не только генераторов.
 
 ## ABI-контракт
 

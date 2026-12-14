@@ -4,6 +4,10 @@ A custom reporter turns a finished run into the format your team needs: a compac
 
 Use a custom reporter for **end-of-run output**. For live Prometheus or OTLP samples, use the [streaming reporters](metrics.md#streaming-reporters-prometheus-remote-write-and-otlp). For data generated inside a step, use a [custom step](custom-steps.md) or a [value-generator library](libraries.md).
 
+## Rust, TypeScript, or Go
+
+Reporters implement the same `perfscale:reporter@0.1.0` WIT contract in all three languages. TypeScript has the high-level `defineReporter` helper; Rust and Go use generated WIT bindings. All of them receive `report@v1` and write through the host's `emit-file`.
+
 ## 1. Write the reporter
 
 The TypeScript SDK parses the report and gives you three inputs: the `report@v1` object, your `with.config` value, and `emit` for writing files.
@@ -49,6 +53,90 @@ npx perfscale-library-build --kind reporter team-summary.ts -o team-summary.wasm
 ```
 
 `onReport` may return a one-line summary or nothing. Throwing an error reports a delivery failure. The reporter runs after the test outcome is already known, so a reporter error is logged and counted but **does not change the run's exit code**.
+
+## Rust reporter
+
+Rust uses the same `perfscale-reporter` world. `host::emit_file` is the generated binding for the sandboxed write channel:
+
+```rust
+mod bindings {
+    wit_bindgen::generate!({
+        path: "wit/reporter",
+        world: "perfscale-reporter",
+    });
+}
+
+use bindings::exports::perfscale::reporter::reporter::Guest;
+use bindings::perfscale::reporter::host;
+
+struct TeamSummary;
+
+impl Guest for TeamSummary {
+    fn on_report(report_json: String, _config_json: String) -> Result<String, String> {
+        let report: serde_json::Value = serde_json::from_str(&report_json)
+            .map_err(|error| error.to_string())?;
+        if report["schemaVersion"] != "report@v1" {
+            return Err("expected report@v1".into());
+        }
+        let steps = report["steps"].as_array().map_or(0, Vec::len);
+        let run_id = report["run"]["run_id"].as_str().unwrap_or("unknown");
+        let summary = format!("run {run_id}: {steps} steps");
+        host::emit_file("summary.txt", &summary)?;
+        Ok(summary)
+    }
+}
+
+bindings::export!(TeamSummary with_types_in bindings);
+```
+
+Build with `cargo build --release --target wasm32-wasip2`. The complete fixture is [`crates/perfscale-library-sdk/examples/reporter`](https://github.com/Perfscale/perfscale/tree/main/crates/perfscale-library-sdk/examples/reporter).
+
+## Go reporter
+
+Generate `perfscale-reporter` with `wit-bindgen-go`. `reporter.Exports.OnReport` returns the summary through `cm.Result`; `host.EmitFile` writes files:
+
+```go
+package main
+
+import (
+    "encoding/json"
+    "fmt"
+
+    "go.bytecodealliance.org/cm"
+    "example.com/summary/internal/gen/perfscale/reporter/host"
+    "example.com/summary/internal/gen/perfscale/reporter/reporter"
+)
+
+func init() {
+    reporter.Exports.OnReport = func(
+        reportJSON string,
+        _ string,
+    ) (result cm.Result[string, string, string]) {
+        var report map[string]any
+        if err := json.Unmarshal([]byte(reportJSON), &report); err != nil {
+            result.SetErr("invalid report: " + err.Error())
+            return result
+        }
+        steps, _ := report["steps"].([]any)
+        summary := fmt.Sprintf("%d steps", len(steps))
+        if err := host.EmitFile("summary.txt", summary); err.IsErr() {
+            result.SetErr("emit failed")
+            return result
+        }
+        result.SetOK(summary)
+        return result
+    }
+}
+```
+
+Generate and build with the TinyGo pipeline from the Go examples:
+
+```sh
+go run go.bytecodealliance.org/cmd/wit-bindgen-go@latest generate \
+  --world perfscale-reporter --out internal/gen "$PWD/wit/reporter"
+```
+
+The build must export `perfscale:reporter/reporter@0.1.0`; inspect it with `wasm-tools component wit summary.wasm`.
 
 ## 2. Configure the report
 

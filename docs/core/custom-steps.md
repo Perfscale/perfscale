@@ -4,6 +4,10 @@ A custom step is a WASM component action that appears next to built-in steps in 
 
 Custom steps implement `perfscale:step@0.1.0` and run as `lib/<alias>/<step>`. They receive the interpolated `with:` object and return the same success, output, logs, and metrics contract as native actions. The engine handles VU execution, checks, thresholds, and reports; your component handles only the action.
 
+## Rust, TypeScript, or Go
+
+The action contract is language-neutral WIT. Rust uses `wit-bindgen`, TypeScript can use generated WIT bindings, and Go uses `wit-bindgen-go` with TinyGo. The high-level SDK helpers and the action ABI are different layers: a language does not need a `defineStep` helper to export a valid step.
+
 ## 1. Declare the component
 
 This Rust example exports a `login` step. It returns a session value, one counter, and one duration sample. A steps-only component declares `functions: []`; a component can also export generator functions through the same manifest.
@@ -83,6 +87,60 @@ wit-bindgen = "0.53"
 ```
 
 The manifest matters. `name` is the default alias, `steps[].name` becomes the action suffix, and `pure: true` says the component needs no ambient filesystem or clock access. A component whose manifest disagrees with its exported ABI fails to load.
+
+## Go with generated WIT bindings
+
+Generate the `perfscale-steps` world and assign `step.Exports.Run`. The result uses `cm.Result[string, string, string]`: the first string is the success/error payload type, and the second is the error text type.
+
+```go
+package main
+
+import (
+    "encoding/json"
+    "fmt"
+
+    "go.bytecodealliance.org/cm"
+    "example.com/acme/internal/gen/perfscale/step/step"
+)
+
+func init() {
+    step.Exports.Run = func(
+        ctx step.StepContext,
+        stepID string,
+        paramsJSON string,
+    ) (result cm.Result[string, string, string]) {
+        var params map[string]any
+        if err := json.Unmarshal([]byte(paramsJSON), &params); err != nil {
+            result.SetErr("invalid parameters: " + err.Error())
+            return result
+        }
+        if stepID != "login" {
+            result.SetErr(fmt.Sprintf("unknown step %q", stepID))
+            return result
+        }
+        payload, _ := json.Marshal(map[string]any{
+            "success": true,
+            "output": map[string]any{
+                "session": fmt.Sprintf("session-for-%v", params["user"]),
+                "vu": ctx.VuID,
+            },
+            "metrics": map[string]any{"acme_logins_total": 1},
+            "secret_output_paths": []string{"session"},
+        })
+        result.SetOK(string(payload))
+        return result
+    }
+}
+```
+
+Generate bindings from an absolute WIT path and use the same TinyGo component pipeline as the Go library example:
+
+```sh
+go run go.bytecodealliance.org/cmd/wit-bindgen-go@latest generate \
+  --world perfscale-steps --out internal/gen "$PWD/wit/step"
+```
+
+The component also exports `info`, `init`, and `call` from `perfscale:library/library`, just like the Rust example. See the [Go example build pipeline](https://github.com/Perfscale/sdk-libraries/tree/main/go/examples/hello) for TinyGo componentization and `wasm-tools` validation.
 
 ## 2. Build and lint
 

@@ -4,6 +4,10 @@
 
 Используйте его для **итогового вывода**. Для живых метрик Prometheus и OTLP нужны [streaming-репортеры](metrics.md#streaming-репортеры-prometheus-remote-write-и-otlp). Для данных внутри шага используйте [пользовательский шаг](custom-steps.md) или [библиотеку генераторов](libraries.md).
 
+## Rust, TypeScript или Go
+
+Во всех трёх языках репортер реализует один WIT-контракт `perfscale:reporter@0.1.0`. В TypeScript есть высокоуровневый `defineReporter`; Rust и Go используют сгенерированные WIT-bindings. Все они получают `report@v1` и пишут через `emit-file` хоста.
+
 ## 1. Напишите репортер
 
 TypeScript SDK передаёт три значения: объект `report@v1`, содержимое `with.config` и функцию `emit` для записи файлов.
@@ -49,6 +53,90 @@ npx perfscale-library-build --kind reporter team-summary.ts -o team-summary.wasm
 ```
 
 `onReport` возвращает однострочную сводку или ничего. Выброшенная ошибка считается ошибкой доставки. Репортер работает после определения результата теста, поэтому его ошибка логируется и учитывается, но **не меняет exit code прогона**.
+
+## Репортер на Rust
+
+Rust использует тот же мир `perfscale-reporter`. `host::emit_file` — сгенерированный binding безопасного канала записи:
+
+```rust
+mod bindings {
+    wit_bindgen::generate!({
+        path: "wit/reporter",
+        world: "perfscale-reporter",
+    });
+}
+
+use bindings::exports::perfscale::reporter::reporter::Guest;
+use bindings::perfscale::reporter::host;
+
+struct TeamSummary;
+
+impl Guest for TeamSummary {
+    fn on_report(report_json: String, _config_json: String) -> Result<String, String> {
+        let report: serde_json::Value = serde_json::from_str(&report_json)
+            .map_err(|error| error.to_string())?;
+        if report["schemaVersion"] != "report@v1" {
+            return Err("expected report@v1".into());
+        }
+        let steps = report["steps"].as_array().map_or(0, Vec::len);
+        let run_id = report["run"]["run_id"].as_str().unwrap_or("unknown");
+        let summary = format!("run {run_id}: {steps} steps");
+        host::emit_file("summary.txt", &summary)?;
+        Ok(summary)
+    }
+}
+
+bindings::export!(TeamSummary with_types_in bindings);
+```
+
+Соберите через `cargo build --release --target wasm32-wasip2`. Полный fixture — [`crates/perfscale-library-sdk/examples/reporter`](https://github.com/Perfscale/perfscale/tree/main/crates/perfscale-library-sdk/examples/reporter).
+
+## Репортер на Go
+
+Сгенерируйте `perfscale-reporter` через `wit-bindgen-go`. `reporter.Exports.OnReport` возвращает сводку через `cm.Result`, а `host.EmitFile` записывает файлы:
+
+```go
+package main
+
+import (
+    "encoding/json"
+    "fmt"
+
+    "go.bytecodealliance.org/cm"
+    "example.com/summary/internal/gen/perfscale/reporter/host"
+    "example.com/summary/internal/gen/perfscale/reporter/reporter"
+)
+
+func init() {
+    reporter.Exports.OnReport = func(
+        reportJSON string,
+        _ string,
+    ) (result cm.Result[string, string, string]) {
+        var report map[string]any
+        if err := json.Unmarshal([]byte(reportJSON), &report); err != nil {
+            result.SetErr("invalid report: " + err.Error())
+            return result
+        }
+        steps, _ := report["steps"].([]any)
+        summary := fmt.Sprintf("%d steps", len(steps))
+        if err := host.EmitFile("summary.txt", summary); err.IsErr() {
+            result.SetErr("emit failed")
+            return result
+        }
+        result.SetOK(summary)
+        return result
+    }
+}
+```
+
+Сгенерируйте bindings и соберите через TinyGo pipeline из Go-примеров:
+
+```sh
+go run go.bytecodealliance.org/cmd/wit-bindgen-go@latest generate \
+  --world perfscale-reporter --out internal/gen "$PWD/wit/reporter"
+```
+
+Компонент должен экспортировать `perfscale:reporter/reporter@0.1.0`; проверьте его через `wasm-tools component wit summary.wasm`.
 
 ## 2. Настройте отчёт
 

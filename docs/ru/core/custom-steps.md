@@ -4,6 +4,10 @@
 
 Шаг реализует `perfscale:step@0.1.0` и вызывается как `lib/<alias>/<step>`. Компонент получает интерполированный `with:` и возвращает success, output, логи и метрики по общему с нативными действиями контракту. Движок управляет VU, проверками, thresholds и отчётами; компонент выполняет только само действие.
 
+## Rust, TypeScript или Go
+
+Контракт действия описан в независимом от языка WIT. Rust использует `wit-bindgen`, TypeScript — сгенерированные WIT-bindings, Go — `wit-bindgen-go` с TinyGo. Высокоуровневые SDK-хелперы и ABI действия — разные слои: для валидного шага не обязателен хелпер `defineStep`.
+
 ## 1. Объявите компонент
 
 Пример на Rust экспортирует шаг `login`, возвращает сессию, счётчик и измерение длительности. Компонент только с шагами объявляет `functions: []`; в том же manifest можно экспортировать и функции-генераторы.
@@ -83,6 +87,60 @@ wit-bindgen = "0.53"
 ```
 
 Manifest определяет внешний интерфейс: `name` задаёт alias по умолчанию, `steps[].name` становится суффиксом действия, `pure: true` означает отсутствие потребности в файловой системе и часах. Несоответствие manifest экспортированному ABI останавливает загрузку.
+
+## Go через сгенерированные WIT-bindings
+
+Сгенерируйте мир `perfscale-steps` и назначьте `step.Exports.Run`. Результат использует `cm.Result[string, string, string]`: первая строка — тип payload при успехе и ошибке, вторая — текст ошибки.
+
+```go
+package main
+
+import (
+    "encoding/json"
+    "fmt"
+
+    "go.bytecodealliance.org/cm"
+    "example.com/acme/internal/gen/perfscale/step/step"
+)
+
+func init() {
+    step.Exports.Run = func(
+        ctx step.StepContext,
+        stepID string,
+        paramsJSON string,
+    ) (result cm.Result[string, string, string]) {
+        var params map[string]any
+        if err := json.Unmarshal([]byte(paramsJSON), &params); err != nil {
+            result.SetErr("invalid parameters: " + err.Error())
+            return result
+        }
+        if stepID != "login" {
+            result.SetErr(fmt.Sprintf("unknown step %q", stepID))
+            return result
+        }
+        payload, _ := json.Marshal(map[string]any{
+            "success": true,
+            "output": map[string]any{
+                "session": fmt.Sprintf("session-for-%v", params["user"]),
+                "vu": ctx.VuID,
+            },
+            "metrics": map[string]any{"acme_logins_total": 1},
+            "secret_output_paths": []string{"session"},
+        })
+        result.SetOK(string(payload))
+        return result
+    }
+}
+```
+
+Сгенерируйте bindings из абсолютного WIT-пути и используйте TinyGo pipeline из примера библиотеки:
+
+```sh
+go run go.bytecodealliance.org/cmd/wit-bindgen-go@latest generate \
+  --world perfscale-steps --out internal/gen "$PWD/wit/step"
+```
+
+Компонент также экспортирует `info`, `init` и `call` из `perfscale:library/library`, как Rust-пример. См. [pipeline сборки Go-примера](https://github.com/Perfscale/sdk-libraries/tree/main/go/examples/hello) для componentization в TinyGo и проверки через `wasm-tools`.
 
 ## 2. Соберите и проверьте
 
