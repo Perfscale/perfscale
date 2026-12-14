@@ -10,6 +10,10 @@ tiny local dev server for collecting results.
 - [YAML reference](yaml-reference.md) — the `test.yaml` / `config.yaml` formats
 - [Library SDKs](library-sdk.md) — author WASM value-generator libraries in
   Rust, TypeScript, or Go
+- [Custom steps](core/custom-steps.md) — build a WASM action with outputs,
+  checks, metrics, and sandboxed host capabilities
+- [Custom reporters](core/custom-reporters.md) — turn `report@v1` into your
+  own text, JSON, or multi-file output with a WASM reporter
 
 ## CLI (`perfscale` binary)
 
@@ -38,6 +42,10 @@ tiny local dev server for collecting results.
   `${alias.fn(...)}` tokens: the `@std/random` built-in, WASM components,
   the capability sandbox, and authoring your own with the Rust / TypeScript
   / Go SDKs
+- [Custom steps guide](core/custom-steps.md) — complete `lib/<alias>/<step>`
+  example: manifest, build, YAML, outputs, metrics, and capabilities
+- [Custom reporters guide](core/custom-reporters.md) — complete WASM
+  reporter example: `report@v1`, `emit`, configuration, and tests
 - [Metrics](core/metrics.md) — `http_req_*`, `[stats]` lines, custom
   counters/histograms, `--quiet`, summary forwarding
 - [WebSocket guide](core/websocket.md) — sessions, live connections, message
