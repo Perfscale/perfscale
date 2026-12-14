@@ -4,6 +4,20 @@
 
 Используйте его для **итогового вывода**. Для живых метрик Prometheus и OTLP нужны [streaming-репортеры](metrics.md#streaming-репортеры-prometheus-remote-write-и-otlp). Для данных внутри шага используйте [пользовательский шаг](custom-steps.md) или [библиотеку генераторов](libraries.md).
 
+## Жизненный цикл репортера
+
+В текущем ABI `perfscale:reporter@0.1.0` есть **одно событие**:
+
+| Событие | Когда вызывается | Входные данные | Результат |
+|---|---|---|---|
+| `onReport` | Ровно один раз за прогон, после его завершения и сборки канонического отчёта | `report@v1`, `with.config`, `emit` | Необязательная однострочная сводка или ошибка |
+
+Загрузка и валидация компонента до прогона **не вызывает** `onReport`. Прогон с failed-запросами или failed thresholds тоже вызывает событие: эти ошибки уже отражены в отчёте. Возврат или выброс ошибки отмечает сбой доставки репортера, но не является отдельным событием и не меняет exit code.
+
+Hooks `onStart`, `onIteration`, `onRequest`, `onError` и `onClose` в этом ABI отсутствуют. `emit` — функция записи файла через хост во время `onReport`, а не подписка на событие. Авторитетный контракт находится в [`wit/reporter/reporter.wit`](https://github.com/Perfscale/perfscale/blob/main/wit/reporter/reporter.wit).
+
+Встроенные streaming-репортеры устроены иначе: `during_run: true` отправляет кумулятивные снапшоты метрик каждые `interval_ms` и финальный снапшот в конце. Это не callbacks в WASM-репортер; final-only WASM-репортер не принимает `during_run: true`.
+
 ## Rust, TypeScript или Go
 
 Во всех трёх языках репортер реализует один WIT-контракт `perfscale:reporter@0.1.0`. В TypeScript есть высокоуровневый `defineReporter`; Rust и Go используют сгенерированные WIT-bindings. Все они получают `report@v1` и пишут через `emit-file` хоста.

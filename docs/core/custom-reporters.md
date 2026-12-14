@@ -4,6 +4,20 @@ A custom reporter turns a finished run into the format your team needs: a compac
 
 Use a custom reporter for **end-of-run output**. For live Prometheus or OTLP samples, use the [streaming reporters](metrics.md#streaming-reporters-prometheus-remote-write-and-otlp). For data generated inside a step, use a [custom step](custom-steps.md) or a [value-generator library](libraries.md).
 
+## Reporter lifecycle
+
+The current `perfscale:reporter@0.1.0` ABI has **one event**:
+
+| Event | When it runs | Inputs | Result |
+|---|---|---|---|
+| `onReport` | Exactly once per run, after the run has finished and its canonical report has been assembled | Parsed `report@v1`, `with.config`, `emit` | Optional one-line summary or an error |
+
+Loading and validating the component before the run does **not** call `onReport`. A completed run with failed requests or failed thresholds still produces the event; the failures are already represented in the report. Returning or throwing an error marks reporter delivery as failed, but is not another lifecycle event and does not change the run's exit code.
+
+There are no `onStart`, `onIteration`, `onRequest`, `onError`, or `onClose` hooks in this ABI. `emit` is a host file-write function available during `onReport`, not an event subscription. The authoritative contract is [`wit/reporter/reporter.wit`](https://github.com/Perfscale/perfscale/blob/main/wit/reporter/reporter.wit).
+
+Streaming built-ins follow a different lifecycle: `during_run: true` sends cumulative metric snapshots every `interval_ms` and a terminal snapshot at the end. Those are not callbacks into a WASM reporter, and a final-only WASM reporter does not accept `during_run: true`.
+
 ## Rust, TypeScript, or Go
 
 Reporters implement the same `perfscale:reporter@0.1.0` WIT contract in all three languages. TypeScript has the high-level `defineReporter` helper; Rust and Go use generated WIT bindings. All of them receive `report@v1` and write through the host's `emit-file`.
