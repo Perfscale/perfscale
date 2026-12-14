@@ -18,6 +18,36 @@ Setup-шаг идёт после `onBefore`, teardown-шаг — после `onA
 
 `onStart.environment` содержит OS и архитектуру. Значения переменных окружения помечены как masked и не раскрываются. Configuration и scenario описывают исполняемую YAML-модель, а не произвольный текст логов.
 
+## Один прогон по событиям
+
+Предположим, в конфиге есть setup, один HTTP-шаг и teardown. Хост вызывает репортер в таком порядке:
+
+```text
+onStart                 → configuration + scenario
+onBefore                → начало setup
+onStep (phase=before)   → действие setup
+onIteration             → VU 1 начинает итерацию 1
+onStep (phase=step)     → HTTP-действие
+onError (phase=check)   → только если inline check провалился
+onIteration             → VU 1 начинает итерацию 2
+onStep (phase=step)     → HTTP-действие повторно
+onAfter                 → начало teardown
+onStep (phase=after)    → действие teardown
+onReport                → итоговый report@v1
+```
+
+При провале threshold приходит `onError (phase=thresholds)` после итогового вычисления метрик и перед `onReport`. Ошибка действия и ошибка inline check — отдельные события. `onBefore` и `onAfter` пропускаются, если соответствующие YAML-блоки пусты. `onError` не заменяет `onReport`: даже неудачный прогон формирует итоговый документ.
+
+Payload — JSON-значения, а не отформатированные строки логов:
+
+- `onStart`: идентификатор прогона, окружение, полная конфигурация нагрузки и steps/before/after сценария;
+- `onBefore` / `onAfter`: только `run_id`;
+- `onIteration`: `vu_id` и номер итерации с 1;
+- `onStep`: `phase` жизненного цикла, имя `step`, ID `action`, а для VU-шагов `vu_id` и `iteration`;
+- `onError`: тот же контекст шага плюс `error` — строка или структурированное JSON-значение.
+
+Хост сериализует вызовы конкурентных VU через отдельного работника репортера. Два callback на одном экземпляре никогда не выполняются одновременно.
+
 ## Пример на TypeScript
 
 Объявляйте только нужные hooks; `onReport` остаётся обязательным. Сборка автоматически выбирает lifecycle-мир при наличии hooks.

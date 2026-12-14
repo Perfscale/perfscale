@@ -18,6 +18,36 @@ A setup step appears after `onBefore`; a teardown step appears after `onAfter`. 
 
 `onStart.environment` includes OS and architecture. Environment-variable values are marked as masked rather than exposed. Configuration and scenario describe the executable YAML model, not free-form log text.
 
+## One run, event by event
+
+Suppose the config has one setup step, one HTTP step, and one teardown step. The host calls the reporter in this order:
+
+```text
+onStart                 → configuration + scenario
+onBefore                → setup is about to start
+onStep (phase=before)   → setup action
+onIteration             → VU 1 starts iteration 1
+onStep (phase=step)     → HTTP action
+onError (phase=check)   → only if the inline check failed
+onIteration             → VU 1 starts iteration 2
+onStep (phase=step)     → HTTP action again
+onAfter                 → teardown is about to start
+onStep (phase=after)    → teardown action
+onReport                → final report@v1
+```
+
+If a threshold fails, `onError (phase=thresholds)` follows the final metrics evaluation and precedes `onReport`. An action error and an inline-check error are separate events. `onBefore` and `onAfter` are skipped entirely when their YAML blocks are empty. `onError` is not a replacement for `onReport`: a failed run still produces the final document.
+
+Payloads are JSON values, not formatted log lines:
+
+- `onStart`: run identity, environment, full load configuration, and scenario steps/before/after;
+- `onBefore` / `onAfter`: only `run_id`;
+- `onIteration`: `vu_id` and the 1-based `iteration`;
+- `onStep`: lifecycle `phase`, `step` name, `action` ID, and, for VU steps, `vu_id` and `iteration`;
+- `onError`: the same step context plus `error`, which can be a string or a structured JSON value.
+
+The host serializes calls from concurrent VUs through the reporter's dedicated worker. A reporter never observes two simultaneous callbacks on one instance.
+
 ## TypeScript example
 
 Declare only the hooks you need; `onReport` remains required. The build selects the lifecycle world automatically when it finds lifecycle hooks.
