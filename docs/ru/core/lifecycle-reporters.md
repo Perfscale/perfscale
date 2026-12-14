@@ -76,6 +76,10 @@ report:
 
 Полный Rust fixture: [`crates/perfscale-library-sdk/examples/lifecycle-reporter`](https://github.com/Perfscale/perfscale/tree/main/crates/perfscale-library-sdk/examples/lifecycle-reporter).
 
+## Property, fuzz и mutation-покрытие
+
+Тесты host генерируют детерминированные последовательности событий и payload: порядок и итоговый отчёт сохраняются для каждой последовательности. Неизвестные имена событий и malformed input возвращают ошибки без паник. TypeScript SDK проверяет тот же WIT glue на malformed JSON и исключениях hooks. Mutation-покрытие `src/lifecycle.ts` через Stryker — 100%; Rust host включён в `cargo mutants` CI matrix. Эти тесты дополняют, а не заменяют интеграционный тест нативного runner.
+
 ## Состояние и ошибки
 
 Один экземпляр обслуживает все события прогона: можно считать итерации, копить failed-шаги и использовать это состояние в `onReport`. События конкурентных VU сериализуются хостом. Ошибка репортера логируется, но не меняет exit code. Ошибка действия или threshold — входные данные `onError`, а не сбой самого репортера.

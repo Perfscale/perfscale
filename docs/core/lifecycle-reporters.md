@@ -76,6 +76,10 @@ Use `wit/reporter-lifecycle/reporter.wit` with the `perfscale-lifecycle-reporter
 
 The complete Rust fixture is [`crates/perfscale-library-sdk/examples/lifecycle-reporter`](https://github.com/Perfscale/perfscale/tree/main/crates/perfscale-library-sdk/examples/lifecycle-reporter).
 
+## Property, fuzz, and mutation coverage
+
+The lifecycle host tests generate deterministic event sequences and payloads: ordering and final-report invariants hold for every sequence. Unknown event names and malformed inputs return errors without panicking. The TypeScript SDK applies the same checks to its WIT glue, including malformed JSON and hook exceptions. Stryker mutation coverage for `src/lifecycle.ts` is 100%; the Rust host file is part of the `cargo mutants` CI matrix. These tests complement, rather than replace, the native runner integration test.
+
 ## State and errors
 
 One component instance serves all events for one run. A reporter can count iterations, accumulate failed steps, and use that state in `onReport`. Events from concurrent VUs are serialized by the host. Reporter failures are logged but do not change the test's exit code. A failed action or threshold is an `onError` input, not a reporter failure.

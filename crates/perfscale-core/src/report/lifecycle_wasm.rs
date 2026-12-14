@@ -443,3 +443,124 @@ mod runner_tests {
         assert!(names.iter().any(|name| name == "onIteration"));
     }
 }
+
+
+#[cfg(test)]
+mod property_tests {
+    use super::*;
+    use crate::report::ReporterConfig;
+
+    fn rng(state: &mut u64) -> u64 {
+        let mut x = *state;
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        *state = x;
+        x
+    }
+
+    fn random_payload(state: &mut u64) -> Value {
+        let n = rng(state) % 6;
+        match n {
+            0 => Value::Null,
+            1 => Value::Bool(rng(state) & 1 == 0),
+            2 => Value::Number((rng(state) % 1000).into()),
+            3 => Value::String(format!("event-{}-😀", rng(state))),
+            4 => serde_json::json!({"nested": [rng(state), "text", true]}),
+            _ => serde_json::json!({"error": {"message": rng(state).to_string()}}),
+        }
+    }
+
+    fn config(dir: &Path, module: &Path) -> ReportRunConfig {
+        ReportRunConfig {
+            reporters: vec![ReporterConfig {
+                use_: format!("wasm:{}", module.display()),
+                during_run: false,
+                interval_ms: None,
+                labels: Default::default(),
+                max_series: None,
+                max_samples: None,
+                with: crate::report::ReporterWith {
+                    output: Some(dir.display().to_string()),
+                    ..Default::default()
+                },
+            }],
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn lifecycle_sequence_properties_hold_for_random_payloads() {
+        let module = tests::fixture();
+        if !module.exists() {
+            return;
+        }
+        let mut state = 0x5eed_cafe_d15c_0deau64;
+        for case in 0..24 {
+            let dir = tempfile::tempdir().unwrap();
+            let run_id = format!("property-{case}-{}", uuid::Uuid::new_v4());
+            let sink = start_run(
+                &run_id,
+                &config(dir.path(), &module),
+                serde_json::json!({"case": case}),
+                serde_json::json!({"steps": []}),
+            )
+            .unwrap();
+            let events = ["onBefore", "onIteration", "onStep", "onError", "onAfter"];
+            let count = 8 + (rng(&mut state) % 24) as usize;
+            for _ in 0..count {
+                let event = events[rng(&mut state) as usize % events.len()];
+                sink(event, random_payload(&mut state));
+            }
+            let summary = finish_run(
+                &run_id,
+                &module.to_string_lossy(),
+                "{\"schemaVersion\":\"report@v1\"}",
+                "{}",
+            )
+            .expect("lifecycle reporter")
+            .unwrap();
+            assert_eq!(summary, format!("{} events", count + 2));
+            let events = std::fs::read_to_string(dir.path().join("events.jsonl")).unwrap();
+            let names = events
+                .lines()
+                .map(|line| {
+                    serde_json::from_str::<Value>(line).unwrap()["event"]
+                        .as_str()
+                        .unwrap()
+                        .to_string()
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(names.first().map(String::as_str), Some("onStart"));
+            assert_eq!(names.last().map(String::as_str), Some("onReport"));
+            assert_eq!(names.len(), count + 2);
+        }
+    }
+
+    #[test]
+    fn unknown_events_and_random_payloads_never_panic() {
+        let module = tests::fixture();
+        if !module.exists() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let reporter = WasmReporter::load(&module, Some(dir.path().to_str().unwrap())).unwrap();
+        let mut session = LifecycleSession::new(&reporter, &module, dir.path()).unwrap();
+        let mut state = 0xf022_0bad_c0deu64;
+        for index in 0..5000 {
+            let event = match index % 7 {
+                0 => "unknown",
+                1 => "",
+                2 => "onstart",
+                3 => "onStart\0",
+                4 => "on🙂",
+                _ => "not-an-event",
+            };
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                session.emit(event, &random_payload(&mut state))
+            }));
+            assert!(result.is_ok(), "panicked at iteration {index}");
+            assert!(result.unwrap().is_err(), "unknown event accepted at {index}");
+        }
+    }
+}
