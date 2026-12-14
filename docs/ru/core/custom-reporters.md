@@ -1,0 +1,141 @@
+# Пользовательские репортеры (WASM)
+
+Пользовательский репортер превращает завершённый прогон в нужный команде формат: короткую текстовую сводку, CI-аннотацию, внутренний JSON или несколько файлов. Он вызывается один раз после остановки нагрузки и получает тот же канонический документ `report@v1`, что и встроенный JSON-репортер.
+
+Используйте его для **итогового вывода**. Для живых метрик Prometheus и OTLP нужны [streaming-репортеры](metrics.md#streaming-репортеры-prometheus-remote-write-и-otlp). Для данных внутри шага используйте [пользовательский шаг](custom-steps.md) или [библиотеку генераторов](libraries.md).
+
+## 1. Напишите репортер
+
+TypeScript SDK передаёт три значения: объект `report@v1`, содержимое `with.config` и функцию `emit` для записи файлов.
+
+```ts
+import { defineReporter } from "@perfscale/library-sdk";
+
+export default defineReporter({
+  name: "team-summary",
+  onReport(report, config, emit) {
+    const steps = report.steps ?? [];
+    const verdicts = report.verdicts ?? [];
+    const lines = [
+      `run ${report.run.run_id} (${report.run.engine}, ${report.run.duration_s}s)`,
+      ...steps.map(
+        (step) =>
+          `${step.name}: ${step.count} calls, ${step.failed} failed, ` +
+          `p95 ${(step.duration.p95 * 1000).toFixed(1)}ms`,
+      ),
+      ...verdicts.map(
+        (verdict) =>
+          `${verdict.pass ? "PASS" : "FAIL"} ${verdict.threshold} ` +
+          `${verdict.expression} (observed ${verdict.observed})`,
+      ),
+    ];
+
+    emit("summary.txt", lines.join("\n") + "\n");
+    if ((config as { includeRaw?: boolean }).includeRaw === true) {
+      emit("report.json", JSON.stringify(report, null, 2));
+    }
+
+    const failed = verdicts.filter((verdict) => !verdict.pass).length;
+    return `${steps.length} steps, ${failed} failed thresholds`;
+  },
+});
+```
+
+Установите SDK и соберите компонент. TypeScript SDK требует Node.js 24 или новее:
+
+```sh
+npm install @perfscale/library-sdk
+npx perfscale-library-build --kind reporter team-summary.ts -o team-summary.wasm
+```
+
+`onReport` возвращает однострочную сводку или ничего. Выброшенная ошибка считается ошибкой доставки. Репортер работает после определения результата теста, поэтому его ошибка логируется и учитывается, но **не меняет exit code прогона**.
+
+## 2. Настройте отчёт
+
+```yaml
+# config.yaml
+vus: 10
+duration: 30s
+report:
+  reporters:
+    - use: wasm:./team-summary.wasm
+      with:
+        output: ./artifacts/perfscale
+        config:
+          includeRaw: true
+```
+
+Запустите обычный сценарий:
+
+```sh
+perfscale lint test.yaml config.yaml
+perfscale run -f test.yaml -c config.yaml
+cat artifacts/perfscale/summary.txt
+```
+
+| Параметр | Значение |
+|---|---|
+| `use` | `wasm:` и путь к компоненту относительно YAML-файла с объявлением |
+| `with.output` | Каталог вывода; по умолчанию `./perfscale-report-<module>` |
+| `with.config` | Любое JSON-значение, передаваемое в `onReport`; по умолчанию `{}` |
+
+WASM-репортер можно указывать рядом со встроенными JSON, JUnit, HTML и streaming-репортерами. У каждого своя конфигурация и каталог вывода.
+
+## 3. Структура `report@v1`
+
+Документ описывает весь прогон, а не один HTTP-ответ:
+
+- `schemaVersion` равен `report@v1`;
+- `run` содержит `run_id`, движок, время, длительность и labels;
+- `steps` содержит count, rate, ошибки и квантили длительности **в секундах** по каждому шагу;
+- `verdicts` содержит выражения thresholds, наблюдаемые значения и pass/fail;
+- `metrics` описывает зарегистрированные семейства метрик и записанные значения.
+
+Для миллисекунд умножайте квантили на 1000. Не разбирайте текстовую сводку терминала, когда доступен канонический документ.
+
+## Безопасность вывода
+
+У репортера нет общего WASI-доступа к файловой системе или сети. Каждый файл проходит через `emit(name, contents)` внутрь `with.output`:
+
+- абсолютные пути запрещены;
+- компоненты `..`, пустые и `.` запрещены;
+- обход каталога через backslash запрещён;
+- недостающие родительские каталоги создаёт хост.
+
+`emit("nested/summary.txt", text)` разрешён. `emit("../secret", text)` завершится ошибкой. Это позволяет запускать сторонние репортеры без произвольной записи в файловую систему хоста.
+
+## Тестирование без WASM
+
+SDK содержит host-side harness. `testReport` возвращает сводку и карту записанных файлов, поэтому форматирование можно проверить без компиляции и нагрузочного прогона.
+
+```ts
+import assert from "node:assert/strict";
+import { testReport, type ReportV1 } from "@perfscale/library-sdk";
+import reporter from "./team-summary.ts";
+
+const report = {
+  schemaVersion: "report@v1",
+  run: { run_id: "smoke-1", engine: "native", duration_s: 1 },
+  steps: [],
+  verdicts: [],
+} as ReportV1;
+
+const { summary, files } = testReport(reporter, report, { includeRaw: true });
+assert.match(summary, /0 steps/);
+assert.ok(files["summary.txt"].includes("smoke-1"));
+assert.ok(files["report.json"]);
+```
+
+Запустите обычные тесты языка, затем проверьте настоящий компонент через `perfscale lint` и короткий прогон. Полный пример находится в [`examples/summary`](https://github.com/Perfscale/sdk-libraries/tree/main/ts/examples/summary), а Rust-вариант — в примерах perfscale.
+
+## Встроенный или пользовательский репортер
+
+| Задача | Выбор |
+|---|---|
+| Канонический машиночитаемый отчёт | `std/report/json@v1` |
+| CI test cases и ошибки thresholds | `std/report/junit@v1` |
+| Офлайн-дашборд для человека | `std/report/html@v1` |
+| Prometheus или OpenTelemetry во время прогона | `std/report/prometheus-rw@v1`, `std/report/otel@v1` |
+| Свой текстовый/JSON-формат или несколько файлов | `wasm:./your-reporter.wasm` |
+
+WASM-репортеры доступны только в нативной сборке, но не в WebAssembly-движке. См. [WebAssembly targets и ограничения](../wasm.md).

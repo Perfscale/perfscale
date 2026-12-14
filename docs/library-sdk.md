@@ -212,6 +212,10 @@ an unsupported major fails to load with both versions named in the error.
 
 ### Custom steps (RFC 009, `perfscale:step@0.1.0`)
 
+For a complete action example with build commands, YAML, outputs, metrics,
+and capabilities, see the [custom steps guide](core/custom-steps.md). For
+end-of-run output, see the [custom reporters guide](core/custom-reporters.md).
+
 A component may also export **steps** — actions dispatchable from `use:` as
 `lib/<alias>/<step>`. The additive `perfscale:step@0.1.0` package
 (`wit/step/step.wit` in this repo, resolved against a byte-pinned vendored
