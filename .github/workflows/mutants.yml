@@ -38,4 +38,4 @@ jobs:
       - name: Test mutants in ${{ matrix.file }} shard ${{ matrix.shard }}
         env:
           CARGO_BUILD_JOBS: "2"
-        run: cargo mutants -p perfscale-core --file "${{ matrix.file }}" --shard "${{ matrix.shard }}" -j 2 --timeout 300 --build-timeout 900 --no-times -- --all-features --lib
+        run: cargo mutants -p perfscale-core --file "${{ matrix.file }}" --shard "${{ matrix.shard }}" -j 2 --timeout 300 --build-timeout 900 --no-times -- --all-features --lib -- --test-threads=1
