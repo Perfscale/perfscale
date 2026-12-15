@@ -1469,6 +1469,30 @@ mod tests {
         assert_eq!(b.snapshot().len(), 2);
     }
 
+    #[test]
+    fn dropped_items_are_counted_once_and_global_counters_are_exposed() {
+        let counters = ReporterCounters::default();
+        counters.note_dropped_series(
+            "r1",
+            ["metric{a=\"1\"}".to_string(), "metric{a=\"1\"}".to_string()].into_iter(),
+        );
+        counters.note_dropped_series("r1", std::iter::once("metric{a=\"1\"}".to_string()));
+        assert_eq!(counters.get(DROPPED_SERIES_METRIC, "r1"), 1);
+
+        counters.note_dropped_snapshots(
+            "r1",
+            [("run".to_string(), 10), ("run".to_string(), 10)].into_iter(),
+        );
+        counters.note_dropped_snapshots("r1", std::iter::once(("run".to_string(), 10)));
+        counters.note_dropped_snapshots("r1", std::iter::once(("run".to_string(), 11)));
+        assert_eq!(counters.get(DROPPED_SNAPSHOTS_METRIC, "r1"), 2);
+
+        let reporter = format!("test/global-{}", std::process::id());
+        inc_counter(REPORT_ERRORS_METRIC, &reporter, 3);
+        assert_eq!(counter_value(REPORT_ERRORS_METRIC, &reporter), 3);
+        assert!(all_counters().contains(&(REPORT_ERRORS_METRIC.to_string(), reporter, 3)));
+    }
+
     #[tokio::test]
     async fn fanout_injects_counter_series_into_snapshots() {
         let counters = Arc::new(ReporterCounters::default());

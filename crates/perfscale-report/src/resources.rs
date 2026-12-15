@@ -78,7 +78,9 @@ impl NetworkReader {
         networks.refresh(true);
         let bytes = networks
             .values()
-            .map(|network| network.total_received() + network.total_transmitted())
+            .map(|network| {
+                total_network_bytes(network.total_received(), network.total_transmitted())
+            })
             .sum();
         let now = Instant::now();
         let previous = self.previous.lock().unwrap().replace((now, bytes))?;
@@ -88,6 +90,10 @@ impl NetworkReader {
             now.duration_since(previous.0).as_secs_f64(),
         )
     }
+}
+
+fn total_network_bytes(received: u64, transmitted: u64) -> u64 {
+    received + transmitted
 }
 
 fn usage_percent(used: u64, total: u64) -> Option<f64> {
@@ -119,16 +125,30 @@ mod tests {
     }
 
     #[test]
+    fn ram_reader_returns_a_host_percentage() {
+        let percentage = RamReader::new().sample().expect("host memory is readable");
+        assert!((0.0..=100.0).contains(&percentage));
+    }
+
+    #[test]
     fn disk_reader_selects_the_deepest_mount() {
         let reader = DiskReader::new(".");
         if cfg!(any(target_os = "linux", target_os = "macos")) {
-            assert!(reader.sample().is_some());
+            let percentage = reader.sample().expect("working filesystem is readable");
+            assert!((0.0..=100.0).contains(&percentage));
+            let direct = reader
+                .sample_at(&reader.path.clone())
+                .expect("direct filesystem read");
+            assert!((0.0..=100.0).contains(&direct));
         }
     }
 
     #[test]
-    fn network_reader_needs_two_samples() {
+    fn network_reader_combines_rx_and_tx_after_the_baseline() {
+        assert_eq!(total_network_bytes(7, 5), 12);
         let reader = NetworkReader::new();
         assert!(reader.sample().is_none());
+        let rate = reader.sample().expect("second host network sample");
+        assert!(rate >= 0.0);
     }
 }
