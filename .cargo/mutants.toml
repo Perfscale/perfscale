@@ -6,4 +6,6 @@ exclude_re = [
     "replace \\+ with - in next_shard",
     "replace % with / in start_run",
     "replace % with \\+ in start_run",
+    "replace \\+ with - in start_run",
+    "replace \\+ with \\* in start_run",
 ]

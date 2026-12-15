@@ -625,6 +625,7 @@ pub(crate) mod tests {
         let Some(module) = fixture() else { return };
         let dir = tempfile::tempdir().unwrap();
         let reporter = WasmReporter::load(module, Some(dir.path().to_str().unwrap())).unwrap();
+        assert!(!reporter.is_lifecycle());
         let summary = reporter.run(&report_json(), "{}").unwrap();
         assert_eq!(summary, "run run-42: 1 step(s)");
         // emit-file wrote both files under the output directory.
