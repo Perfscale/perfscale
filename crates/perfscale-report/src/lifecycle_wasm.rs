@@ -109,6 +109,7 @@ impl LifecycleSession {
 
 enum LifecycleRequest {
     Batch(LifecycleBatch),
+    Flush(std::sync::mpsc::Sender<()>),
 }
 
 struct ReporterQueueState {
@@ -155,6 +156,19 @@ impl RegisteredReporter {
         Ok(())
     }
 
+    fn flush(&self) -> Result<(), String> {
+        let mut flushed = Vec::with_capacity(self.queues.len());
+        for shard in 0..self.queues.len() {
+            let (tx, rx) = std::sync::mpsc::channel();
+            self.enqueue(shard, LifecycleRequest::Flush(tx))?;
+            flushed.push(rx);
+        }
+        for rx in flushed {
+            rx.recv().map_err(|error| error.to_string())?;
+        }
+        Ok(())
+    }
+
     fn report(&self, report_json: &str, config_json: &str) -> Result<String, String> {
         self.close();
         let worker = self.worker.lock().unwrap().take();
@@ -184,6 +198,10 @@ impl Drop for RegisteredReporter {
 impl LifecycleReporter for RegisteredReporter {
     fn emit_batch(&self, batch: LifecycleBatch) -> Result<(), String> {
         RegisteredReporter::emit_batch(self, batch)
+    }
+
+    fn flush(&self) -> Result<(), String> {
+        RegisteredReporter::flush(self)
     }
 
     fn report(&self, report_json: &str, config_json: &str) -> Result<String, String> {
@@ -262,6 +280,9 @@ pub fn start_run(
                                     eprintln!("[report] lifecycle reporter {name} failed: {error}");
                                 }
                             }
+                        }
+                        LifecycleRequest::Flush(reply) => {
+                            let _ = reply.send(());
                         }
                     }
                 } else if closed {
@@ -358,10 +379,12 @@ mod tests {
         let mut state = reporter.queues[0].lock().unwrap();
         assert_eq!(state.requests.len(), 2);
         for expected in ["second", "third"] {
-            let Some(LifecycleRequest::Batch(batch)) = state.requests.pop() else {
-                panic!("expected lifecycle batch")
-            };
-            assert_eq!(batch.events[0].name, expected);
+            match state.requests.pop() {
+                Some(LifecycleRequest::Batch(batch)) => {
+                    assert_eq!(batch.events[0].name, expected);
+                }
+                _ => panic!("expected lifecycle batch"),
+            }
         }
     }
 

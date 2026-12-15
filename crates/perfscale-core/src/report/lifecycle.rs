@@ -153,6 +153,7 @@ impl LifecycleBatch {
 #[cfg(feature = "wasm-libs")]
 pub trait LifecycleReporter: Send + Sync {
     fn emit_batch(&self, batch: LifecycleBatch) -> Result<(), String>;
+    fn flush(&self) -> Result<(), String>;
     fn report(&self, report_json: &str, config_json: &str) -> Result<String, String>;
     fn dropped(&self) -> u64 {
         0
@@ -199,6 +200,13 @@ impl LifecycleSink {
 
     pub fn emit(&self, event: LifecycleEvent) {
         if self.is_enabled() {
+            if event.name == "onAfter" {
+                for (_, reporter) in self.reporters.iter() {
+                    if let Err(error) = reporter.flush() {
+                        eprintln!("[report] lifecycle reporter flush failed: {error}");
+                    }
+                }
+            }
             self.emit_batch(LifecycleBatch {
                 shard: 0,
                 events: vec![event],
