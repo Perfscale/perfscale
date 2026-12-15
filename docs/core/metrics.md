@@ -148,6 +148,8 @@ Pub/Sub — [pubsub.md](pubsub.md):
   subscribe-only steps).
 - `pubsub_msgs_received` — counter; messages counted toward
   `subscribe.count`. Only when the step has a `subscribe` block.
+- `pubsub_publish_ms` — HDR histogram (ms); publish-phase latency.
+- `pubsub_errors` — counter; failed publish/subscribe exchanges.
 - `pubsub_connect_ms` — HDR histogram (ms); broker connect time, one sample
   per exchange that opened a connection (every exchange with
   `scope: exchange`, the first per VU with `scope: vu`).
@@ -439,7 +441,7 @@ durations converted from the engine's milliseconds to **seconds**:
 | histogram (`http_req_duration`, `db_query_duration`, …) | `<name>{quantile="0.5"/"0.9"/"0.95"/"0.99"}` (seconds), `<name>_count`, `<name>_sum` (seconds) |
 | counter (`db_rows`, …) | `<name>_total` |
 | failure rate (`http_req_failed`, …) | `<name>_total` (invocations), `<name>_failed_total` (failures) |
-| run progress | `iterations_completed`, `vus` |
+| run progress | `perfscale_iterations_completed`, `perfscale_vus` |
 | reporter self-metrics, labeled by `reporter` | `perfscale_report_dropped_series_total`, `perfscale_report_dropped_snapshots_total`, `perfscale_report_errors_total` |
 
 All values are **cumulative since run start** — the HDR histograms and

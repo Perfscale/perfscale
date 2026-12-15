@@ -154,6 +154,8 @@ Pub/Sub — [pubsub.md](pubsub.md):
   шагов только с подпиской).
 - `pubsub_msgs_received` — счётчик; сообщения, учтённые в
   `subscribe.count`. Только когда у шага есть блок `subscribe`.
+- `pubsub_publish_ms` — HDR-гистограмма (мс); задержка фазы публикации.
+- `pubsub_errors` — счётчик; неудачные обмены publish/subscribe.
 - `pubsub_connect_ms` — HDR-гистограмма (мс); время подключения к брокеру,
   один сэмпл на обмен, открывший подключение (каждый обмен при
   `scope: exchange`, первый на VU при `scope: vu`).
@@ -451,7 +453,7 @@ report:
 | histogram (`http_req_duration`, `db_query_duration`, …) | `<name>{quantile="0.5"/"0.9"/"0.95"/"0.99"}` (секунды), `<name>_count`, `<name>_sum` (секунды) |
 | counter (`db_rows`, …) | `<name>_total` |
 | доля ошибок (`http_req_failed`, …) | `<name>_total` (вызовы), `<name>_failed_total` (ошибки) |
-| прогресс запуска | `iterations_completed`, `vus` |
+| прогресс запуска | `perfscale_iterations_completed`, `perfscale_vus` |
 | собственные метрики репортеров с меткой `reporter` | `perfscale_report_dropped_series_total`, `perfscale_report_dropped_snapshots_total`, `perfscale_report_errors_total` |
 
 Все значения **кумулятивные с начала запуска** — HDR-гистограммы и счётчики
