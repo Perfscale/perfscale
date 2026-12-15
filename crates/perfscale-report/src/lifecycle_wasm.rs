@@ -109,12 +109,6 @@ impl LifecycleSession {
 
 enum LifecycleRequest {
     Batch(LifecycleBatch),
-    Flush(std::sync::mpsc::Sender<()>),
-    Report(
-        String,
-        String,
-        std::sync::mpsc::Sender<Result<String, String>>,
-    ),
 }
 
 struct ReporterQueueState {
@@ -157,6 +151,7 @@ impl WorkerWake {
 struct RegisteredReporter {
     queues: Arc<Vec<Mutex<ReporterQueueState>>>,
     wake: Arc<WorkerWake>,
+    worker: Mutex<Option<std::thread::JoinHandle<LifecycleSession>>>,
     dropped: AtomicU64,
 }
 
@@ -165,14 +160,8 @@ impl RegisteredReporter {
         &self,
         shard: usize,
         request: LifecycleRequest,
-        wait_for_space: bool,
     ) -> Result<Option<LifecycleRequest>, String> {
         let mut state = self.queues[shard].lock().unwrap();
-        while wait_for_space && state.requests.is_full() && !state.closed {
-            drop(state);
-            std::thread::yield_now();
-            state = self.queues[shard].lock().unwrap();
-        }
         if state.closed {
             return Err("lifecycle reporter worker stopped".into());
         }
@@ -188,7 +177,7 @@ impl RegisteredReporter {
         }
         let shard = batch.shard % self.queues.len();
         if let Some(LifecycleRequest::Batch(dropped)) =
-            self.enqueue(shard, LifecycleRequest::Batch(batch), false)?
+            self.enqueue(shard, LifecycleRequest::Batch(batch))?
         {
             self.dropped
                 .fetch_add(dropped.events.len() as u64, Ordering::Relaxed);
@@ -197,22 +186,13 @@ impl RegisteredReporter {
     }
 
     fn report(&self, report_json: &str, config_json: &str) -> Result<String, String> {
-        let mut flushed = Vec::with_capacity(self.queues.len());
-        for shard in 0..self.queues.len() {
-            let (tx, rx) = std::sync::mpsc::channel();
-            self.enqueue(shard, LifecycleRequest::Flush(tx), true)?;
-            flushed.push(rx);
-        }
-        for rx in flushed {
-            rx.recv().map_err(|error| error.to_string())?;
-        }
-        let (tx, rx) = std::sync::mpsc::channel();
-        self.enqueue(
-            0,
-            LifecycleRequest::Report(report_json.to_string(), config_json.to_string(), tx),
-            true,
-        )?;
-        rx.recv().map_err(|error| error.to_string())?
+        self.close();
+        let worker = self.worker.lock().unwrap().take();
+        let mut session = worker
+            .ok_or_else(|| "lifecycle reporter already finished".to_string())?
+            .join()
+            .map_err(|_| "lifecycle reporter worker panicked".to_string())?;
+        session.report(report_json, config_json)
     }
 
     fn close(&self) {
@@ -284,7 +264,7 @@ pub fn start_run(
         let wake = Arc::new(WorkerWake::new());
         let worker_queues = Arc::clone(&queues);
         let worker_wake = Arc::clone(&wake);
-        std::thread::spawn(move || {
+        let worker = std::thread::spawn(move || {
             let mut next_shard = 0;
             loop {
                 let sequence = worker_wake.sequence();
@@ -311,12 +291,6 @@ pub fn start_run(
                                 }
                             }
                         }
-                        LifecycleRequest::Flush(reply) => {
-                            let _ = reply.send(());
-                        }
-                        LifecycleRequest::Report(report, config, reply) => {
-                            let _ = reply.send(session.report(&report, &config));
-                        }
                     }
                 } else if closed {
                     break;
@@ -324,12 +298,14 @@ pub fn start_run(
                     worker_wake.wait_for_change(sequence);
                 }
             }
+            session
         });
         registered.push((
             module.to_string(),
             Arc::new(RegisteredReporter {
                 queues,
                 wake,
+                worker: Mutex::new(Some(worker)),
                 dropped: AtomicU64::new(0),
             }) as Arc<dyn LifecycleReporter>,
         ));
@@ -407,6 +383,7 @@ mod tests {
                 closed: false,
             })]),
             wake: Arc::new(WorkerWake::new()),
+            worker: Mutex::new(None),
             dropped: AtomicU64::new(0),
         };
         for event in ["first", "second", "third"] {
