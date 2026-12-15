@@ -65,6 +65,17 @@ run-log channel (512 lines) was full. Per-request output is lossy by design
 engine errors always get through, and a dropped total > 0 prints one warning
 at the end of the run.
 
+With `engine_metrics.enabled: true`, the engine also exports its own runtime
+health every `engine_metrics.interval_ms` (default 100 ms, minimum 10 ms):
+
+| Metric | Kind | What it measures |
+|---|---|---|
+| `engine_scheduler_lag_ms` | histogram | Tokio scheduler wake-up delay: actual minus expected probe wake time |
+| `engine_log_channel_depth_max` | gauge | Peak number of lines waiting in the bounded run-log channel |
+
+Both appear in the final summary and during-run snapshots. The probe is off
+by default; the other engine metrics above do not require `engine_metrics`.
+
 ## Final summary
 
 Printed at the end of every run, k6-compatible so downstream parsers
@@ -118,7 +129,10 @@ runner folds it into the run aggregates. Rust extensions can construct the
 same values with `perfscale_metrics::MetricBatch` and read them from
 `perfscale_step::ActionOutput::metrics()`. Transport drivers can additionally
 use `perfscale_transport::TransportObservation` to produce protocol-labelled
-latency, failure and byte-counter batches before handing them to an engine.
+`<family>_duration` histograms, `<family>_failed` rates and optional
+`<family>_bytes_sent` / `<family>_bytes_received` counters before handing them
+to an engine. Byte counters are emitted only when the observation includes
+the corresponding byte count.
 
 - A **number** becomes a counter, summed across VUs and iterations, reported
   as `<name>: <total> <rate>/s`.
@@ -228,9 +242,9 @@ Databases:
   complete bank-debit transaction and one-time data initialization latency.
 - `db_tpcab_errors` — counter; failed TPC-A/B transactions.
 - `db_tpcab_retries` — counter; lock-contention retries of TPC-A/B transactions.
-- `db_errors_connection` / `_constraint` / `_deadlock` / `_timeout` /
-  `_other` — counters; same, split by class (SQLSTATE / errno / SQLite
-  result code), emitted on failure.
+- `db_errors_connection`, `db_errors_constraint`, `db_errors_deadlock`,
+  `db_errors_timeout`, `db_errors_other` — counters; the same failures split
+  by class (SQLSTATE / errno / SQLite result code), emitted on failure.
 
 Downstream actions use the same channel — e.g. the WebRTC plugin emits
 `webrtc_*` series ([WebRTC (pro)](/docs/pro-features/webrtc#metrics)) and the proprietary FIX
@@ -473,6 +487,7 @@ chart them as-is, no diffing:
 | `gpu_memory_total_mib` | `gpu="<index>"` | MiB |
 | `gpu_temperature_c` | `gpu="<index>"` | °C |
 | `gpu_power_w` | `gpu="<index>"` | watts |
+| `ane_power_w`, `cpu_power_w`, `package_power_w` | Apple Silicon power collector labels | watts |
 
 Fields the source reported as `N/A` are skipped (never shipped as zeros), and
 pro-collector extras ride under their own names. Without `gpu.enabled` the
