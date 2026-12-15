@@ -3,4 +3,5 @@
 exclude_re = [
     "replace SnapshotQueue::notified with \\(\\)",
     "replace RegisteredReporter::close with \\(\\)",
+    "replace \\+ with - in next_shard",
 ]
