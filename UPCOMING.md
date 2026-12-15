@@ -21,3 +21,8 @@ Release notes for the next release, written as features land.
   asynchronous shard queues, keeping slow reporters off the VU hot path;
   iteration batching and worker-side JSON serialization reduce callback cost,
   while `onReport` flushes pending events and reports any backpressure drops.
+- **Resource-aware metrics delivery**: serve streaming can now pause on host
+  RAM (`report.max_ram_percent`), working-filesystem disk utilization
+  (`report.max_disk_percent`), and combined network throughput
+  (`report.max_network_mbps`), alongside the existing CPU gate. Each new gate
+  defaults to `0` (disabled), and final delivery always flushes without waiting.

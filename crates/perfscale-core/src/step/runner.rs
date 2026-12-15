@@ -895,10 +895,13 @@ pub async fn run_native(
                 &tx,
                 LogSource::System,
                 &format!(
-                    "during-run metrics: snapshots every {}ms (batch ≤ {}, cpu gate {}%)",
+                    "during-run metrics: snapshots every {}ms (batch ≤ {}, gates: cpu {}%, ram {}%, disk {}%, network {} Mbps)",
                     report.interval().as_millis(),
                     report.batch_size,
                     report.max_cpu_percent,
+                    report.max_ram_percent,
+                    report.max_disk_percent,
+                    report.max_network_mbps,
                 ),
                 &secrets,
             )

@@ -537,6 +537,28 @@ fn validate_delivery_knobs(r: &ReporterConfig) -> Result<(), String> {
 /// guest writes via `emit-file`), `during_run` does not apply (WASM
 /// reporters are final-only), and the module must exist, compile and export
 /// the `perfscale:reporter` world before the run starts.
+type WasmValidator = fn(&ReporterConfig, &str) -> Result<(), String>;
+static WASM_VALIDATOR: std::sync::OnceLock<WasmValidator> = std::sync::OnceLock::new();
+
+pub fn register_wasm_validator(validator: WasmValidator) {
+    let _ = WASM_VALIDATOR.set(validator);
+}
+
+pub fn validate_wasm_module(module: &str) -> Result<(), String> {
+    validate_wasm_reporter(
+        &ReporterConfig {
+            use_: format!("wasm:{module}"),
+            during_run: false,
+            interval_ms: None,
+            labels: Map::new(),
+            max_series: None,
+            max_samples: None,
+            with: ReporterWith::default(),
+        },
+        module,
+    )
+}
+
 fn validate_wasm_reporter(r: &ReporterConfig, module: &str) -> Result<(), String> {
     if r.with.path.is_some() || r.with.url.is_some() {
         return Err(format!(
@@ -550,24 +572,20 @@ fn validate_wasm_reporter(r: &ReporterConfig, module: &str) -> Result<(), String
             r.use_
         ));
     }
-    wasm_module_check(&r.use_, module)
-}
-
-/// The module exists, compiles and exports the `perfscale:reporter` world.
-/// Without the `wasm-libs` feature a `wasm:` reporter is unsupported.
-#[cfg(feature = "wasm-libs")]
-fn wasm_module_check(use_: &str, module: &str) -> Result<(), String> {
-    crate::report::wasm::WasmReporter::check(std::path::Path::new(module))
-        .map_err(|e| format!("reporter '{use_}': {e}"))
-}
-
-/// The module exists, compiles and exports the `perfscale:reporter` world.
-/// Without the `wasm-libs` feature a `wasm:` reporter is unsupported.
-#[cfg(not(feature = "wasm-libs"))]
-fn wasm_module_check(use_: &str, _module: &str) -> Result<(), String> {
-    Err(format!(
-        "reporter '{use_}': WASM reporters need the `wasm-libs` feature, which this build lacks"
-    ))
+    match WASM_VALIDATOR.get() {
+        Some(validate) => validate(r, module),
+        None => {
+            #[cfg(feature = "wasm-libs")]
+            return std::fs::read(module).map(|_| ()).map_err(|error| {
+                format!("reporter '{}': failed to read {module}: {error}", r.use_)
+            });
+            #[cfg(not(feature = "wasm-libs"))]
+            return Err(format!(
+                "reporter '{}': WASM reporters need the `wasm-libs` feature",
+                r.use_
+            ));
+        }
+    }
 }
 
 #[cfg(test)]

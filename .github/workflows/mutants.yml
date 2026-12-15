@@ -20,7 +20,9 @@ jobs:
           - crates/perfscale-core/src/step/mod.rs
           - crates/perfscale-core/src/step/db/tpc.rs
           - crates/perfscale-core/src/step/http3.rs
-          - crates/perfscale-core/src/report/lifecycle_wasm.rs
+          - crates/perfscale-report/src/lifecycle_wasm.rs
+          - crates/perfscale-report/src/delivery.rs
+          - crates/perfscale-report/src/resources.rs
         shard: [0/4, 1/4, 2/4, 3/4]
     steps:
       - uses: actions/checkout@v5
@@ -37,10 +39,15 @@ jobs:
         with:
           tool: cargo-mutants
       - name: Build the lifecycle reporter fixture
-        if: matrix.file == 'crates/perfscale-core/src/report/lifecycle_wasm.rs'
+        if: matrix.file == 'crates/perfscale-report/src/lifecycle_wasm.rs'
         run: cargo build --manifest-path crates/perfscale-library-sdk/examples/lifecycle-reporter/Cargo.toml --target wasm32-wasip2 --release
       - name: Test mutants in ${{ matrix.file }} shard ${{ matrix.shard }}
         env:
           CARGO_BUILD_JOBS: "2"
           PERFSCALE_LIFECYCLE_FIXTURE: ${{ github.workspace }}/crates/perfscale-library-sdk/examples/lifecycle-reporter/target/wasm32-wasip2/release/perfscale_lifecycle_reporter_example.wasm
-        run: cargo mutants -p perfscale-core --file "${{ matrix.file }}" --shard "${{ matrix.shard }}" -j 2 --timeout 2400 --build-timeout 2400 --no-times -- --all-features --lib -- --test-threads=1
+        run: |
+          package=perfscale-core
+          if [[ "${{ matrix.file }}" == crates/perfscale-report/* ]]; then
+            package=perfscale-report
+          fi
+          cargo mutants -p "$package" --file "${{ matrix.file }}" --shard "${{ matrix.shard }}" -j 2 --timeout 2400 --build-timeout 2400 --no-times -- --all-features --lib -- --test-threads=1

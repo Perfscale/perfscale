@@ -1,6 +1,8 @@
 #[cfg(feature = "wasm-libs")]
 use serde_json::json;
 use serde_json::Value;
+#[cfg(feature = "wasm-libs")]
+use std::sync::Arc;
 
 #[derive(Debug, Clone)]
 pub enum ActionDetail {
@@ -69,7 +71,7 @@ impl LifecycleEvent {
     }
 
     #[cfg(feature = "wasm-libs")]
-    pub(crate) fn into_json(self) -> Value {
+    pub fn into_json(self) -> Value {
         match self.payload {
             LifecyclePayload::Json(value) => value,
             LifecyclePayload::Iteration { vu_id, iteration } => {
@@ -108,8 +110,8 @@ impl LifecycleEvent {
 #[derive(Debug, Clone)]
 pub struct LifecycleBatch {
     #[cfg(feature = "wasm-libs")]
-    pub(crate) shard: usize,
-    pub(crate) events: Vec<LifecycleEvent>,
+    pub shard: usize,
+    pub events: Vec<LifecycleEvent>,
     pub(crate) enabled: bool,
 }
 
@@ -141,6 +143,85 @@ impl LifecycleBatch {
 
     pub fn is_empty(&self) -> bool {
         self.events.is_empty()
+    }
+}
+
+#[cfg(feature = "wasm-libs")]
+pub trait LifecycleReporter: Send + Sync {
+    fn emit_batch(&self, batch: LifecycleBatch) -> Result<(), String>;
+    fn report(&self, report_json: &str, config_json: &str) -> Result<String, String>;
+    fn dropped(&self) -> u64 {
+        0
+    }
+}
+
+#[cfg(feature = "wasm-libs")]
+pub type Reporters = Vec<(String, Arc<dyn LifecycleReporter>)>;
+
+#[cfg(feature = "wasm-libs")]
+#[derive(Clone)]
+pub struct LifecycleSink {
+    reporters: Arc<Reporters>,
+    shards: usize,
+}
+
+#[cfg(feature = "wasm-libs")]
+impl LifecycleSink {
+    pub(crate) fn disabled() -> Self {
+        Self {
+            reporters: Arc::new(Vec::new()),
+            shards: 1,
+        }
+    }
+
+    pub fn new(reporters: Reporters, shards: usize) -> Self {
+        Self {
+            reporters: Arc::new(reporters),
+            shards: shards.max(1),
+        }
+    }
+
+    pub fn is_enabled(&self) -> bool {
+        !self.reporters.is_empty()
+    }
+
+    pub(crate) fn reporters(&self) -> &Arc<Reporters> {
+        &self.reporters
+    }
+
+    pub fn batch(&self, vu_id: u32) -> LifecycleBatch {
+        LifecycleBatch::new(vu_id as usize % self.shards, self.is_enabled())
+    }
+
+    pub fn emit(&self, event: LifecycleEvent) {
+        if self.is_enabled() {
+            self.emit_batch(LifecycleBatch {
+                shard: 0,
+                events: vec![event],
+                enabled: true,
+            });
+        }
+    }
+
+    pub fn emit_batch(&self, batch: LifecycleBatch) {
+        if batch.events.is_empty() {
+            return;
+        }
+        let last = self.reporters.len().saturating_sub(1);
+        let mut batch = Some(batch);
+        for (index, (_, reporter)) in self.reporters.iter().enumerate() {
+            let next = if index == last {
+                batch.take().expect("last reporter consumes the batch")
+            } else {
+                batch
+                    .as_ref()
+                    .expect("batch remains for later reporters")
+                    .clone()
+            };
+            if let Err(error) = reporter.emit_batch(next) {
+                eprintln!("[report] lifecycle reporter delivery failed: {error}");
+            }
+        }
     }
 }
 

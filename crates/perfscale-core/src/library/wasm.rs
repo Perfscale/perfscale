@@ -175,13 +175,13 @@ const NET_BODY_CAP: u64 = 16 << 20; // 16 MiB
 /// fetch cap `perfscale install` enforces for remote artifacts (64 MiB is
 /// ~5× a StarlingMonkey-class TS component). `pub(crate)` so
 /// `super::burn::burn_component` enforces the same bound.
-pub(crate) const MAX_COMPONENT_BYTES: usize = 64 << 20;
+pub const MAX_COMPONENT_BYTES: usize = 64 << 20;
 
 /// Shared engine: compilation settings are identical for every provider, and
 /// one engine lets `Component` compilation cache across libraries of a run.
 /// Also the engine burn artifacts are produced for and deserialized against
 /// (see `super::burn`); its `Config` changes must bump `burn::engine_tag`.
-pub(crate) fn engine() -> Result<&'static Engine, String> {
+pub fn engine() -> Result<&'static Engine, String> {
     static ENGINE: OnceLock<Result<Engine, String>> = OnceLock::new();
     ENGINE
         .get_or_init(|| {
@@ -211,13 +211,13 @@ pub(crate) fn engine() -> Result<&'static Engine, String> {
 /// reporter (`crate::report::wasm`): the `perfscale:reporter/host.emit-file`
 /// import writes under that directory. Library instances leave it `None` —
 /// they never link the reporter interface.
-pub(crate) struct HostState {
-    pub(crate) ctx: WasiCtx,
-    pub(crate) http_ctx: WasiHttpCtx,
-    pub(crate) hooks: net_allowlist::NetHooks,
-    pub(crate) table: ResourceTable,
-    pub(crate) limits: StoreLimits,
-    pub(crate) reporter_output: Option<PathBuf>,
+pub struct HostState {
+    pub ctx: WasiCtx,
+    pub http_ctx: WasiHttpCtx,
+    pub hooks: net_allowlist::NetHooks,
+    pub table: ResourceTable,
+    pub limits: StoreLimits,
+    pub reporter_output: Option<PathBuf>,
 }
 
 impl WasiView for HostState {
@@ -250,7 +250,7 @@ impl wasmtime::component::HasData for HasIo {
 /// The `net` capability: host allowlist matching plus the [`WasiHttpHooks`]
 /// implementation that enforces it (and the timeout/body caps) on every
 /// outgoing request.
-pub(crate) mod net_allowlist {
+pub mod net_allowlist {
     use super::{NET_BODY_CAP, NET_REQUEST_TIMEOUT};
     use bytes::Bytes;
     use http_body::{Body, Frame, SizeHint};
@@ -266,7 +266,7 @@ pub(crate) mod net_allowlist {
     /// `host` (any port), `host:port` (pinned port), `*.suffix` (any host
     /// under the suffix, any port), `*.suffix:port` (wildcard + pinned port).
     #[derive(Debug, Clone, PartialEq, Eq)]
-    pub(crate) struct AllowEntry {
+    pub struct AllowEntry {
         /// As written in the YAML (error messages).
         pub(super) raw: String,
         host: HostPattern,
@@ -345,12 +345,12 @@ pub(crate) mod net_allowlist {
     /// opened. Wraps the crate's default hyper-based sender with (a) the
     /// allowlist check and (b) the timeout/body caps of
     /// [`NET_REQUEST_TIMEOUT`]/[`NET_BODY_CAP`].
-    pub(crate) struct NetHooks {
+    pub struct NetHooks {
         allowlist: Vec<AllowEntry>,
     }
 
     impl NetHooks {
-        pub(crate) fn new(allowlist: Vec<AllowEntry>) -> Self {
+        pub fn new(allowlist: Vec<AllowEntry>) -> Self {
             Self { allowlist }
         }
     }
@@ -1883,7 +1883,7 @@ fn call_guest(
 /// runtimes (`block_in_place`, where `Handle::block_on` is legal) and uses
 /// the blocking pool otherwise; this scoped thread serves the cold paths
 /// (per-run info probe, per-instance init), where a thread spawn is noise.
-pub(crate) fn off_runtime<R: Send>(f: impl FnOnce() -> R + Send) -> R {
+pub fn off_runtime<R: Send>(f: impl FnOnce() -> R + Send) -> R {
     if tokio::runtime::Handle::try_current().is_err() {
         return f();
     }
@@ -1934,7 +1934,7 @@ fn check_grants(
 /// request. `perfscale:step/host-exec` (RFC 009 `process`) follows the same
 /// rule: connected only when `process_granted` — the grant additionally
 /// requires `allow_process_actions: true`, enforced before this runs.
-pub(crate) fn build_linker(
+pub fn build_linker(
     engine: &Engine,
     display: &str,
     net_granted: bool,

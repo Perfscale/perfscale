@@ -288,6 +288,26 @@ pub trait Sink: Send + 'static {
 
 /// CPU-gate reader: reports the host busy CPU% (`None` off-Linux).
 pub type CpuReader = std::sync::Arc<dyn Fn() -> Option<f64> + Send + Sync>;
+pub type ResourceReader = std::sync::Arc<dyn Fn() -> Option<f64> + Send + Sync>;
+
+#[derive(Clone)]
+pub struct ResourceGate {
+    pub limit: f64,
+    pub reader: ResourceReader,
+}
+
+impl ResourceGate {
+    pub fn new(limit: f64, reader: impl Fn() -> Option<f64> + Send + Sync + 'static) -> Self {
+        Self {
+            limit,
+            reader: std::sync::Arc::new(reader),
+        }
+    }
+
+    fn is_active(&self) -> bool {
+        self.limit > 0.0 && (self.reader)().is_some_and(|value| value >= self.limit)
+    }
+}
 
 /// Per-reporter delivery configuration, resolved from the engine keys and
 /// `with:` knobs.
@@ -305,6 +325,9 @@ pub struct DeliveryConfig {
     /// Optional CPU gate: `(limit_percent, reader)`. While the reader
     /// reports a busy CPU ≥ limit, delivery pauses.
     pub cpu_gate: Option<(f64, CpuReader)>,
+    pub ram_gate: Option<ResourceGate>,
+    pub disk_gate: Option<ResourceGate>,
+    pub network_gate: Option<ResourceGate>,
     /// Per-run reporter counters; `None` falls back to the process-wide
     /// registry (legacy facade path).
     pub counters: Option<std::sync::Arc<ReporterCounters>>,
@@ -507,7 +530,7 @@ impl<S: Sink> DeliveryWorker<S> {
         loop {
             absorb!();
 
-            let due = if self.cpu_gated() {
+            let due = if self.delivery_gated() {
                 None
             } else {
                 pending.front().map(|b| b.not_before)
@@ -535,7 +558,7 @@ impl<S: Sink> DeliveryWorker<S> {
             // pump fills batches promptly.
             absorb!();
 
-            if !self.cpu_gated()
+            if !self.delivery_gated()
                 && pending
                     .front()
                     .is_some_and(|b| b.not_before <= Instant::now())
@@ -609,11 +632,27 @@ impl<S: Sink> DeliveryWorker<S> {
         pending.push_back(batch);
     }
 
-    fn cpu_gated(&self) -> bool {
-        match &self.cfg.cpu_gate {
+    fn delivery_gated(&self) -> bool {
+        let cpu_gated = match &self.cfg.cpu_gate {
             Some((limit, reader)) if *limit > 0.0 => reader().is_some_and(|cpu| cpu >= *limit),
             _ => false,
-        }
+        };
+        cpu_gated
+            || self
+                .cfg
+                .ram_gate
+                .as_ref()
+                .is_some_and(ResourceGate::is_active)
+            || self
+                .cfg
+                .disk_gate
+                .as_ref()
+                .is_some_and(ResourceGate::is_active)
+            || self
+                .cfg
+                .network_gate
+                .as_ref()
+                .is_some_and(ResourceGate::is_active)
     }
 
     /// Coalescing final flush at run end. Every queued or open batch is a
@@ -762,7 +801,7 @@ mod tests {
     use wiremock::{Mock, MockServer, Request, ResponseTemplate};
 
     use super::*;
-    use crate::report::serve::ServeSink;
+    use crate::serve::ServeSink;
     use crate::step::thresholds::{MetricAgg, MetricKind};
 
     fn test_cfg() -> DeliveryConfig {
@@ -777,6 +816,9 @@ mod tests {
             },
             final_timeout: Duration::from_secs(5),
             cpu_gate: None,
+            ram_gate: None,
+            disk_gate: None,
+            network_gate: None,
             counters: None,
         }
     }
@@ -1167,6 +1209,16 @@ mod tests {
         assert_eq!(lat_count["value"], 3.0);
     }
 
+    #[test]
+    fn ram_disk_and_network_gates_are_independent_and_fail_open() {
+        for limit in [0.0, 80.0] {
+            let gate = ResourceGate::new(limit, || Some(90.0));
+            assert_eq!(gate.is_active(), limit > 0.0);
+        }
+        assert!(!ResourceGate::new(90.0, || Some(89.0)).is_active());
+        assert!(!ResourceGate::new(90.0, || None).is_active());
+    }
+
     #[tokio::test]
     async fn cpu_gate_pauses_delivery_and_the_final_flush_ignores_it() {
         let server = MockServer::start().await;
@@ -1311,6 +1363,9 @@ mod tests {
             },
             final_timeout: Duration::from_millis(300),
             cpu_gate: None,
+            ram_gate: None,
+            disk_gate: None,
+            network_gate: None,
             counters: Some(Arc::clone(&counters)),
         };
         let worker = spawn(sink, cfg, Arc::clone(&queue));
@@ -1466,6 +1521,9 @@ mod tests {
             },
             final_timeout: Duration::from_millis(300),
             cpu_gate: None,
+            ram_gate: None,
+            disk_gate: None,
+            network_gate: None,
             counters: Some(Arc::clone(&counters)),
         };
         let worker = spawn(sink, cfg, Arc::clone(&queue));

@@ -43,6 +43,21 @@ pub struct ReportConfig {
     #[serde(default = "crate::report::default_max_cpu_percent")]
     pub max_cpu_percent: f64,
 
+    /// RAM gate: pause delivery at or above this host memory utilization.
+    /// `0` disables the gate.
+    #[serde(default)]
+    pub max_ram_percent: f64,
+
+    /// Disk gate: pause delivery at or above this filesystem utilization.
+    /// `0` disables the gate.
+    #[serde(default)]
+    pub max_disk_percent: f64,
+
+    /// Network gate: pause delivery at or above this combined host throughput
+    /// in megabits per second. `0` disables the gate.
+    #[serde(default)]
+    pub max_network_mbps: f64,
+
     /// Bounded backlog for the legacy serve stream: overflow drops the
     /// OLDEST snapshot/batch and counts it in
     /// `perfscale_report_dropped_snapshots_total` (default 24).
@@ -68,6 +83,9 @@ impl Default for ReportConfig {
             interval_ms: crate::report::default_interval_ms(),
             batch_size: crate::report::default_batch_size(),
             max_cpu_percent: crate::report::default_max_cpu_percent(),
+            max_ram_percent: 0.0,
+            max_disk_percent: 0.0,
+            max_network_mbps: 0.0,
             max_pending: crate::report::default_max_pending(),
             reporters: Vec::new(),
             labels: serde_json::Map::new(),
@@ -88,6 +106,9 @@ impl ReportConfig {
             interval_ms: self.interval_ms,
             batch_size: self.batch_size,
             max_cpu_percent: self.max_cpu_percent,
+            max_ram_percent: self.max_ram_percent,
+            max_disk_percent: self.max_disk_percent,
+            max_network_mbps: self.max_network_mbps,
             max_pending: self.max_pending,
             reporters: self.reporters.clone(),
             labels: self.labels.clone(),
@@ -434,6 +455,9 @@ report:
   interval_ms: 2000
   batch_size: 100
   max_cpu_percent: 75.5
+  max_ram_percent: 80
+  max_disk_percent: 85
+  max_network_mbps: 100
   max_pending: 8
 "#;
         let cfg = parse_config_file(yaml).unwrap();
@@ -442,6 +466,9 @@ report:
         assert_eq!(report.interval_ms, 2000);
         assert_eq!(report.batch_size, 100);
         assert_eq!(report.max_cpu_percent, 75.5);
+        assert_eq!(report.max_ram_percent, 80.0);
+        assert_eq!(report.max_disk_percent, 85.0);
+        assert_eq!(report.max_network_mbps, 100.0);
         assert_eq!(report.max_pending, 8);
 
         // The mapping into the engine's run config keeps every field.
@@ -451,6 +478,9 @@ report:
         assert_eq!(run.interval_ms, 2000);
         assert_eq!(run.batch_size, 100);
         assert_eq!(run.max_cpu_percent, 75.5);
+        assert_eq!(run.max_ram_percent, 80.0);
+        assert_eq!(run.max_disk_percent, 85.0);
+        assert_eq!(run.max_network_mbps, 100.0);
         assert_eq!(run.max_pending, 8);
     }
 

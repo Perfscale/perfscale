@@ -418,6 +418,9 @@ report:
   interval_ms: 5000       # snapshot/flush interval, min 100
   batch_size: 500         # flush a batch once it holds this many samples
   max_cpu_percent: 90     # CPU gate; 0 disables it
+  max_ram_percent: 0      # host RAM utilization gate; 0 disables it
+  max_disk_percent: 0     # working filesystem utilization gate; 0 disables it
+  max_network_mbps: 0     # combined host RX+TX gate in Mbit/s; 0 disables it
   max_pending: 24         # bounded queue — overflow drops the OLDEST snapshot
 ```
 
@@ -436,6 +439,8 @@ durations converted from the engine's milliseconds to **seconds**:
 | histogram (`http_req_duration`, `db_query_duration`, …) | `<name>{quantile="0.5"/"0.9"/"0.95"/"0.99"}` (seconds), `<name>_count`, `<name>_sum` (seconds) |
 | counter (`db_rows`, …) | `<name>_total` |
 | failure rate (`http_req_failed`, …) | `<name>_total` (invocations), `<name>_failed_total` (failures) |
+| run progress | `iterations_completed`, `vus` |
+| reporter self-metrics, labeled by `reporter` | `perfscale_report_dropped_series_total`, `perfscale_report_dropped_snapshots_total`, `perfscale_report_errors_total` |
 
 All values are **cumulative since run start** — the HDR histograms and
 counters never reset during a run. To derive per-window numbers consumer-side,
@@ -478,6 +483,13 @@ snapshots carry no GPU data at all.
   snapshots are deferred (queued, every 10th logs a warning), then flushed
   in arrival order once the gate opens. Off-Linux there is no CPU reading,
   so the gate is inert. `max_cpu_percent: 0` disables it.
+- *RAM, disk and network gates*: `max_ram_percent`, `max_disk_percent` and
+  `max_network_mbps` independently apply the same pause. RAM is total host
+  memory utilization; disk is utilization of the filesystem containing the
+  working directory; network is combined receive/transmit throughput across
+  host interfaces in decimal Mbit/s. All default to `0` (disabled), and a
+  missing/unavailable reading leaves its gate inert. Delivery resumes after
+  every enabled gate opens. The final flush ignores all resource gates.
 **Since the streaming-reporters release (issue #12), this serve sink is one
 of several reporters** — see [Streaming reporters](#streaming-reporters-prometheus-remote-write-and-otlp)
 below. Its queue semantics are the shared bounded ones:

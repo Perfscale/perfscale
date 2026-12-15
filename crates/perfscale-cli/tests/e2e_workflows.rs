@@ -827,10 +827,9 @@ fn run_streams_to_prometheus_remote_write_and_serve_simultaneously() {
     let (encoding, body) = &reqs[0];
     assert_eq!(encoding, "snappy");
     let raw = snap::raw::Decoder::new().decompress_vec(body).unwrap();
-    let req =
-        perfscale_core::report::prometheus_rw::PromWriteRequest::decode(raw.as_slice()).unwrap();
+    let req = perfscale_report::prometheus_rw::PromWriteRequest::decode(raw.as_slice()).unwrap();
     assert!(!req.timeseries.is_empty());
-    let labels_of = |ts: &perfscale_core::report::prometheus_rw::PromTimeSeries| {
+    let labels_of = |ts: &perfscale_report::prometheus_rw::PromTimeSeries| {
         ts.labels
             .iter()
             .map(|l| (l.name.clone(), l.value.clone()))
@@ -908,7 +907,7 @@ fn run_with_a_dead_streaming_reporter_still_succeeds_and_serves() {
 struct OtlpCollector {
     endpoint: String,
     requests: std::sync::Arc<
-        std::sync::Mutex<Vec<perfscale_core::report::otel::OtlpExportMetricsServiceRequest>>,
+        std::sync::Mutex<Vec<perfscale_report::otel::OtlpExportMetricsServiceRequest>>,
     >,
     _rt: tokio::runtime::Runtime,
 }
@@ -916,7 +915,7 @@ struct OtlpCollector {
 #[derive(Clone, Default)]
 struct CollectorSvc {
     requests: std::sync::Arc<
-        std::sync::Mutex<Vec<perfscale_core::report::otel::OtlpExportMetricsServiceRequest>>,
+        std::sync::Mutex<Vec<perfscale_report::otel::OtlpExportMetricsServiceRequest>>,
     >,
 }
 
@@ -952,9 +951,8 @@ impl tower::Service<http::Request<tonic::body::Body>> for CollectorSvc {
             while rest.len() >= 5 {
                 let len = u32::from_be_bytes([rest[1], rest[2], rest[3], rest[4]]) as usize;
                 let msg = &rest[5..5 + len];
-                let decoded =
-                    perfscale_core::report::otel::OtlpExportMetricsServiceRequest::decode(msg)
-                        .expect("OTLP protobuf decodes");
+                let decoded = perfscale_report::otel::OtlpExportMetricsServiceRequest::decode(msg)
+                    .expect("OTLP protobuf decodes");
                 requests.lock().unwrap().push(decoded);
                 rest = &rest[5 + len..];
             }
@@ -992,7 +990,7 @@ impl OtlpCollector {
         }
     }
 
-    fn drain(&self) -> Vec<perfscale_core::report::otel::OtlpExportMetricsServiceRequest> {
+    fn drain(&self) -> Vec<perfscale_report::otel::OtlpExportMetricsServiceRequest> {
         self.requests.lock().unwrap().clone()
     }
 
@@ -1012,7 +1010,7 @@ impl OtlpCollector {
 #[test]
 #[file_serial(heavy_io)]
 fn run_streams_to_prometheus_remote_write_and_otlp_simultaneously() {
-    use perfscale_core::report::otel::{otlp_any_value, otlp_metric, OtlpAnyValue};
+    use perfscale_report::otel::{otlp_any_value, otlp_metric, OtlpAnyValue};
 
     let prom = PromSink::start();
     let otel = OtlpCollector::start();
@@ -1048,10 +1046,9 @@ fn run_streams_to_prometheus_remote_write_and_otlp_simultaneously() {
     let raw = snap::raw::Decoder::new()
         .decompress_vec(&prom_reqs.last().unwrap().1)
         .unwrap();
-    let wr =
-        perfscale_core::report::prometheus_rw::PromWriteRequest::decode(raw.as_slice()).unwrap();
+    let wr = perfscale_report::prometheus_rw::PromWriteRequest::decode(raw.as_slice()).unwrap();
     assert!(!wr.timeseries.is_empty());
-    let labels_of = |ts: &perfscale_core::report::prometheus_rw::PromTimeSeries| {
+    let labels_of = |ts: &perfscale_report::prometheus_rw::PromTimeSeries| {
         ts.labels
             .iter()
             .map(|l| (l.name.clone(), l.value.clone()))

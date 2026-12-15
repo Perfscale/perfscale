@@ -592,7 +592,7 @@ impl Metrics {
 
     /// Record one step invocation for the `report@v1` per-step section:
     /// duration (milliseconds) and whether the invocation failed.
-    pub(crate) fn record_step(&mut self, name: &str, ms: f64, failed: bool) {
+    pub fn record_step(&mut self, name: &str, ms: f64, failed: bool) {
         if self.steps.get_mut(name).is_none() {
             self.steps.insert(name.to_string(), StepAgg::new());
         }

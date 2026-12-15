@@ -18,6 +18,7 @@ mimalloc = { version = "0.1", default-features = false }
 # binary always supports WASM libraries, while embedders of the core crate
 # stay lean by default.
 perfscale-core = { path = "../perfscale-core", features = ["wasm-libs"] }
+perfscale-report = { path = "../perfscale-report" }
 
 clap = { version = "4", features = ["derive"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "fs", "process"] }

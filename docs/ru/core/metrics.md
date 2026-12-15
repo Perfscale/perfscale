@@ -428,7 +428,10 @@ report:
   during_run: true        # default false — only the end-of-run summary
   interval_ms: 5000       # snapshot/flush interval, min 100
   batch_size: 500         # flush a batch once it holds this many samples
-  max_cpu_percent: 90     # CPU gate; 0 disables it
+  max_cpu_percent: 90     # порог по CPU; 0 отключает
+  max_ram_percent: 0      # порог заполнения RAM хоста; 0 отключает
+  max_disk_percent: 0     # порог заполнения рабочей ФС; 0 отключает
+  max_network_mbps: 0     # суммарный RX+TX хоста в Мбит/с; 0 отключает
   max_pending: 24         # ограниченная очередь — переполнение теряет СТАРЕЙШИЙ снапшот
 ```
 
@@ -448,6 +451,8 @@ report:
 | histogram (`http_req_duration`, `db_query_duration`, …) | `<name>{quantile="0.5"/"0.9"/"0.95"/"0.99"}` (секунды), `<name>_count`, `<name>_sum` (секунды) |
 | counter (`db_rows`, …) | `<name>_total` |
 | доля ошибок (`http_req_failed`, …) | `<name>_total` (вызовы), `<name>_failed_total` (ошибки) |
+| прогресс запуска | `iterations_completed`, `vus` |
+| собственные метрики репортеров с меткой `reporter` | `perfscale_report_dropped_series_total`, `perfscale_report_dropped_snapshots_total`, `perfscale_report_errors_total` |
 
 Все значения **кумулятивные с начала запуска** — HDR-гистограммы и счётчики
 никогда не сбрасываются во время запуска. Чтобы получить показатели за окно на
@@ -494,6 +499,14 @@ GPU, снятые с момента предыдущего, как мгнове�
   предупреждение), затем сбрасываются в порядке поступления, когда гейт
   открывается. Вне Linux показаний CPU нет, поэтому гейт бездействует.
   `max_cpu_percent: 0` отключает его.
+- *Пороги по RAM, диску и сети*: `max_ram_percent`, `max_disk_percent` и
+  `max_network_mbps` независимо вызывают ту же паузу. RAM — заполнение всей
+  памяти хоста; диск — заполнение файловой системы рабочего каталога; сеть —
+  суммарная скорость приёма и передачи интерфейсов хоста в десятичных Мбит/с.
+  По умолчанию все три значения равны `0` (выключено); отсутствующее или
+  недоступное показание оставляет соответствующий порог неактивным. Доставка
+  продолжается, когда открылись все включённые пороги. Финальный сброс
+  игнорирует все ресурсные ограничения.
 **С релиза стриминг-репортеров (issue #12) этот serve-приёмник — один из
 нескольких репортеров** — см. [Стриминг-репортеры](#streaming-репортеры-prometheus-remote-write-и-otlp)
 ниже. Семантика очереди у всех общая, ограниченная:
