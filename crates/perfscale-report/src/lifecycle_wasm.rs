@@ -404,6 +404,16 @@ mod tests {
 
     #[test]
     fn lifecycle_events_share_one_component_until_on_report() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            lifecycle_events_share_one_component_until_on_report_inner();
+            let _ = tx.send(());
+        });
+        rx.recv_timeout(std::time::Duration::from_secs(15))
+            .expect("lifecycle test timed out");
+    }
+
+    fn lifecycle_events_share_one_component_until_on_report_inner() {
         let _lock = crate::wasm::tests::cache_test_lock();
         let module = fixture();
         if !module.exists() {
@@ -426,6 +436,7 @@ mod tests {
             }],
             ..Default::default()
         };
+        eprintln!("lifecycle diagnostic: start_run");
         let sink = start_run(
             &run_id,
             &config,
@@ -446,6 +457,7 @@ mod tests {
                 serde_json::json!({"event": event}),
             ));
         }
+        eprintln!("lifecycle diagnostic: finish_run");
         let summary = finish_run(
             &run_id,
             &module.to_string_lossy(),
@@ -530,27 +542,34 @@ mod runner_tests {
         .unwrap()
         .steps;
         let (tx, rx) = mpsc::channel::<LogLine>(128);
-        let outcome = crate::step::runner::run_native(
-            steps,
-            before,
-            after,
-            RunConfig {
-                vus: 1,
-                duration: "10ms".into(),
-                run_id_override: Some(run_id.clone()),
-                report: Some(config),
-                ..Default::default()
-            },
-            Default::default(),
-            Default::default(),
-            Vec::new(),
-            false,
-            tx,
-            None,
+        eprintln!("runner lifecycle diagnostic: run_native");
+        let outcome = tokio::time::timeout(
+            std::time::Duration::from_secs(15),
+            crate::step::runner::run_native(
+                steps,
+                before,
+                after,
+                RunConfig {
+                    vus: 1,
+                    duration: "10ms".into(),
+                    run_id_override: Some(run_id.clone()),
+                    report: Some(config),
+                    ..Default::default()
+                },
+                Default::default(),
+                Default::default(),
+                Vec::new(),
+                false,
+                tx,
+                None,
+            ),
         )
-        .await;
+        .await
+        .expect("native lifecycle run timed out");
+        eprintln!("runner lifecycle diagnostic: run_native returned");
         assert!(!outcome.failed());
         drop(rx);
+        eprintln!("lifecycle diagnostic: finish_run");
         let summary = finish_run(
             &run_id,
             &module.to_string_lossy(),
