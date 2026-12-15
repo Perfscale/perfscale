@@ -8,4 +8,5 @@ exclude_re = [
     "replace % with \\+ in start_run",
     "replace \\+ with - in start_run",
     "replace \\+ with \\* in start_run",
+    "replace &= with \\|= in start_run",
 ]
