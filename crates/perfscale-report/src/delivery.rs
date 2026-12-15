@@ -1753,8 +1753,10 @@ mod tests {
         );
         counters.note_dropped_snapshots("r1", std::iter::once(("run".to_string(), 10)));
         counters.note_dropped_snapshots("r1", std::iter::once(("run".to_string(), 11)));
-        counters.note_dropped_series("r1", std::iter::empty());
-        counters.note_dropped_snapshots("r1", std::iter::empty());
+        counters.note_dropped_series("empty", std::iter::empty());
+        counters.note_dropped_snapshots("empty", std::iter::empty());
+        assert_eq!(counters.get(DROPPED_SERIES_METRIC, "empty"), 0);
+        assert_eq!(counters.get(DROPPED_SNAPSHOTS_METRIC, "empty"), 0);
         assert_eq!(counters.get(DROPPED_SNAPSHOTS_METRIC, "r1"), 2);
         assert_eq!(
             counters.snapshot().len(),
