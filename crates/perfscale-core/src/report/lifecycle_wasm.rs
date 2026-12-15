@@ -370,6 +370,7 @@ mod runner_tests {
     use tokio::sync::mpsc;
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[allow(clippy::await_holding_lock)]
     async fn native_runner_emits_lifecycle_in_order() {
         let _lock = crate::report::wasm::tests::cache_test_lock();
         let module = tests::fixture();
