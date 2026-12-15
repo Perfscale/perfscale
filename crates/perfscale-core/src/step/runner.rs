@@ -288,9 +288,7 @@ fn lifecycle_sink(
         let Some(report) = &config.report else {
             return LifecycleSink::disabled();
         };
-        eprintln!("runner diagnostic: lifecycle config serialization");
         let configuration = serde_json::to_value(config).unwrap_or(Value::Null);
-        eprintln!("runner diagnostic: lifecycle scenario serialization");
         let scenario = serde_json::json!({
             "steps": steps,
             "before": before,
@@ -352,7 +350,6 @@ pub async fn run_native(
     // A trusted embedder (perfscaled) may pin the controlplane-issued run
     // id so every worker of a logical run shares it; standalone runs keep
     // the generated UUID. Never settable from YAML (`serde(skip)`).
-    eprintln!("runner diagnostic: entered");
     let run_id = config
         .run_id_override
         .clone()
@@ -450,7 +447,6 @@ pub async fn run_native(
         }
     }
 
-    eprintln!("runner diagnostic: reporters validated");
     // Library declarations are validated before anything runs (RFC 005):
     // unknown refs, capability grants without `allow_library_capabilities`,
     // and alias collisions are configuration errors, not mid-run surprises.
@@ -590,7 +586,6 @@ pub async fn run_native(
         };
     }
 
-    eprintln!("runner diagnostic: shared variables ready");
     // `abort_on_fail` / `http_debug` on `after:` thresholds steps: the
     // combination rules are configuration errors, not mid-run surprises —
     // fail before any setup runs, like the report/library checks above.
@@ -664,7 +659,6 @@ pub async fn run_native(
         }
     };
 
-    eprintln!("runner diagnostic: schedule resolved");
     // --- One-time setup ---
     let lifecycle = lifecycle_sink(&run_id, &config, &steps, &before, &after);
     if !before.is_empty() {
@@ -737,7 +731,6 @@ pub async fn run_native(
         }
     };
 
-    eprintln!("runner diagnostic: before complete");
     let iter_count = Arc::new(AtomicU64::new(0));
     let started = Instant::now();
 
@@ -887,7 +880,6 @@ pub async fn run_native(
         family.start_samplers(&sampler_ctx);
     }
 
-    eprintln!("runner diagnostic: VU phase starts");
     // During-run metrics streaming: one cumulative snapshot every
     // `report.interval_ms` for the reporter fan-out at the other end of
     // `metrics_tx`. Independent of the 5s [stats] reporter; spans the VU
@@ -1033,7 +1025,6 @@ pub async fn run_native(
     }
     let gpu_summary = gpu_session.and_then(|s| s.stop());
 
-    eprintln!("runner diagnostic: VU phase complete");
     // Teardown on every non-setup-failure path: `after` steps (best-effort),
     // then stop whatever managed processes are still alive.
     if !after.is_empty() {
@@ -1054,7 +1045,6 @@ pub async fn run_native(
         &lifecycle,
     )
     .await;
-    eprintln!("runner diagnostic: after complete");
     registry.shutdown_all().await;
 
     let wall_secs = started.elapsed().as_secs_f64();

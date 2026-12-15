@@ -29,7 +29,6 @@ pub fn start_run(
     configuration: Value,
     scenario: Value,
 ) -> Result<LifecycleSink, String> {
-    eprintln!("core lifecycle registry: start {run_id}");
     let Some(start) = START_RUN.get() else {
         if config
             .reporters

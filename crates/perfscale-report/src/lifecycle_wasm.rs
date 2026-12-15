@@ -2,7 +2,7 @@
 
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use perfscale_queue::Queue;
 
@@ -116,41 +116,9 @@ struct ReporterQueueState {
     closed: bool,
 }
 
-struct WorkerWake {
-    sequence: AtomicU64,
-    wait: Mutex<()>,
-    ready: Condvar,
-}
-
-impl WorkerWake {
-    fn new() -> Self {
-        Self {
-            sequence: AtomicU64::new(0),
-            wait: Mutex::new(()),
-            ready: Condvar::new(),
-        }
-    }
-
-    fn notify(&self) {
-        self.sequence.fetch_add(1, Ordering::Release);
-        self.ready.notify_one();
-    }
-
-    fn sequence(&self) -> u64 {
-        self.sequence.load(Ordering::Acquire)
-    }
-
-    fn wait_for_change(&self, sequence: u64) {
-        let mut wait = self.wait.lock().unwrap();
-        while self.sequence() == sequence {
-            wait = self.ready.wait(wait).unwrap();
-        }
-    }
-}
-
 struct RegisteredReporter {
     queues: Arc<Vec<Mutex<ReporterQueueState>>>,
-    wake: Arc<WorkerWake>,
+    wake: Arc<OnceLock<std::thread::Thread>>,
     worker: Mutex<Option<std::thread::JoinHandle<LifecycleSession>>>,
     dropped: AtomicU64,
 }
@@ -167,7 +135,9 @@ impl RegisteredReporter {
         }
         let dropped = state.requests.push(request);
         drop(state);
-        self.wake.notify();
+        if let Some(thread) = self.wake.get() {
+            thread.unpark();
+        }
         Ok(dropped)
     }
 
@@ -199,7 +169,9 @@ impl RegisteredReporter {
         for queue in self.queues.iter() {
             queue.lock().unwrap().closed = true;
         }
-        self.wake.notify();
+        if let Some(thread) = self.wake.get() {
+            thread.unpark();
+        }
     }
 }
 
@@ -234,7 +206,6 @@ pub fn start_run(
     configuration: Value,
     scenario: Value,
 ) -> Result<LifecycleSink, String> {
-    eprintln!("lifecycle start: begin {run_id}");
     let shards = std::thread::available_parallelism()
         .map(usize::from)
         .unwrap_or(1)
@@ -247,13 +218,11 @@ pub fn start_run(
         };
         let path = Path::new(module);
         let reporter = WasmReporter::load(path, reporter.with.output.as_deref())?;
-        eprintln!("lifecycle start: loaded {module}");
         if !reporter.is_lifecycle() {
             continue;
         }
         let output = reporter.output.clone();
         let mut session = LifecycleSession::new(&reporter, path, &output)?;
-        eprintln!("lifecycle start: instantiated {module}");
         let queues = Arc::new(
             (0..shards)
                 .map(|_| {
@@ -264,13 +233,13 @@ pub fn start_run(
                 })
                 .collect::<Vec<_>>(),
         );
-        let wake = Arc::new(WorkerWake::new());
+        let wake = Arc::new(OnceLock::new());
         let worker_queues = Arc::clone(&queues);
         let worker_wake = Arc::clone(&wake);
         let worker = std::thread::spawn(move || {
+            let _ = worker_wake.set(std::thread::current());
             let mut next_shard = 0;
             loop {
-                let sequence = worker_wake.sequence();
                 let mut request = None;
                 let mut closed = true;
                 for offset in 0..worker_queues.len() {
@@ -298,7 +267,7 @@ pub fn start_run(
                 } else if closed {
                     break;
                 } else {
-                    worker_wake.wait_for_change(sequence);
+                    std::thread::park();
                 }
             }
             session
@@ -318,7 +287,6 @@ pub fn start_run(
     }
     let sink = LifecycleSink::new(registered, shards);
     crate::report::lifecycle_wasm::register_run(run_id, &sink);
-    eprintln!("lifecycle start: emitting onStart {run_id}");
     sink.emit(LifecycleEvent::json(
         "onStart",
         json!({
@@ -332,7 +300,6 @@ pub fn start_run(
             "scenario": scenario,
         }),
     ));
-    eprintln!("lifecycle start: complete {run_id}");
     Ok(sink)
 }
 
@@ -372,22 +339,13 @@ mod tests {
     }
 
     #[test]
-    fn worker_wake_preserves_notifications_sent_before_waiting() {
-        let wake = WorkerWake::new();
-        let sequence = wake.sequence();
-        wake.notify();
-        wake.wait_for_change(sequence);
-        assert_eq!(wake.sequence(), sequence + 1);
-    }
-
-    #[test]
     fn reporter_queue_is_bounded_and_drops_oldest_without_blocking() {
         let reporter = RegisteredReporter {
             queues: Arc::new(vec![Mutex::new(ReporterQueueState {
                 requests: Queue::bounded(2),
                 closed: false,
             })]),
-            wake: Arc::new(WorkerWake::new()),
+            wake: Arc::new(OnceLock::new()),
             worker: Mutex::new(None),
             dropped: AtomicU64::new(0),
         };
@@ -409,16 +367,6 @@ mod tests {
 
     #[test]
     fn lifecycle_events_share_one_component_until_on_report() {
-        let (tx, rx) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
-            lifecycle_events_share_one_component_until_on_report_inner();
-            let _ = tx.send(());
-        });
-        rx.recv_timeout(std::time::Duration::from_secs(15))
-            .expect("lifecycle test timed out");
-    }
-
-    fn lifecycle_events_share_one_component_until_on_report_inner() {
         let _lock = crate::wasm::tests::cache_test_lock();
         let module = fixture();
         if !module.exists() {
@@ -441,7 +389,6 @@ mod tests {
             }],
             ..Default::default()
         };
-        eprintln!("lifecycle diagnostic: start_run");
         let sink = start_run(
             &run_id,
             &config,
@@ -462,7 +409,6 @@ mod tests {
                 serde_json::json!({"event": event}),
             ));
         }
-        eprintln!("lifecycle diagnostic: finish_run");
         let summary = finish_run(
             &run_id,
             &module.to_string_lossy(),
@@ -547,35 +493,29 @@ mod runner_tests {
         )
         .unwrap()
         .steps;
-        let (tx, rx) = mpsc::channel::<LogLine>(128);
-        eprintln!("runner lifecycle diagnostic: run_native");
-        let outcome = tokio::time::timeout(
-            std::time::Duration::from_secs(15),
-            crate::step::runner::run_native(
-                steps,
-                before,
-                after,
-                RunConfig {
-                    vus: 1,
-                    duration: "10ms".into(),
-                    run_id_override: Some(run_id.clone()),
-                    report: Some(config),
-                    ..Default::default()
-                },
-                Default::default(),
-                Default::default(),
-                Vec::new(),
-                false,
-                tx,
-                None,
-            ),
+        let (tx, mut rx) = mpsc::channel::<LogLine>(128);
+        let drain = tokio::spawn(async move { while rx.recv().await.is_some() {} });
+        let outcome = crate::step::runner::run_native(
+            steps,
+            before,
+            after,
+            RunConfig {
+                vus: 1,
+                duration: "10ms".into(),
+                run_id_override: Some(run_id.clone()),
+                report: Some(config),
+                ..Default::default()
+            },
+            Default::default(),
+            Default::default(),
+            Vec::new(),
+            false,
+            tx,
+            None,
         )
-        .await
-        .expect("native lifecycle run timed out");
-        eprintln!("runner lifecycle diagnostic: run_native returned");
+        .await;
         assert!(!outcome.failed());
-        drop(rx);
-        eprintln!("lifecycle diagnostic: finish_run");
+        drain.await.unwrap();
         let summary = finish_run(
             &run_id,
             &module.to_string_lossy(),
