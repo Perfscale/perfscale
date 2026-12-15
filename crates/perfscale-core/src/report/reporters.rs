@@ -57,6 +57,11 @@ pub struct ReporterConfig {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub during_run: bool,
 
+    /// Opt in to lifecycle tracing for a WASM reporter. Off by default:
+    /// the component receives only the final `report@v1` document.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub trace: bool,
+
     /// Snapshot/flush interval for this reporter in milliseconds (default
     /// the run-level `report.interval_ms`, clamped to ≥
     /// [`crate::report::MIN_INTERVAL_MS`] at use).
@@ -392,6 +397,12 @@ pub fn validate_reporters(reporters: &[ReporterConfig]) -> Result<(), String> {
 
 /// Capability and destination checks for one built-in reporter.
 fn validate_builtin_reporter(r: &ReporterConfig, kind: ReporterKind) -> Result<(), String> {
+    if r.trace {
+        return Err(format!(
+            "reporter '{}': `trace` only applies to WASM reporters",
+            r.use_
+        ));
+    }
     let caps = kind.capabilities();
     if r.during_run && !caps.stream {
         return Err(format!(
@@ -549,6 +560,7 @@ pub fn validate_wasm_module(module: &str) -> Result<(), String> {
         &ReporterConfig {
             use_: format!("wasm:{module}"),
             during_run: false,
+            trace: false,
             interval_ms: None,
             labels: Map::new(),
             max_series: None,
@@ -596,6 +608,7 @@ mod tests {
         ReporterConfig {
             use_: use_.into(),
             during_run: false,
+            trace: false,
             interval_ms: None,
             labels: Map::new(),
             max_series: None,
@@ -630,6 +643,13 @@ mod tests {
             },
         ];
         assert!(validate_reporters(&ok).is_ok());
+        let traced_builtin = vec![ReporterConfig {
+            trace: true,
+            ..builtin("std/report/json@v1")
+        }];
+        assert!(validate_reporters(&traced_builtin)
+            .unwrap_err()
+            .contains("`trace` only applies to WASM"));
 
         let bad_use = vec![ReporterConfig {
             with: ReporterWith {

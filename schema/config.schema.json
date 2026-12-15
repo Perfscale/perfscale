@@ -475,6 +475,10 @@
             "null"
           ]
         },
+        "trace": {
+          "description": "Opt in to lifecycle tracing for a WASM reporter. Off by default: the component receives only the final `report@v1` document.",
+          "type": "boolean"
+        },
         "use": {
           "description": "Reporter id: `std/report/json@v1`, `std/report/junit@v1`, `std/report/html@v1`, `std/report/serve@v1`, `std/report/prometheus-rw@v1`, `std/report/otel@v1`, or `wasm:./path/to/reporter.wasm`.",
           "type": "string"

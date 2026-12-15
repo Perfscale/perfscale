@@ -1,8 +1,10 @@
-# Lifecycle reporters (WASM)
+# Tracing reporters (WASM)
 
-Lifecycle reporters observe a run from startup to the final report. They implement `perfscale:reporter@0.2.0` and receive every event in one component instance, so guest state survives until `onReport`. Existing `perfscale:reporter@0.1.0` components keep working unchanged with only `onReport`.
+Every WASM reporter receives `onReport` once with the canonical `report@v1` document. Its `steps[]` entries contain per-step invocation/failure counts, rates, duration aggregates and optional raw samples, so summary reporters have no per-event overhead.
 
-## Event order
+Lifecycle tracing is a separate opt-in for diagnostics that need exact event order. Set `trace: true` on a `perfscale:reporter@0.2.0` component to observe the run from startup to the final report. Only then does it receive every event in one component instance, with guest state preserved until `onReport`. Without `trace`, a 0.2 component behaves like a 0.1 component and receives only `onReport`.
+
+## Event order with `trace: true`
 
 | Event | When it fires | Main payload fields |
 |---|---|---|
@@ -102,6 +104,7 @@ perfscale run -f test.yaml -c config.yaml
 report:
   reporters:
     - use: wasm:./lifecycle.wasm
+      trace: true
       with:
         output: ./artifacts/lifecycle
 ```

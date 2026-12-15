@@ -12,15 +12,14 @@ Release notes for the next release, written as features land.
   auto-generated notes and the workflow prints a warning.
 -->
 
-- **Lifecycle WASM reporters (ABI 0.2)**: a reporter can now implement
-  `onStart`, `onBefore`, `onIteration`, `onStep`, `onStdout`, `onError`, and `onAfter`
-  in addition to the final `onReport`. One component instance is retained
-  across events, so guest state survives until the final report. Existing
-  `perfscale:reporter@0.1.0` components keep working unchanged. TypeScript,
-  Rust, and Go WIT bindings are included. High-frequency events use a bounded
+- **Opt-in tracing WASM reporters (ABI 0.2)**: every reporter receives the final
+  `onReport` with per-step `report@v1` aggregates by default. Setting
+  `trace: true` opts a 0.2 component into `onStart`, `onBefore`, `onIteration`,
+  `onStep`, `onStdout`, `onError`, and `onAfter`, retaining one component
+  instance across events. Existing 0.1 components keep working unchanged.
+  TypeScript, Rust, and Go WIT bindings are included. Tracing uses bounded
   asynchronous shard queues, keeping slow reporters off the VU hot path;
-  iteration batching and worker-side JSON serialization reduce callback cost,
-  while `onReport` flushes pending events and reports any backpressure drops.
+  `onReport` flushes pending events and reports any backpressure drops.
 - **Resource-aware metrics delivery**: serve streaming can now pause on host
   RAM (`report.max_ram_percent`), working-filesystem disk utilization
   (`report.max_disk_percent`), and combined network throughput

@@ -239,6 +239,9 @@ pub fn start_run(
     let queue_capacity = queue_capacity(shards);
     let mut registered = Vec::new();
     for reporter in &config.reporters {
+        if !reporter.trace {
+            continue;
+        }
         let Some(module) = crate::report::wasm_reporter_module(&reporter.use_) else {
             continue;
         };
@@ -384,6 +387,7 @@ mod tests {
             reporter.emit_batch(batch).unwrap();
         }
         assert_eq!(reporter.dropped.load(Ordering::Relaxed), 1);
+        assert_eq!(LifecycleReporter::dropped(&reporter), 1);
         let mut state = reporter.queues[0].lock().unwrap();
         assert_eq!(state.requests.len(), 2);
         for expected in ["second", "third"] {
@@ -443,6 +447,69 @@ mod tests {
     }
 
     #[test]
+    fn flush_waits_for_every_shard_acknowledgement() {
+        let reporter = Arc::new(test_reporter(2));
+        let flushing = {
+            let reporter = Arc::clone(&reporter);
+            std::thread::spawn(move || reporter.flush())
+        };
+        for queue in reporter.queues.iter() {
+            let request = (0..100).find_map(|_| {
+                let request = queue.lock().unwrap().requests.pop();
+                if request.is_none() {
+                    std::thread::sleep(std::time::Duration::from_millis(1));
+                }
+                request
+            });
+            match request {
+                Some(LifecycleRequest::Flush(reply)) => reply.send(()).unwrap(),
+                _ => panic!("flush request must reach the worker queue"),
+            }
+        }
+        flushing.join().unwrap().unwrap();
+    }
+
+    #[test]
+    fn lifecycle_component_is_final_only_without_trace_opt_in() {
+        let _lock = crate::wasm::tests::cache_test_lock();
+        let module = fixture();
+        if !module.exists() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let run_id = format!("final-only-{}", uuid::Uuid::new_v4());
+        let config = ReportRunConfig {
+            reporters: vec![ReporterConfig {
+                use_: format!("wasm:{}", module.display()),
+                during_run: false,
+                trace: false,
+                interval_ms: None,
+                labels: Default::default(),
+                max_series: None,
+                max_samples: None,
+                with: crate::report::ReporterWith {
+                    output: Some(dir.path().display().to_string()),
+                    ..Default::default()
+                },
+            }],
+            ..Default::default()
+        };
+        let sink = start_run(&run_id, &config, json!({}), json!({})).unwrap();
+        assert!(!sink.is_enabled());
+        assert!(finish_run(&run_id, &module.to_string_lossy(), "{}", "{}").is_none());
+        let reporter = WasmReporter::load(&module, Some(dir.path().to_str().unwrap())).unwrap();
+        assert_eq!(
+            reporter
+                .run("{\"schemaVersion\":\"report@v1\"}", "{}")
+                .unwrap(),
+            "0 events"
+        );
+        let events = std::fs::read_to_string(dir.path().join("events.jsonl")).unwrap();
+        assert_eq!(events.lines().count(), 1);
+        assert!(events.contains("onReport"));
+    }
+
+    #[test]
     fn lifecycle_events_share_one_component_until_on_report() {
         let _lock = crate::wasm::tests::cache_test_lock();
         let module = fixture();
@@ -455,6 +522,7 @@ mod tests {
             reporters: vec![ReporterConfig {
                 use_: format!("wasm:{}", module.display()),
                 during_run: false,
+                trace: true,
                 interval_ms: None,
                 labels: Default::default(),
                 max_series: None,
@@ -544,6 +612,7 @@ mod runner_tests {
             reporters: vec![ReporterConfig {
                 use_: format!("wasm:{}", module.display()),
                 during_run: false,
+                trace: true,
                 interval_ms: None,
                 labels: Default::default(),
                 max_series: None,
@@ -665,6 +734,7 @@ mod property_tests {
             reporters: vec![ReporterConfig {
                 use_: format!("wasm:{}", module.display()),
                 during_run: false,
+                trace: true,
                 interval_ms: None,
                 labels: Default::default(),
                 max_series: None,

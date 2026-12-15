@@ -43,10 +43,9 @@ set -euo pipefail
 #                 burn cache (perfscale install), plus instrumented runs for
 #                 per-call cost against a no-library and a `@std/random`
 #                 builtin baseline.
-#   reporter    – YAML std/log with no reporter, a final-only WASM reporter,
-#                 and a no-op lifecycle WASM reporter. The lifecycle row sends
-#                 onIteration + onStep + onStdout synchronously per iteration;
-#                 final-only isolates event-payload construction from delivery.
+#   reporter    – YAML std/log with no reporter, summary-only 0.1/0.2 WASM
+#                 reporters, and an opt-in tracing reporter. The tracing row
+#                 queues onIteration + onStep + onStdout per iteration.
 #   grpc        – native unary calls against the repo's grpc_echo_server:
 #                 cold one-shot calls, a reused channel, and bidi streaming.
 #   raw         – raw TCP connection+echo exchanges and UDP datagram echoes
@@ -1254,12 +1253,20 @@ report:
       with:
         output: ${WORKDIR}/reporter-final-output
 EOF
+  cat >"$WORKDIR/reporter-summary.yaml" <<EOF
+vus: ${VUS}
+duration: ${REPORTER_DURATION}
+report:
+  reporters:
+    - use: wasm:${REPORTER_LIFECYCLE_WASM}
+EOF
   cat >"$WORKDIR/reporter-lifecycle.yaml" <<EOF
 vus: ${VUS}
 duration: ${REPORTER_DURATION}
 report:
   reporters:
     - use: wasm:${REPORTER_LIFECYCLE_WASM}
+      trace: true
 EOF
 fi
 
@@ -3101,7 +3108,7 @@ if has_suite reporter && [[ "$HAS_REPORTERS" == 1 ]]; then
   echo "suite: reporter" >&2
   reporter_cache="$WORKDIR/reporter-cache"
   mkdir -p "$reporter_cache"
-  for variant in final lifecycle; do
+  for variant in final summary lifecycle; do
     if ! PERFSCALE_CACHE_DIR="$reporter_cache" "$BIN" install \
       "$WORKDIR/reporter-$variant.yaml" >"$WORKDIR/reporter-install-$variant.log" 2>&1; then
       echo "reporter fixture prewarm failed ($variant):" >&2
@@ -3116,6 +3123,9 @@ if has_suite reporter && [[ "$HAS_REPORTERS" == 1 ]]; then
   reporter_final_cmd() {
     echo "env PERFSCALE_CACHE_DIR=$reporter_cache $BIN run -f $WORKDIR/yaml-reporter-log.yaml -c $WORKDIR/reporter-final.yaml --quiet"
   }
+  reporter_summary_cmd() {
+    echo "env PERFSCALE_CACHE_DIR=$reporter_cache $BIN run -f $WORKDIR/yaml-reporter-log.yaml -c $WORKDIR/reporter-summary.yaml --quiet"
+  }
   reporter_lifecycle_cmd() {
     echo "env PERFSCALE_CACHE_DIR=$reporter_cache $BIN run -f $WORKDIR/yaml-reporter-log.yaml -c $WORKDIR/reporter-lifecycle.yaml --quiet"
   }
@@ -3126,7 +3136,7 @@ if has_suite reporter && [[ "$HAS_REPORTERS" == 1 ]]; then
     echo "|---|---:|---:|---:|---:|---:|---:|"
   } >>"$OUTPUT"
   reporter_base_rps=0
-  for variant in base final lifecycle; do
+  for variant in base final summary lifecycle; do
     echo "  $variant" >&2
     measure "reporter-$variant" "$(reporter_${variant}_cmd)" reporter-text
     [[ "$variant" == base ]] && reporter_base_rps="$rps"
@@ -3143,9 +3153,9 @@ if has_suite reporter && [[ "$HAS_REPORTERS" == 1 ]]; then
     echo
     echo "_All rows execute the same request-less \`std/log@v1\` step with warm"
     echo "WASM burn caches. \`base\` has no reporter; \`final\` adds a 0.1"
-    echo "final-only reporter, exposing the cost of constructing unused lifecycle"
-    echo "payloads; \`lifecycle\` adds a no-op 0.2 reporter and queues three"
-    echo "callbacks per iteration (\`onIteration\`, \`onStep\`, \`onStdout\`)."
+    echo "summary reporter; \`summary\` uses the same 0.2 component with tracing"
+    echo "disabled and must pay no lifecycle cost; \`lifecycle\` opts into tracing"
+    echo "and queues three callbacks per iteration (\`onIteration\`, \`onStep\`, \`onStdout\`)."
     echo "The no-op guest excludes reporter business logic and artifact writes"
     echo "from the measurement; dropped events expose queue backpressure._"
   } >>"$OUTPUT"

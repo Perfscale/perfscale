@@ -490,6 +490,10 @@ struct DeliveryWorker<S: Sink> {
     queue: std::sync::Arc<SnapshotQueue>,
 }
 
+fn next_backoff(backoff: Duration, max: Duration) -> Duration {
+    (backoff * 2).min(max)
+}
+
 impl<S: Sink> DeliveryWorker<S> {
     async fn run(mut self) {
         let reporter = self.sink.reporter().to_string();
@@ -584,7 +588,7 @@ impl<S: Sink> DeliveryWorker<S> {
                         } else {
                             let delay = after.unwrap_or(batch.backoff);
                             batch.not_before = Instant::now() + delay;
-                            batch.backoff = (batch.backoff * 2).min(self.cfg.retry.backoff_max);
+                            batch.backoff = next_backoff(batch.backoff, self.cfg.retry.backoff_max);
                             pending.push_front(batch);
                         }
                     }
@@ -726,7 +730,7 @@ impl<S: Sink> DeliveryWorker<S> {
                                 return;
                             }
                             crate::rt::time::sleep(after.unwrap_or(backoff)).await;
-                            backoff = (backoff * 2).min(retry.backoff_max);
+                            backoff = next_backoff(backoff, retry.backoff_max);
                         }
                     }
                 }
@@ -1752,6 +1756,11 @@ mod tests {
         counters.note_dropped_series("r1", std::iter::empty());
         counters.note_dropped_snapshots("r1", std::iter::empty());
         assert_eq!(counters.get(DROPPED_SNAPSHOTS_METRIC, "r1"), 2);
+        assert_eq!(
+            counters.snapshot().len(),
+            2,
+            "empty drops create no counters"
+        );
 
         let reporter = format!("test/global-{}", std::process::id());
         inc_counter(REPORT_ERRORS_METRIC, &reporter, 3);
@@ -1851,6 +1860,18 @@ mod tests {
         // The final flush discards the parked third batch — still the same
         // snapshot, still counted once.
         assert_eq!(counters.get(DROPPED_SNAPSHOTS_METRIC, reporter), 1);
+    }
+
+    #[test]
+    fn backoff_doubles_up_to_the_configured_cap() {
+        assert_eq!(
+            next_backoff(Duration::from_millis(40), Duration::from_millis(200)),
+            Duration::from_millis(80)
+        );
+        assert_eq!(
+            next_backoff(Duration::from_millis(150), Duration::from_millis(200)),
+            Duration::from_millis(200)
+        );
     }
 
     #[test]

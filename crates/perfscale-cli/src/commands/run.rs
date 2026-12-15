@@ -723,6 +723,7 @@ fn parse_report_flags(
         reporters.push(perfscale_core::report::ReporterConfig {
             use_: name.to_string(),
             during_run: false,
+            trace: false,
             interval_ms: None,
             labels: Default::default(),
             max_series: None,
@@ -835,6 +836,7 @@ fn wire_streaming(
         streamers.push(ReporterConfig {
             use_: "std/report/serve@v1".into(),
             during_run: true,
+            trace: false,
             interval_ms: None,
             labels: Default::default(),
             max_series: None,
@@ -1939,6 +1941,7 @@ mod tests {
         let reporter = |use_: &str, during_run: bool| perfscale_core::report::ReporterConfig {
             use_: use_.into(),
             during_run,
+            trace: false,
             interval_ms: None,
             labels: Default::default(),
             max_series: None,

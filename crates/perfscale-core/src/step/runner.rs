@@ -6521,6 +6521,7 @@ mod tests {
         let reporter = crate::report::ReporterConfig {
             use_: "std/report/json@v1".into(),
             during_run: false,
+            trace: false,
             interval_ms: None,
             labels: Map::new(),
             max_series: None,
@@ -6592,6 +6593,7 @@ mod tests {
                 reporters: vec![crate::report::ReporterConfig {
                     use_: "std/report/xml@v1".into(),
                     during_run: false,
+                    trace: false,
                     interval_ms: None,
                     labels: Map::new(),
                     max_series: None,
