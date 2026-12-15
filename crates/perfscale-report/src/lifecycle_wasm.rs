@@ -509,6 +509,7 @@ mod runner_tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     #[allow(clippy::await_holding_lock)]
     async fn native_runner_emits_lifecycle_in_order() {
+        crate::install();
         let _lock = crate::wasm::tests::cache_test_lock();
         let module = tests::fixture();
         if !module.exists() {
