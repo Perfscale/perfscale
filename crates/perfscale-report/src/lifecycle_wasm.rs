@@ -216,6 +216,14 @@ impl LifecycleReporter for RegisteredReporter {
 const LIFECYCLE_QUEUE_CAPACITY: usize = 8192;
 const LIFECYCLE_MAX_SHARDS: usize = 4;
 
+fn queue_capacity(shards: usize) -> usize {
+    LIFECYCLE_QUEUE_CAPACITY / shards
+}
+
+fn next_shard(shard: usize, shards: usize) -> usize {
+    (shard + 1) % shards
+}
+
 /// Start all 0.2 lifecycle reporters for one run and return the runner's
 /// thread-safe event sink. Final-only 0.1 reporters are deliberately skipped.
 pub fn start_run(
@@ -228,7 +236,7 @@ pub fn start_run(
         .map(usize::from)
         .unwrap_or(1)
         .min(LIFECYCLE_MAX_SHARDS);
-    let queue_capacity = LIFECYCLE_QUEUE_CAPACITY / shards;
+    let queue_capacity = queue_capacity(shards);
     let mut registered = Vec::new();
     for reporter in &config.reporters {
         let Some(module) = crate::report::wasm_reporter_module(&reporter.use_) else {
@@ -265,7 +273,7 @@ pub fn start_run(
                     let mut state = worker_queues[shard].lock().unwrap();
                     if let Some(next) = state.requests.pop() {
                         request = Some(next);
-                        next_shard = (shard + 1) % worker_queues.len();
+                        next_shard = self::next_shard(shard, worker_queues.len());
                         break;
                     }
                     closed &= state.closed;
@@ -386,6 +394,52 @@ mod tests {
                 _ => panic!("expected lifecycle batch"),
             }
         }
+    }
+
+    fn test_reporter(shards: usize) -> RegisteredReporter {
+        RegisteredReporter {
+            queues: Arc::new(
+                (0..shards)
+                    .map(|_| {
+                        Mutex::new(ReporterQueueState {
+                            requests: Queue::bounded(2),
+                            closed: false,
+                        })
+                    })
+                    .collect(),
+            ),
+            wake: Arc::new(OnceLock::new()),
+            worker: Mutex::new(None),
+            dropped: AtomicU64::new(0),
+        }
+    }
+
+    #[test]
+    fn batches_use_their_shard_and_dropped_defaults_to_zero() {
+        let reporter = test_reporter(2);
+        let mut batch = LifecycleBatch::new(1, true);
+        batch.emit(LifecycleEvent::json("onStep", Value::Null));
+        reporter.emit_batch(batch).unwrap();
+        assert!(reporter.queues[0].lock().unwrap().requests.is_empty());
+        assert_eq!(reporter.queues[1].lock().unwrap().requests.len(), 1);
+        assert_eq!(LifecycleReporter::dropped(&reporter), 0);
+        assert_eq!(queue_capacity(4), 2048);
+        assert_eq!(next_shard(0, 2), 1);
+        assert_eq!(next_shard(1, 2), 0);
+    }
+
+    #[test]
+    fn close_and_drop_close_every_queue() {
+        let reporter = test_reporter(2);
+        reporter.close();
+        assert!(reporter
+            .queues
+            .iter()
+            .all(|queue| queue.lock().unwrap().closed));
+        let reporter = test_reporter(2);
+        let queues = Arc::clone(&reporter.queues);
+        drop(reporter);
+        assert!(queues.iter().all(|queue| queue.lock().unwrap().closed));
     }
 
     #[test]

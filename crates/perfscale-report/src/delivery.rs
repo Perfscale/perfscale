@@ -1158,10 +1158,23 @@ mod tests {
             .await;
 
         // batch_size above the total: only the close can flush.
-        let (queue, worker) = spawn_serve(&server, test_cfg(), "test/finalflush");
+        let counters = Arc::new(ReporterCounters::default());
+        counters.inc(DROPPED_SNAPSHOTS_METRIC, "test/finalflush", 3);
+        let cfg = DeliveryConfig {
+            counters: Some(counters),
+            ..test_cfg()
+        };
+        let (queue, worker) = spawn_serve(&server, cfg, "test/finalflush");
         queue.push(sample_snapshot(1000, 4.0));
         let mut terminal = sample_snapshot(2000, 9.0);
         terminal.terminal = true;
+        terminal.series.push(super::super::stream::SeriesSnapshot {
+            name: "perfscale_report_dropped_snapshots".into(),
+            labels: BTreeMap::from([("reporter".into(), "test/finalflush".into())]),
+            agg: MetricAgg::counter(999.0),
+            gauge: false,
+            buckets: Vec::new(),
+        });
         queue.push(terminal);
         queue.close();
 
@@ -1179,7 +1192,7 @@ mod tests {
             1,
             "only the terminal snapshot ships: {bodies:?}"
         );
-        assert_eq!(bodies[0]["samples"].as_array().unwrap().len(), 8);
+        assert_eq!(bodies[0]["samples"].as_array().unwrap().len(), 9);
         let lat_count = bodies[0]["samples"]
             .as_array()
             .unwrap()
@@ -1187,6 +1200,14 @@ mod tests {
             .find(|s| s["metric"] == "http_req_duration_count")
             .unwrap();
         assert_eq!(lat_count["value"], 9.0);
+        let dropped: Vec<_> = bodies[0]["samples"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|sample| sample["metric"] == "perfscale_report_dropped_snapshots_total")
+            .collect();
+        assert_eq!(dropped.len(), 1);
+        assert_eq!(dropped[0]["value"], 5.0);
     }
 
     #[tokio::test]
@@ -1633,6 +1654,71 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn final_flush_retry_uses_exponential_backoff() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/api/v1/metrics"))
+            .respond_with(ResponseTemplate::new(200))
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/api/v1/metrics"))
+            .respond_with(ResponseTemplate::new(500))
+            .with_priority(1)
+            .up_to_n_times(2)
+            .mount(&server)
+            .await;
+        let cfg = DeliveryConfig {
+            retry: RetryPolicy {
+                max_attempts: 3,
+                backoff_min: Duration::from_millis(40),
+                backoff_max: Duration::from_millis(200),
+            },
+            ..test_cfg()
+        };
+        let (queue, worker) = spawn_serve(&server, cfg, "test/finalbackoff");
+        let started = crate::rt::Instant::now();
+        queue.push(sample_snapshot(1000, 1.0));
+        queue.close();
+        crate::rt::time::timeout(Duration::from_secs(3), worker)
+            .await
+            .expect("terminal retry completes")
+            .unwrap();
+        assert!(started.elapsed() >= Duration::from_millis(110));
+        assert_eq!(server.received_requests().await.unwrap().len(), 3);
+    }
+
+    #[tokio::test]
+    async fn final_flush_accounts_for_discarded_batches() {
+        let counters = Arc::new(ReporterCounters::default());
+        let reporter = "test/discarded";
+        let mut cfg = test_cfg();
+        cfg.counters = Some(Arc::clone(&counters));
+        let mut worker = DeliveryWorker {
+            sink: ServeSink::new(
+                "http://127.0.0.1:1".into(),
+                Map::new(),
+                None,
+                None,
+                usize::MAX,
+            )
+            .with_reporter_id(reporter),
+            cfg,
+            queue: Arc::new(SnapshotQueue::new(reporter.into(), 1)),
+        };
+        let batch = Batch::new(
+            1,
+            Vec::new(),
+            [(String::new(), 1000)].into_iter().collect(),
+            Duration::ZERO,
+        );
+        worker
+            .final_flush(None, [batch].into_iter().collect(), VecDeque::new())
+            .await;
+        assert_eq!(counters.get(DROPPED_SNAPSHOTS_METRIC, reporter), 1);
+    }
+
     #[test]
     fn per_run_counters_are_isolated() {
         let a = ReporterCounters::default();
@@ -1663,6 +1749,8 @@ mod tests {
         );
         counters.note_dropped_snapshots("r1", std::iter::once(("run".to_string(), 10)));
         counters.note_dropped_snapshots("r1", std::iter::once(("run".to_string(), 11)));
+        counters.note_dropped_series("r1", std::iter::empty());
+        counters.note_dropped_snapshots("r1", std::iter::empty());
         assert_eq!(counters.get(DROPPED_SNAPSHOTS_METRIC, "r1"), 2);
 
         let reporter = format!("test/global-{}", std::process::id());
