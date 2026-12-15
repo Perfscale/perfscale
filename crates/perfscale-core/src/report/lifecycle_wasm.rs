@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use perfscale_queue::Queue;
 
@@ -13,6 +13,7 @@ use wasmtime::{Store, StoreLimitsBuilder};
 use wasmtime_wasi::WasiCtx;
 use wasmtime_wasi_http::WasiHttpCtx;
 
+use super::lifecycle::{LifecycleBatch, LifecycleEvent};
 use super::wasm::{WasmReporter, REPORTER_FUEL, REPORTER_MEMORY_CAP};
 use crate::library::wasm::{engine, net_allowlist, off_runtime, HostState};
 use crate::report::ReportRunConfig;
@@ -108,17 +109,13 @@ impl LifecycleSession {
 }
 
 enum LifecycleRequest {
-    Event(String, Value),
+    Batch(LifecycleBatch),
+    Flush(std::sync::mpsc::Sender<()>),
     Report(
         String,
         String,
         std::sync::mpsc::Sender<Result<String, String>>,
     ),
-}
-
-struct ReporterQueue {
-    state: Mutex<ReporterQueueState>,
-    ready: Condvar,
 }
 
 struct ReporterQueueState {
@@ -127,49 +124,75 @@ struct ReporterQueueState {
 }
 
 struct RegisteredReporter {
-    queue: Arc<ReporterQueue>,
+    queues: Arc<Vec<Mutex<ReporterQueueState>>>,
+    worker: Arc<OnceLock<std::thread::Thread>>,
     dropped: AtomicU64,
 }
 
 impl RegisteredReporter {
-    fn emit(&self, event: &str, payload: &Value) -> Result<(), String> {
-        let mut state = self.queue.state.lock().unwrap();
+    fn enqueue(
+        &self,
+        shard: usize,
+        request: LifecycleRequest,
+        wait_for_space: bool,
+    ) -> Result<Option<LifecycleRequest>, String> {
+        let mut state = self.queues[shard].lock().unwrap();
+        while wait_for_space && state.requests.is_full() && !state.closed {
+            drop(state);
+            std::thread::yield_now();
+            state = self.queues[shard].lock().unwrap();
+        }
         if state.closed {
             return Err("lifecycle reporter worker stopped".into());
         }
-        let dropped = state
-            .requests
-            .push(LifecycleRequest::Event(event.to_string(), payload.clone()));
-        if dropped.is_some() {
-            self.dropped.fetch_add(1, Ordering::Relaxed);
+        let dropped = state.requests.push(request);
+        drop(state);
+        if let Some(thread) = self.worker.get() {
+            thread.unpark();
         }
-        self.queue.ready.notify_one();
+        Ok(dropped)
+    }
+
+    fn emit_batch(&self, batch: LifecycleBatch) -> Result<(), String> {
+        if batch.events.is_empty() {
+            return Ok(());
+        }
+        let shard = batch.shard % self.queues.len();
+        if let Some(LifecycleRequest::Batch(dropped)) =
+            self.enqueue(shard, LifecycleRequest::Batch(batch), false)?
+        {
+            self.dropped
+                .fetch_add(dropped.events.len() as u64, Ordering::Relaxed);
+        }
         Ok(())
     }
 
     fn report(&self, report_json: &str, config_json: &str) -> Result<String, String> {
+        let mut flushed = Vec::with_capacity(self.queues.len());
+        for shard in 0..self.queues.len() {
+            let (tx, rx) = std::sync::mpsc::channel();
+            self.enqueue(shard, LifecycleRequest::Flush(tx), true)?;
+            flushed.push(rx);
+        }
+        for rx in flushed {
+            rx.recv().map_err(|error| error.to_string())?;
+        }
         let (tx, rx) = std::sync::mpsc::channel();
-        let mut state = self.queue.state.lock().unwrap();
-        while state.requests.is_full() {
-            state = self.queue.ready.wait(state).unwrap();
-        }
-        if state.closed {
-            return Err("lifecycle reporter worker stopped".into());
-        }
-        state.requests.push(LifecycleRequest::Report(
-            report_json.to_string(),
-            config_json.to_string(),
-            tx,
-        ));
-        self.queue.ready.notify_one();
-        drop(state);
+        self.enqueue(
+            0,
+            LifecycleRequest::Report(report_json.to_string(), config_json.to_string(), tx),
+            true,
+        )?;
         rx.recv().map_err(|error| error.to_string())?
     }
 
     fn close(&self) {
-        let mut state = self.queue.state.lock().unwrap();
-        state.closed = true;
-        self.queue.ready.notify_all();
+        for queue in self.queues.iter() {
+            queue.lock().unwrap().closed = true;
+        }
+        if let Some(thread) = self.worker.get() {
+            thread.unpark();
+        }
     }
 }
 
@@ -188,29 +211,60 @@ fn runs() -> &'static Mutex<HashMap<String, Reporters>> {
 }
 
 const LIFECYCLE_QUEUE_CAPACITY: usize = 8192;
-
-type LifecycleEmit = Arc<dyn Fn(&str, Value) + Send + Sync>;
+const LIFECYCLE_MAX_SHARDS: usize = 4;
 
 #[derive(Clone)]
 pub struct LifecycleSink {
-    enabled: bool,
-    emit: LifecycleEmit,
+    reporters: Arc<Reporters>,
+    shards: usize,
 }
 
 impl LifecycleSink {
     pub(crate) fn disabled() -> Self {
         Self {
-            enabled: false,
-            emit: Arc::new(|_, _| {}),
+            reporters: Arc::new(Vec::new()),
+            shards: 1,
         }
     }
 
     pub fn is_enabled(&self) -> bool {
-        self.enabled
+        !self.reporters.is_empty()
     }
 
-    pub fn emit(&self, event: &str, payload: Value) {
-        (self.emit)(event, payload);
+    pub fn batch(&self, vu_id: u32) -> LifecycleBatch {
+        LifecycleBatch::new(vu_id as usize % self.shards, self.is_enabled())
+    }
+
+    pub fn emit(&self, event: LifecycleEvent) {
+        if self.is_enabled() {
+            self.emit_batch(LifecycleBatch {
+                shard: 0,
+                events: vec![event],
+                enabled: true,
+            });
+        }
+    }
+
+    pub fn emit_batch(&self, batch: LifecycleBatch) {
+        if batch.events.is_empty() {
+            return;
+        }
+        let reporters = self.reporters.clone();
+        let last = reporters.len().saturating_sub(1);
+        let mut batch = Some(batch);
+        for (index, (_, reporter)) in reporters.iter().enumerate() {
+            let next = if index == last {
+                batch.take().expect("last reporter consumes the batch")
+            } else {
+                batch
+                    .as_ref()
+                    .expect("batch remains for later reporters")
+                    .clone()
+            };
+            if let Err(error) = reporter.emit_batch(next) {
+                eprintln!("[report] lifecycle reporter delivery failed: {error}");
+            }
+        }
     }
 }
 
@@ -222,6 +276,11 @@ pub fn start_run(
     configuration: Value,
     scenario: Value,
 ) -> Result<LifecycleSink, String> {
+    let shards = std::thread::available_parallelism()
+        .map(usize::from)
+        .unwrap_or(1)
+        .min(LIFECYCLE_MAX_SHARDS);
+    let queue_capacity = LIFECYCLE_QUEUE_CAPACITY / shards;
     let mut registered = Vec::new();
     for reporter in &config.reporters {
         let Some(module) = super::wasm_reporter_module(&reporter.use_) else {
@@ -234,46 +293,65 @@ pub fn start_run(
         }
         let output = reporter.output.clone();
         let mut session = LifecycleSession::new(&reporter, path, &output)?;
-        let queue = Arc::new(ReporterQueue {
-            state: Mutex::new(ReporterQueueState {
-                requests: Queue::bounded(LIFECYCLE_QUEUE_CAPACITY),
-                closed: false,
-            }),
-            ready: Condvar::new(),
-        });
-        let worker_queue = Arc::clone(&queue);
-        std::thread::spawn(move || loop {
-            let request = {
-                let mut state = worker_queue.state.lock().unwrap();
-                loop {
-                    if let Some(request) = state.requests.pop() {
-                        worker_queue.ready.notify_all();
-                        break Some(request);
+        let queues = Arc::new(
+            (0..shards)
+                .map(|_| {
+                    Mutex::new(ReporterQueueState {
+                        requests: Queue::bounded(queue_capacity),
+                        closed: false,
+                    })
+                })
+                .collect::<Vec<_>>(),
+        );
+        let worker = Arc::new(OnceLock::new());
+        let worker_queues = Arc::clone(&queues);
+        let worker_thread = Arc::clone(&worker);
+        std::thread::spawn(move || {
+            let _ = worker_thread.set(std::thread::current());
+            let mut next_shard = 0;
+            loop {
+                let mut request = None;
+                let mut closed = true;
+                for offset in 0..worker_queues.len() {
+                    let shard = (next_shard + offset) % worker_queues.len();
+                    let mut state = worker_queues[shard].lock().unwrap();
+                    if let Some(next) = state.requests.pop() {
+                        request = Some(next);
+                        next_shard = (shard + 1) % worker_queues.len();
+                        break;
                     }
-                    if state.closed {
-                        break None;
-                    }
-                    state = worker_queue.ready.wait(state).unwrap();
+                    closed &= state.closed;
                 }
-            };
-            let Some(request) = request else {
-                break;
-            };
-            match request {
-                LifecycleRequest::Event(event, payload) => {
-                    if let Err(error) = session.emit(&event, &payload) {
-                        eprintln!("[report] lifecycle reporter {event} failed: {error}");
+                if let Some(request) = request {
+                    match request {
+                        LifecycleRequest::Batch(batch) => {
+                            for event in batch.events {
+                                let name = event.name;
+                                let payload = event.into_json();
+                                if let Err(error) = session.emit(name, &payload) {
+                                    eprintln!("[report] lifecycle reporter {name} failed: {error}");
+                                }
+                            }
+                        }
+                        LifecycleRequest::Flush(reply) => {
+                            let _ = reply.send(());
+                        }
+                        LifecycleRequest::Report(report, config, reply) => {
+                            let _ = reply.send(session.report(&report, &config));
+                        }
                     }
-                }
-                LifecycleRequest::Report(report, config, reply) => {
-                    let _ = reply.send(session.report(&report, &config));
+                } else if closed {
+                    break;
+                } else {
+                    std::thread::park();
                 }
             }
         });
         registered.push((
             module.to_string(),
             Arc::new(RegisteredReporter {
-                queue,
+                queues,
+                worker,
                 dropped: AtomicU64::new(0),
             }),
         ));
@@ -285,18 +363,11 @@ pub fn start_run(
         .lock()
         .unwrap()
         .insert(run_id.to_string(), registered.clone());
-    let sink_reporters = registered.clone();
     let sink = LifecycleSink {
-        enabled: true,
-        emit: Arc::new(move |event, payload| {
-            for (_, reporter) in &sink_reporters {
-                if let Err(error) = reporter.emit(event, &payload) {
-                    eprintln!("[report] lifecycle reporter {event} failed: {error}");
-                }
-            }
-        }),
+        reporters: Arc::new(registered),
+        shards,
     };
-    sink.emit(
+    sink.emit(LifecycleEvent::json(
         "onStart",
         json!({
             "run_id": run_id,
@@ -308,7 +379,7 @@ pub fn start_run(
             "configuration": configuration,
             "scenario": scenario,
         }),
-    );
+    ));
     Ok(sink)
 }
 
@@ -382,26 +453,26 @@ mod tests {
     #[test]
     fn reporter_queue_is_bounded_and_drops_oldest_without_blocking() {
         let reporter = RegisteredReporter {
-            queue: Arc::new(ReporterQueue {
-                state: Mutex::new(ReporterQueueState {
-                    requests: Queue::bounded(2),
-                    closed: false,
-                }),
-                ready: Condvar::new(),
-            }),
+            queues: Arc::new(vec![Mutex::new(ReporterQueueState {
+                requests: Queue::bounded(2),
+                closed: false,
+            })]),
+            worker: Arc::new(OnceLock::new()),
             dropped: AtomicU64::new(0),
         };
         for event in ["first", "second", "third"] {
-            reporter.emit(event, &Value::Null).unwrap();
+            let mut batch = LifecycleBatch::new(0, true);
+            batch.emit(LifecycleEvent::json(event, Value::Null));
+            reporter.emit_batch(batch).unwrap();
         }
         assert_eq!(reporter.dropped.load(Ordering::Relaxed), 1);
-        let mut state = reporter.queue.state.lock().unwrap();
+        let mut state = reporter.queues[0].lock().unwrap();
         assert_eq!(state.requests.len(), 2);
         for expected in ["second", "third"] {
-            let Some(LifecycleRequest::Event(event, _)) = state.requests.pop() else {
-                panic!("expected lifecycle event")
+            let Some(LifecycleRequest::Batch(batch)) = state.requests.pop() else {
+                panic!("expected lifecycle batch")
             };
-            assert_eq!(event, expected);
+            assert_eq!(batch.events[0].name, expected);
         }
     }
 
@@ -444,7 +515,10 @@ mod tests {
             "onError",
             "onAfter",
         ] {
-            sink.emit(event, serde_json::json!({"event": event}));
+            sink.emit(LifecycleEvent::json(
+                event,
+                serde_json::json!({"event": event}),
+            ));
         }
         let summary = finish_run(
             &run_id,
@@ -665,7 +739,7 @@ mod property_tests {
             let count = 8 + (rng(&mut state) % 24) as usize;
             for _ in 0..count {
                 let event = events[rng(&mut state) as usize % events.len()];
-                sink.emit(event, random_payload(&mut state));
+                sink.emit(LifecycleEvent::json(event, random_payload(&mut state)));
             }
             let summary = finish_run(
                 &run_id,

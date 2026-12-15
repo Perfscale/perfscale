@@ -49,7 +49,7 @@ Payloads are structured JSON values; `onStdout.text` contains the original maske
 - `onStdout`: the same action context plus masked `text`. It captures action stdout, not engine summaries or stderr. The usual `quiet` filtering applies, and the normal console line is still emitted;
 - `onError`: the same step context plus `error`, which can be a string or a structured JSON value.
 
-The host serializes calls from concurrent VUs through the reporter's dedicated worker. A reporter never observes two simultaneous callbacks on one instance. Event delivery uses a bounded queue of 8192 events, so a slow reporter does not backpressure VUs: when full, the oldest event is dropped. `onReport` flushes every queued event before running, and the host logs the dropped-event count.
+The host serializes calls from concurrent VUs through the reporter's dedicated worker. A reporter never observes two simultaneous callbacks on one instance. Events are typed on the VU hot path, batched per iteration, and serialized to JSON by the worker. Up to four shard queues hold 8192 events in total, so a slow reporter does not backpressure VUs: when full, the oldest batch is dropped. `onReport` flushes every shard before running, and the host logs the dropped-event count.
 
 ## TypeScript example
 
