@@ -1,0 +1,6 @@
+# Removing these synchronization waits deadlocks or spins the whole test
+# binary before its direct behavior assertions can run.
+exclude_re = [
+    "replace SnapshotQueue::notified with \\(\\)",
+    "replace RegisteredReporter::close with \\(\\)",
+]
