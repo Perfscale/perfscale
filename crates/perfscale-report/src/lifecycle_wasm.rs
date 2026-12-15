@@ -337,6 +337,17 @@ pub fn start_run(
 
 pub use crate::report::lifecycle_wasm::finish_run;
 
+pub fn report_once(
+    module: &Path,
+    output: Option<&str>,
+    report_json: &str,
+    config_json: &str,
+) -> Result<String, String> {
+    let reporter = WasmReporter::load(module, output)?;
+    let mut session = LifecycleSession::new(&reporter, module, &reporter.output)?;
+    session.report(report_json, config_json)
+}
+
 /// Whether a compiled component exports the 0.2 lifecycle interface.
 pub(crate) fn is_lifecycle_component(component: &wasmtime::component::Component) -> bool {
     let Ok(engine) = engine() else { return false };
@@ -498,12 +509,17 @@ mod tests {
         assert!(!sink.is_enabled());
         assert!(finish_run(&run_id, &module.to_string_lossy(), "{}", "{}").is_none());
         let reporter = WasmReporter::load(&module, Some(dir.path().to_str().unwrap())).unwrap();
-        assert_eq!(
-            reporter
-                .run("{\"schemaVersion\":\"report@v1\"}", "{}")
-                .unwrap(),
-            "0 events"
-        );
+        let summary = if reporter.is_lifecycle() {
+            report_once(
+                &module,
+                Some(dir.path().to_str().unwrap()),
+                "{\"schemaVersion\":\"report@v1\"}",
+                "{}",
+            )
+        } else {
+            reporter.run("{\"schemaVersion\":\"report@v1\"}", "{}")
+        };
+        assert_eq!(summary.unwrap(), "1 events");
         let events = std::fs::read_to_string(dir.path().join("events.jsonl")).unwrap();
         assert_eq!(events.lines().count(), 1);
         assert!(events.contains("onReport"));

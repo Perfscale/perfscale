@@ -436,7 +436,7 @@ impl WasmReporter {
         })
     }
 
-    pub(crate) fn is_lifecycle(&self) -> bool {
+    pub fn is_lifecycle(&self) -> bool {
         super::lifecycle_wasm::is_lifecycle_component(&self.component)
     }
 

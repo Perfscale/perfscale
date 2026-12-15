@@ -1276,7 +1276,16 @@ async fn deliver_wasm_reporter(
         }
         let reporter =
             perfscale_report::wasm::WasmReporter::load(Path::new(&module), output.as_deref())?;
-        reporter.run(&report_json, &config_json)
+        if reporter.is_lifecycle() {
+            perfscale_report::lifecycle_wasm::report_once(
+                Path::new(&module),
+                output.as_deref(),
+                &report_json,
+                &config_json,
+            )
+        } else {
+            reporter.run(&report_json, &config_json)
+        }
     })
     .await
     .map_err(|e| format!("reporter task failed to join: {e}"))?
