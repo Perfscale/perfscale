@@ -2,7 +2,10 @@
 
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
+
+use perfscale_queue::Queue;
 
 use serde_json::{json, Value};
 use wasmtime::component::Linker;
@@ -105,7 +108,7 @@ impl LifecycleSession {
 }
 
 enum LifecycleRequest {
-    Event(String, Value, std::sync::mpsc::Sender<Result<(), String>>),
+    Event(String, Value),
     Report(
         String,
         String,
@@ -113,33 +116,66 @@ enum LifecycleRequest {
     ),
 }
 
+struct ReporterQueue {
+    state: Mutex<ReporterQueueState>,
+    ready: Condvar,
+}
+
+struct ReporterQueueState {
+    requests: Queue<LifecycleRequest>,
+    closed: bool,
+}
+
 struct RegisteredReporter {
-    tx: std::sync::mpsc::Sender<LifecycleRequest>,
+    queue: Arc<ReporterQueue>,
+    dropped: AtomicU64,
 }
 
 impl RegisteredReporter {
     fn emit(&self, event: &str, payload: &Value) -> Result<(), String> {
-        let (tx, rx) = std::sync::mpsc::channel();
-        self.tx
-            .send(LifecycleRequest::Event(
-                event.to_string(),
-                payload.clone(),
-                tx,
-            ))
-            .map_err(|error| error.to_string())?;
-        rx.recv().map_err(|error| error.to_string())?
+        let mut state = self.queue.state.lock().unwrap();
+        if state.closed {
+            return Err("lifecycle reporter worker stopped".into());
+        }
+        let dropped = state
+            .requests
+            .push(LifecycleRequest::Event(event.to_string(), payload.clone()));
+        if dropped.is_some() {
+            self.dropped.fetch_add(1, Ordering::Relaxed);
+        }
+        self.queue.ready.notify_one();
+        Ok(())
     }
 
     fn report(&self, report_json: &str, config_json: &str) -> Result<String, String> {
         let (tx, rx) = std::sync::mpsc::channel();
-        self.tx
-            .send(LifecycleRequest::Report(
-                report_json.to_string(),
-                config_json.to_string(),
-                tx,
-            ))
-            .map_err(|error| error.to_string())?;
+        let mut state = self.queue.state.lock().unwrap();
+        while state.requests.is_full() {
+            state = self.queue.ready.wait(state).unwrap();
+        }
+        if state.closed {
+            return Err("lifecycle reporter worker stopped".into());
+        }
+        state.requests.push(LifecycleRequest::Report(
+            report_json.to_string(),
+            config_json.to_string(),
+            tx,
+        ));
+        self.queue.ready.notify_one();
+        drop(state);
         rx.recv().map_err(|error| error.to_string())?
+    }
+
+    fn close(&self) {
+        let mut state = self.queue.state.lock().unwrap();
+        state.closed = true;
+        self.queue.ready.notify_all();
+    }
+}
+
+impl Drop for RegisteredReporter {
+    fn drop(&mut self) {
+        self.close();
     }
 }
 
@@ -151,7 +187,32 @@ fn runs() -> &'static Mutex<HashMap<String, Reporters>> {
     RUNS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-pub type LifecycleSink = Arc<dyn Fn(&str, Value) + Send + Sync>;
+const LIFECYCLE_QUEUE_CAPACITY: usize = 8192;
+
+type LifecycleEmit = Arc<dyn Fn(&str, Value) + Send + Sync>;
+
+#[derive(Clone)]
+pub struct LifecycleSink {
+    enabled: bool,
+    emit: LifecycleEmit,
+}
+
+impl LifecycleSink {
+    pub(crate) fn disabled() -> Self {
+        Self {
+            enabled: false,
+            emit: Arc::new(|_, _| {}),
+        }
+    }
+
+    pub fn is_enabled(&self) -> bool {
+        self.enabled
+    }
+
+    pub fn emit(&self, event: &str, payload: Value) {
+        (self.emit)(event, payload);
+    }
+}
 
 /// Start all 0.2 lifecycle reporters for one run and return the runner's
 /// thread-safe event sink. Final-only 0.1 reporters are deliberately skipped.
@@ -173,40 +234,69 @@ pub fn start_run(
         }
         let output = reporter.output.clone();
         let mut session = LifecycleSession::new(&reporter, path, &output)?;
-        let (tx, rx) = std::sync::mpsc::channel::<LifecycleRequest>();
-        std::thread::spawn(move || {
-            while let Ok(request) = rx.recv() {
-                match request {
-                    LifecycleRequest::Event(event, payload, reply) => {
-                        let _ = reply.send(session.emit(&event, &payload));
+        let queue = Arc::new(ReporterQueue {
+            state: Mutex::new(ReporterQueueState {
+                requests: Queue::bounded(LIFECYCLE_QUEUE_CAPACITY),
+                closed: false,
+            }),
+            ready: Condvar::new(),
+        });
+        let worker_queue = Arc::clone(&queue);
+        std::thread::spawn(move || loop {
+            let request = {
+                let mut state = worker_queue.state.lock().unwrap();
+                loop {
+                    if let Some(request) = state.requests.pop() {
+                        worker_queue.ready.notify_all();
+                        break Some(request);
                     }
-                    LifecycleRequest::Report(report, config, reply) => {
-                        let _ = reply.send(session.report(&report, &config));
+                    if state.closed {
+                        break None;
                     }
+                    state = worker_queue.ready.wait(state).unwrap();
+                }
+            };
+            let Some(request) = request else {
+                break;
+            };
+            match request {
+                LifecycleRequest::Event(event, payload) => {
+                    if let Err(error) = session.emit(&event, &payload) {
+                        eprintln!("[report] lifecycle reporter {event} failed: {error}");
+                    }
+                }
+                LifecycleRequest::Report(report, config, reply) => {
+                    let _ = reply.send(session.report(&report, &config));
                 }
             }
         });
-        registered.push((module.to_string(), Arc::new(RegisteredReporter { tx })));
+        registered.push((
+            module.to_string(),
+            Arc::new(RegisteredReporter {
+                queue,
+                dropped: AtomicU64::new(0),
+            }),
+        ));
     }
     if registered.is_empty() {
-        return Ok(Arc::new(|_, _| {}));
+        return Ok(LifecycleSink::disabled());
     }
     runs()
         .lock()
         .unwrap()
         .insert(run_id.to_string(), registered.clone());
-    let sink_run_id = run_id.to_string();
-    let sink: LifecycleSink = Arc::new(move |event, payload| {
-        if let Some(reporters) = runs().lock().unwrap().get(&sink_run_id).cloned() {
-            for (_, reporter) in reporters {
-                let result = reporter.emit(event, &payload);
-                if let Err(error) = result {
+    let sink_reporters = registered.clone();
+    let sink = LifecycleSink {
+        enabled: true,
+        emit: Arc::new(move |event, payload| {
+            for (_, reporter) in &sink_reporters {
+                if let Err(error) = reporter.emit(event, &payload) {
                     eprintln!("[report] lifecycle reporter {event} failed: {error}");
                 }
             }
-        }
-    });
-    sink(
+        }),
+    };
+    sink.emit(
         "onStart",
         json!({
             "run_id": run_id,
@@ -241,6 +331,10 @@ pub fn finish_run(
             Some(reporters.remove(index).1)
         })?;
     let result = session.report(report_json, config_json);
+    let dropped = session.dropped.load(Ordering::Relaxed);
+    if dropped > 0 {
+        eprintln!("[report] lifecycle reporter dropped {dropped} events under backpressure");
+    }
     if runs()
         .lock()
         .unwrap()
@@ -286,6 +380,32 @@ mod tests {
     }
 
     #[test]
+    fn reporter_queue_is_bounded_and_drops_oldest_without_blocking() {
+        let reporter = RegisteredReporter {
+            queue: Arc::new(ReporterQueue {
+                state: Mutex::new(ReporterQueueState {
+                    requests: Queue::bounded(2),
+                    closed: false,
+                }),
+                ready: Condvar::new(),
+            }),
+            dropped: AtomicU64::new(0),
+        };
+        for event in ["first", "second", "third"] {
+            reporter.emit(event, &Value::Null).unwrap();
+        }
+        assert_eq!(reporter.dropped.load(Ordering::Relaxed), 1);
+        let mut state = reporter.queue.state.lock().unwrap();
+        assert_eq!(state.requests.len(), 2);
+        for expected in ["second", "third"] {
+            let Some(LifecycleRequest::Event(event, _)) = state.requests.pop() else {
+                panic!("expected lifecycle event")
+            };
+            assert_eq!(event, expected);
+        }
+    }
+
+    #[test]
     fn lifecycle_events_share_one_component_until_on_report() {
         let _lock = crate::report::wasm::tests::cache_test_lock();
         let module = fixture();
@@ -324,7 +444,7 @@ mod tests {
             "onError",
             "onAfter",
         ] {
-            sink(event, serde_json::json!({"event": event}));
+            sink.emit(event, serde_json::json!({"event": event}));
         }
         let summary = finish_run(
             &run_id,
@@ -545,7 +665,7 @@ mod property_tests {
             let count = 8 + (rng(&mut state) % 24) as usize;
             for _ in 0..count {
                 let event = events[rng(&mut state) as usize % events.len()];
-                sink(event, random_payload(&mut state));
+                sink.emit(event, random_payload(&mut state));
             }
             let summary = finish_run(
                 &run_id,

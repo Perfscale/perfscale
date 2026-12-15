@@ -79,7 +79,7 @@
 //! `waited_ms` and a `shared_variable_wait_ms` metric sample.
 
 use crate::rt::Instant;
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, LazyLock, Mutex, Once, OnceLock, RwLock};
@@ -589,13 +589,12 @@ pub fn validate_shared_variable_usage(
 // memory driver — process-global store
 // ---------------------------------------------------------------------------
 
-/// A declared variable's storage. Lists live in a `VecDeque` so the FIFO
-/// `pop` is O(1) (`pop_front`) — a `Vec` front removal shifts the whole
-/// list, which turned a 100k-item work queue into ~200µs per pop. Outside
-/// the store a list is still a plain JSON array.
+/// A declared variable's storage. FIFO `pop` is O(1) — a `Vec` front removal
+/// shifts the whole list, which turned a 100k-item work queue into ~200µs per
+/// pop. Outside the store a list is still a plain JSON array.
 enum Slot {
     Scalar(Value),
-    List(VecDeque<Value>),
+    List(perfscale_queue::Queue<Value>),
 }
 
 impl Slot {
@@ -668,7 +667,7 @@ impl MemoryDriver {
                         entry.type_name()
                     ));
                 };
-                list.push_back(element);
+                list.push(element);
                 Ok(json!(list.len()))
             }
             SharedVarOp::Get => Ok(entry.to_value()),
@@ -679,7 +678,7 @@ impl MemoryDriver {
                         entry.type_name()
                     ));
                 };
-                Ok(list.pop_front().unwrap_or(Value::Null))
+                Ok(list.pop().unwrap_or(Value::Null))
             }
         }
     }

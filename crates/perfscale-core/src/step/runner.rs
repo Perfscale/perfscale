@@ -253,7 +253,21 @@ fn build_library_settings(config: &RunConfig, vars: &Value, secrets: &SecretRegi
 #[cfg(feature = "wasm-libs")]
 type LifecycleSink = crate::report::lifecycle_wasm::LifecycleSink;
 #[cfg(not(feature = "wasm-libs"))]
-type LifecycleSink = Arc<dyn Fn(&str, Value) + Send + Sync>;
+#[derive(Clone)]
+struct LifecycleSink;
+
+#[cfg(not(feature = "wasm-libs"))]
+impl LifecycleSink {
+    fn disabled() -> Self {
+        Self
+    }
+
+    fn is_enabled(&self) -> bool {
+        false
+    }
+
+    fn emit(&self, _event: &str, _payload: Value) {}
+}
 
 fn lifecycle_sink(
     run_id: &str,
@@ -265,7 +279,7 @@ fn lifecycle_sink(
     #[cfg(feature = "wasm-libs")]
     {
         let Some(report) = &config.report else {
-            return Arc::new(|_, _| {});
+            return LifecycleSink::disabled();
         };
         let configuration = serde_json::to_value(config).unwrap_or(Value::Null);
         let scenario = serde_json::json!({
@@ -276,21 +290,26 @@ fn lifecycle_sink(
         crate::report::lifecycle_wasm::start_run(run_id, report, configuration, scenario)
             .unwrap_or_else(|error| {
                 eprintln!("[report] failed to start lifecycle reporter: {error}");
-                Arc::new(|_, _| {})
+                LifecycleSink::disabled()
             })
     }
     #[cfg(not(feature = "wasm-libs"))]
     {
         let _ = (run_id, config, steps, before, after);
-        Arc::new(|_, _| {})
+        LifecycleSink::disabled()
     }
 }
 
 fn lifecycle_event(sink: &LifecycleSink, event: &str, payload: Value) {
-    #[cfg(feature = "wasm-libs")]
-    sink(event, payload);
-    #[cfg(not(feature = "wasm-libs"))]
-    let _ = (sink, event, payload);
+    sink.emit(event, payload);
+}
+
+macro_rules! lifecycle_event {
+    ($sink:expr, $event:expr, $payload:expr $(,)?) => {
+        if $sink.is_enabled() {
+            lifecycle_event($sink, $event, $payload);
+        }
+    };
 }
 
 /// Returns a [`NativeRunOutcome`]: the combined `std/thresholds@v1` gate
@@ -640,7 +659,7 @@ pub async fn run_native(
     // --- One-time setup ---
     let lifecycle = lifecycle_sink(&run_id, &config, &steps, &before, &after);
     if !before.is_empty() {
-        lifecycle_event(
+        lifecycle_event!(
             &lifecycle,
             "onBefore",
             serde_json::json!({"run_id": run_id}),
@@ -664,7 +683,7 @@ pub async fn run_native(
     {
         Ok(v) => v,
         Err(msg) => {
-            lifecycle_event(
+            lifecycle_event!(
                 &lifecycle,
                 "onError",
                 serde_json::json!({
@@ -684,7 +703,7 @@ pub async fn run_native(
             // (or grabbed anything else `after` exists to clean up) before
             // the one that failed.
             if !after.is_empty() {
-                lifecycle_event(&lifecycle, "onAfter", serde_json::json!({"run_id": run_id}));
+                lifecycle_event!(&lifecycle, "onAfter", serde_json::json!({"run_id": run_id}));
             }
             run_after(
                 &after,
@@ -999,7 +1018,7 @@ pub async fn run_native(
     // Teardown on every non-setup-failure path: `after` steps (best-effort),
     // then stop whatever managed processes are still alive.
     if !after.is_empty() {
-        lifecycle_event(&lifecycle, "onAfter", serde_json::json!({"run_id": run_id}));
+        lifecycle_event!(&lifecycle, "onAfter", serde_json::json!({"run_id": run_id}));
     }
     run_after(
         &after,
@@ -1034,7 +1053,7 @@ pub async fn run_native(
     // consumed like the other summary lines downstream.
     if let Some(ref t) = thresholds {
         if t.status == "fail" {
-            lifecycle_event(
+            lifecycle_event!(
                 &lifecycle,
                 "onError",
                 serde_json::json!({
@@ -1541,7 +1560,7 @@ fn spawn_vu(
         while Instant::now() < deadline && !stop.load(Ordering::Relaxed) && !vu_stopped() {
             iter_count.fetch_add(1, Ordering::Relaxed);
             ctx.iteration_seq += 1;
-            lifecycle_event(
+            lifecycle_event!(
                 &lifecycle,
                 "onIteration",
                 serde_json::json!({
@@ -1637,7 +1656,7 @@ fn spawn_arrival_worker(
             );
             iter_count.fetch_add(1, Ordering::Relaxed);
             ctx.iteration_seq += 1;
-            lifecycle_event(
+            lifecycle_event!(
                 &lifecycle,
                 "onIteration",
                 serde_json::json!({
@@ -2223,7 +2242,7 @@ async fn run_before(
         let action = &step.action;
         let step_name = step.name.as_deref().unwrap_or(action.as_str());
         let params = step_params(step);
-        lifecycle_event(
+        lifecycle_event!(
             lifecycle,
             "onStep",
             serde_json::json!({
@@ -2240,7 +2259,7 @@ async fn run_before(
                 continue;
             }
             if matches!(tag, LogTag::Out | LogTag::User) {
-                lifecycle_event(
+                lifecycle_event!(
                     lifecycle,
                     "onStdout",
                     serde_json::json!({
@@ -2255,7 +2274,7 @@ async fn run_before(
         }
 
         if !output.success {
-            lifecycle_event(
+            lifecycle_event!(
                 lifecycle,
                 "onError",
                 serde_json::json!({
@@ -2366,7 +2385,7 @@ async fn run_after(
         let action = &step.action;
         let step_name = step.name.as_deref().unwrap_or(action.as_str());
         let params = step_params(step);
-        lifecycle_event(
+        lifecycle_event!(
             lifecycle,
             "onStep",
             serde_json::json!({
@@ -2383,7 +2402,7 @@ async fn run_after(
                 continue;
             }
             if matches!(tag, LogTag::Out | LogTag::User) {
-                lifecycle_event(
+                lifecycle_event!(
                     lifecycle,
                     "onStdout",
                     serde_json::json!({
@@ -2398,7 +2417,7 @@ async fn run_after(
         }
 
         if !output.success {
-            lifecycle_event(
+            lifecycle_event!(
                 lifecycle,
                 "onError",
                 serde_json::json!({
@@ -2479,7 +2498,7 @@ async fn execute_step(
         && !http_debug_errors;
 
     let step_start = Instant::now();
-    lifecycle_event(
+    lifecycle_event!(
         lifecycle,
         "onStep",
         serde_json::json!({
@@ -2492,7 +2511,7 @@ async fn execute_step(
     );
     let output = execute_action(action, &params, ctx, step_name).await;
     if !output.success {
-        lifecycle_event(
+        lifecycle_event!(
             lifecycle,
             "onError",
             serde_json::json!({
@@ -2575,7 +2594,7 @@ async fn execute_step(
             continue;
         }
         if matches!(tag, LogTag::Out | LogTag::User) {
-            lifecycle_event(
+            lifecycle_event!(
                 lifecycle,
                 "onStdout",
                 serde_json::json!({
@@ -2636,7 +2655,7 @@ async fn execute_step(
     if let Some(checks) = &step.check {
         let check_out = execute_action("std/check@v1", checks, ctx, step_name).await;
         if !check_out.success {
-            lifecycle_event(
+            lifecycle_event!(
                 lifecycle,
                 "onError",
                 serde_json::json!({
@@ -2654,7 +2673,7 @@ async fn execute_step(
                 continue;
             }
             if matches!(tag, LogTag::Out | LogTag::User) {
-                lifecycle_event(
+                lifecycle_event!(
                     lifecycle,
                     "onStdout",
                     serde_json::json!({
@@ -3538,7 +3557,7 @@ mod tests {
             // As the runner sets it for a test where nothing reads `__last__`.
             ctx.test_reads_last = false;
             ctx.keep_response_body = keep;
-            let lifecycle: LifecycleSink = Arc::new(|_, _| {});
+            let lifecycle = LifecycleSink::disabled();
             execute_step(&step, &mut ctx, &tx, &metrics, true, 1, false, &lifecycle).await;
             let last = &ctx.vars["__last__"];
             assert_eq!(last["status"], 200);

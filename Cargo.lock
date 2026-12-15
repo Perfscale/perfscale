@@ -2978,6 +2978,7 @@ dependencies = [
  "memchr",
  "perfscale-connection",
  "perfscale-metrics",
+ "perfscale-queue",
  "perfscale-step",
  "perfscale-transport",
  "plist",
@@ -3039,6 +3040,10 @@ dependencies = [
  "serde",
  "serde_json",
 ]
+
+[[package]]
+name = "perfscale-queue"
+version = "0.37.0"
 
 [[package]]
 name = "perfscale-step"

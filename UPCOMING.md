@@ -17,4 +17,6 @@ Release notes for the next release, written as features land.
   in addition to the final `onReport`. One component instance is retained
   across events, so guest state survives until the final report. Existing
   `perfscale:reporter@0.1.0` components keep working unchanged. TypeScript,
-  Rust, and Go WIT bindings are included.
+  Rust, and Go WIT bindings are included. High-frequency events use a bounded
+  asynchronous queue, keeping slow reporters off the VU hot path; `onReport`
+  flushes pending events and reports any backpressure drops.
