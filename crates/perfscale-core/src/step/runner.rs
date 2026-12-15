@@ -737,6 +737,7 @@ pub async fn run_native(
         }
     };
 
+    eprintln!("runner diagnostic: before complete");
     let iter_count = Arc::new(AtomicU64::new(0));
     let started = Instant::now();
 
@@ -886,6 +887,7 @@ pub async fn run_native(
         family.start_samplers(&sampler_ctx);
     }
 
+    eprintln!("runner diagnostic: VU phase starts");
     // During-run metrics streaming: one cumulative snapshot every
     // `report.interval_ms` for the reporter fan-out at the other end of
     // `metrics_tx`. Independent of the 5s [stats] reporter; spans the VU
@@ -1031,6 +1033,7 @@ pub async fn run_native(
     }
     let gpu_summary = gpu_session.and_then(|s| s.stop());
 
+    eprintln!("runner diagnostic: VU phase complete");
     // Teardown on every non-setup-failure path: `after` steps (best-effort),
     // then stop whatever managed processes are still alive.
     if !after.is_empty() {
@@ -1051,6 +1054,7 @@ pub async fn run_native(
         &lifecycle,
     )
     .await;
+    eprintln!("runner diagnostic: after complete");
     registry.shutdown_all().await;
 
     let wall_secs = started.elapsed().as_secs_f64();
