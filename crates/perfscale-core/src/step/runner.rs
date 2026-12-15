@@ -288,7 +288,9 @@ fn lifecycle_sink(
         let Some(report) = &config.report else {
             return LifecycleSink::disabled();
         };
+        eprintln!("runner diagnostic: lifecycle config serialization");
         let configuration = serde_json::to_value(config).unwrap_or(Value::Null);
+        eprintln!("runner diagnostic: lifecycle scenario serialization");
         let scenario = serde_json::json!({
             "steps": steps,
             "before": before,
