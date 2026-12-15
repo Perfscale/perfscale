@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
 
 use perfscale_queue::Queue;
 
@@ -123,9 +123,41 @@ struct ReporterQueueState {
     closed: bool,
 }
 
+struct WorkerWake {
+    sequence: AtomicU64,
+    wait: Mutex<()>,
+    ready: Condvar,
+}
+
+impl WorkerWake {
+    fn new() -> Self {
+        Self {
+            sequence: AtomicU64::new(0),
+            wait: Mutex::new(()),
+            ready: Condvar::new(),
+        }
+    }
+
+    fn notify(&self) {
+        self.sequence.fetch_add(1, Ordering::Release);
+        self.ready.notify_one();
+    }
+
+    fn sequence(&self) -> u64 {
+        self.sequence.load(Ordering::Acquire)
+    }
+
+    fn wait_for_change(&self, sequence: u64) {
+        let mut wait = self.wait.lock().unwrap();
+        while self.sequence() == sequence {
+            wait = self.ready.wait(wait).unwrap();
+        }
+    }
+}
+
 struct RegisteredReporter {
     queues: Arc<Vec<Mutex<ReporterQueueState>>>,
-    worker: Arc<OnceLock<std::thread::Thread>>,
+    wake: Arc<WorkerWake>,
     dropped: AtomicU64,
 }
 
@@ -147,9 +179,7 @@ impl RegisteredReporter {
         }
         let dropped = state.requests.push(request);
         drop(state);
-        if let Some(thread) = self.worker.get() {
-            thread.unpark();
-        }
+        self.wake.notify();
         Ok(dropped)
     }
 
@@ -190,9 +220,7 @@ impl RegisteredReporter {
         for queue in self.queues.iter() {
             queue.lock().unwrap().closed = true;
         }
-        if let Some(thread) = self.worker.get() {
-            thread.unpark();
-        }
+        self.wake.notify();
     }
 }
 
@@ -303,13 +331,13 @@ pub fn start_run(
                 })
                 .collect::<Vec<_>>(),
         );
-        let worker = Arc::new(OnceLock::new());
+        let wake = Arc::new(WorkerWake::new());
         let worker_queues = Arc::clone(&queues);
-        let worker_thread = Arc::clone(&worker);
+        let worker_wake = Arc::clone(&wake);
         std::thread::spawn(move || {
-            let _ = worker_thread.set(std::thread::current());
             let mut next_shard = 0;
             loop {
+                let sequence = worker_wake.sequence();
                 let mut request = None;
                 let mut closed = true;
                 for offset in 0..worker_queues.len() {
@@ -343,7 +371,7 @@ pub fn start_run(
                 } else if closed {
                     break;
                 } else {
-                    std::thread::park();
+                    worker_wake.wait_for_change(sequence);
                 }
             }
         });
@@ -351,7 +379,7 @@ pub fn start_run(
             module.to_string(),
             Arc::new(RegisteredReporter {
                 queues,
-                worker,
+                wake,
                 dropped: AtomicU64::new(0),
             }),
         ));
@@ -451,13 +479,22 @@ mod tests {
     }
 
     #[test]
+    fn worker_wake_preserves_notifications_sent_before_waiting() {
+        let wake = WorkerWake::new();
+        let sequence = wake.sequence();
+        wake.notify();
+        wake.wait_for_change(sequence);
+        assert_eq!(wake.sequence(), sequence + 1);
+    }
+
+    #[test]
     fn reporter_queue_is_bounded_and_drops_oldest_without_blocking() {
         let reporter = RegisteredReporter {
             queues: Arc::new(vec![Mutex::new(ReporterQueueState {
                 requests: Queue::bounded(2),
                 closed: false,
             })]),
-            worker: Arc::new(OnceLock::new()),
+            wake: Arc::new(WorkerWake::new()),
             dropped: AtomicU64::new(0),
         };
         for event in ["first", "second", "third"] {
