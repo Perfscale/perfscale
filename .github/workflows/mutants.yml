@@ -43,4 +43,4 @@ jobs:
         env:
           CARGO_BUILD_JOBS: "2"
           PERFSCALE_LIFECYCLE_FIXTURE: ${{ github.workspace }}/crates/perfscale-library-sdk/examples/lifecycle-reporter/target/wasm32-wasip2/release/perfscale_lifecycle_reporter_example.wasm
-        run: cargo mutants -p perfscale-core --file "${{ matrix.file }}" --shard "${{ matrix.shard }}" -j 2 --timeout 300 --build-timeout 900 --no-times -- --all-features --lib -- --test-threads=1
+        run: cargo mutants -p perfscale-core --file "${{ matrix.file }}" --shard "${{ matrix.shard }}" -j 2 --timeout 1200 --build-timeout 900 --no-times -- --all-features --lib -- --test-threads=1

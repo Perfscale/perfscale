@@ -287,6 +287,7 @@ mod tests {
 
     #[test]
     fn lifecycle_events_share_one_component_until_on_report() {
+        let _lock = crate::report::wasm::tests::cache_test_lock();
         let module = fixture();
         if !module.exists() {
             return;
@@ -370,6 +371,7 @@ mod runner_tests {
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn native_runner_emits_lifecycle_in_order() {
+        let _lock = crate::report::wasm::tests::cache_test_lock();
         let module = tests::fixture();
         if !module.exists() {
             return;
@@ -515,6 +517,7 @@ mod property_tests {
 
     #[test]
     fn lifecycle_sequence_properties_hold_for_random_payloads() {
+        let _lock = crate::report::wasm::tests::cache_test_lock();
         let module = tests::fixture();
         if !module.exists() {
             return;
@@ -570,6 +573,7 @@ mod property_tests {
 
     #[test]
     fn unknown_events_and_random_payloads_never_panic() {
+        let _lock = crate::report::wasm::tests::cache_test_lock();
         let module = tests::fixture();
         if !module.exists() {
             return;

@@ -502,7 +502,7 @@ impl WasmReporter {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::metrics::Metrics;
     use crate::report::v1::{self, ReportContext};
@@ -514,7 +514,7 @@ mod tests {
     /// loads would add entries to the compile log).
     static CACHE_TEST_LOCK: Mutex<()> = Mutex::new(());
 
-    fn cache_test_lock() -> std::sync::MutexGuard<'static, ()> {
+    pub(crate) fn cache_test_lock() -> std::sync::MutexGuard<'static, ()> {
         CACHE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner())
     }
 
