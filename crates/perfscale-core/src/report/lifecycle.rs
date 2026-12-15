@@ -122,7 +122,11 @@ impl LifecycleBatch {
         Self {
             #[cfg(feature = "wasm-libs")]
             shard,
-            events: Vec::with_capacity(8),
+            events: if enabled {
+                Vec::with_capacity(8)
+            } else {
+                Vec::new()
+            },
             enabled,
         }
     }
@@ -228,6 +232,14 @@ impl LifecycleSink {
 #[cfg(all(test, feature = "wasm-libs"))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn disabled_batch_does_not_allocate_event_storage() {
+        let mut batch = LifecycleBatch::new(0, false);
+        assert_eq!(batch.events.capacity(), 0);
+        batch.emit(LifecycleEvent::json("onStep", Value::Null));
+        assert!(batch.is_empty());
+    }
 
     #[test]
     fn typed_action_preserves_the_reporter_json_shape() {
