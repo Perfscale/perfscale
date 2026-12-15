@@ -43,6 +43,10 @@ set -euo pipefail
 #                 burn cache (perfscale install), plus instrumented runs for
 #                 per-call cost against a no-library and a `@std/random`
 #                 builtin baseline.
+#   reporter    – YAML std/log with no reporter, a final-only WASM reporter,
+#                 and a no-op lifecycle WASM reporter. The lifecycle row sends
+#                 onIteration + onStep + onStdout synchronously per iteration;
+#                 final-only isolates event-payload construction from delivery.
 #   grpc        – native unary calls against the repo's grpc_echo_server:
 #                 cold one-shot calls, a reused channel, and bidi streaming.
 #   raw         – raw TCP connection+echo exchanges and UDP datagram echoes
@@ -136,10 +140,10 @@ PORT="${PORT:-18999}"
 TLS_PORT="${TLS_PORT:-18998}"
 OUTPUT="${OUTPUT:-bench-report.md}"
 RESULTS="${RESULTS:-bench-results.json}"
-KNOWN_SUITES="overhead throughput startup scaling saturation latency yaml ws boundary tls library grpc raw http2 http3 tpc graphql db pubsub sharedvars sourceips renaissance llm specjbb"
+KNOWN_SUITES="overhead throughput startup scaling saturation latency yaml ws boundary tls library reporter grpc raw http2 http3 tpc graphql db pubsub sharedvars sourceips renaissance llm specjbb"
 # specjbb is deliberately excluded from the default: it is opt-in only (a
 # separate commercial benchmark whose kit the caller must supply).
-DEFAULT_SUITES="overhead throughput startup scaling saturation latency yaml ws boundary tls library grpc raw http2 http3 tpc graphql db pubsub sharedvars sourceips renaissance llm"
+DEFAULT_SUITES="overhead throughput startup scaling saturation latency yaml ws boundary tls library reporter grpc raw http2 http3 tpc graphql db pubsub sharedvars sourceips renaissance llm"
 SUITES="${SUITES:-$DEFAULT_SUITES}"
 # Competitor engines whose rows join the tables, space-separated (perfscale's
 # own rows always run). k6 also gates its custom xk6-sql / xk6-nats builds.
@@ -170,6 +174,7 @@ BOUNDARY_JMETER_HEAP="${BOUNDARY_JMETER_HEAP:--Xms512m -Xmx4g}"
 LIB_DURATION="${LIB_DURATION:-10s}"
 LIB_STARTUP_DURATION="${LIB_STARTUP_DURATION:-1s}"
 LIB_RUNS="${LIB_RUNS:-5}"
+REPORTER_DURATION="${REPORTER_DURATION:-10s}"
 GRPC_DURATION="${GRPC_DURATION:-10s}"
 GRPC_WARM_CALLS="${GRPC_WARM_CALLS:-10}"
 GRPC_STREAM_MESSAGES="${GRPC_STREAM_MESSAGES:-10}"
@@ -407,6 +412,27 @@ if has_suite library; then
     fi
   fi
   [[ "$HAS_LIB" == 1 ]] || echo "skipping library suite: hello fixture unavailable (rustup target add wasm32-wasip2)" >&2
+fi
+
+REPORTER_FINAL_WASM="$ROOT/target/wasm-reporter-fixtures/wasm32-wasip2/release/perfscale_reporter_example.wasm"
+REPORTER_LIFECYCLE_WASM="$ROOT/target/wasm-reporter-fixtures/wasm32-wasip2/release/perfscale_lifecycle_reporter_benchmark.wasm"
+HAS_REPORTERS=0
+if has_suite reporter; then
+  if [[ -f "$REPORTER_FINAL_WASM" && -f "$REPORTER_LIFECYCLE_WASM" ]]; then
+    HAS_REPORTERS=1
+  elif command -v rustup >/dev/null 2>&1 \
+    && rustup target list --installed 2>/dev/null | grep -qx wasm32-wasip2; then
+    echo "building the reporter fixtures (wasm32-wasip2)..." >&2
+    if cargo build --release --target wasm32-wasip2 \
+      --manifest-path "$ROOT/crates/perfscale-library-sdk/examples/reporter/Cargo.toml" \
+      --target-dir "$ROOT/target/wasm-reporter-fixtures" >&2 \
+      && cargo build --release --target wasm32-wasip2 \
+      --manifest-path "$ROOT/crates/perfscale-library-sdk/examples/lifecycle-reporter-benchmark/Cargo.toml" \
+      --target-dir "$ROOT/target/wasm-reporter-fixtures" >&2; then
+      HAS_REPORTERS=1
+    fi
+  fi
+  [[ "$HAS_REPORTERS" == 1 ]] || echo "skipping reporter suite: fixtures unavailable (rustup target add wasm32-wasip2)" >&2
 fi
 
 # grpc/graphql suite targets: the repo's example servers, built on demand.
@@ -1210,6 +1236,32 @@ lib_cfg() { # $1 vus, $2 duration, $3 libraries fragment
   fi
   echo "$path"
 }
+
+if [[ "$HAS_REPORTERS" == 1 ]]; then
+  cat >"$WORKDIR/yaml-reporter-log.yaml" <<'EOF'
+steps:
+  - name: reporter overhead
+    use: std/log@v1
+    with:
+      message: lifecycle benchmark
+EOF
+  cat >"$WORKDIR/reporter-final.yaml" <<EOF
+vus: ${VUS}
+duration: ${REPORTER_DURATION}
+report:
+  reporters:
+    - use: wasm:${REPORTER_FINAL_WASM}
+      with:
+        output: ${WORKDIR}/reporter-final-output
+EOF
+  cat >"$WORKDIR/reporter-lifecycle.yaml" <<EOF
+vus: ${VUS}
+duration: ${REPORTER_DURATION}
+report:
+  reporters:
+    - use: wasm:${REPORTER_LIFECYCLE_WASM}
+EOF
+fi
 
 # grpc suite: cold one-shot calls, repeated unary calls on one channel, and
 # a bidirectional stream. Reflection is cached per URL for the whole run.
@@ -3040,6 +3092,60 @@ if has_suite library && [[ "$HAS_LIB" == 1 ]]; then
     echo "table above prices per-run compile/deserialize; this table prices the"
     echo "per-call WASM cost (JSON marshaling, per-VU instance) — burn removes"
     echo "per-run compilation, not per-call cost._"
+  } >>"$OUTPUT"
+fi
+
+# --- reporter ---------------------------------------------------------------
+
+if has_suite reporter && [[ "$HAS_REPORTERS" == 1 ]]; then
+  echo "suite: reporter" >&2
+  reporter_cache="$WORKDIR/reporter-cache"
+  mkdir -p "$reporter_cache"
+  for variant in final lifecycle; do
+    if ! PERFSCALE_CACHE_DIR="$reporter_cache" "$BIN" install \
+      "$WORKDIR/reporter-$variant.yaml" >"$WORKDIR/reporter-install-$variant.log" 2>&1; then
+      echo "reporter fixture prewarm failed ($variant):" >&2
+      cat "$WORKDIR/reporter-install-$variant.log" >&2
+      exit 1
+    fi
+  done
+
+  reporter_base_cmd() {
+    echo "env PERFSCALE_CACHE_DIR=$reporter_cache $BIN run -f $WORKDIR/yaml-reporter-log.yaml -c $(cfg "$VUS" "$REPORTER_DURATION") --quiet"
+  }
+  reporter_final_cmd() {
+    echo "env PERFSCALE_CACHE_DIR=$reporter_cache $BIN run -f $WORKDIR/yaml-reporter-log.yaml -c $WORKDIR/reporter-final.yaml --quiet"
+  }
+  reporter_lifecycle_cmd() {
+    echo "env PERFSCALE_CACHE_DIR=$reporter_cache $BIN run -f $WORKDIR/yaml-reporter-log.yaml -c $WORKDIR/reporter-lifecycle.yaml --quiet"
+  }
+
+  section "YAML reporter overhead (${VUS} VUs, ${REPORTER_DURATION})"
+  {
+    echo "| Scenario | Iterations | Iterations/s | Δ vs no reporter | CPU per iteration | Peak RSS |"
+    echo "|---|---:|---:|---:|---:|---:|"
+  } >>"$OUTPUT"
+  reporter_base_rps=0
+  for variant in base final lifecycle; do
+    echo "  $variant" >&2
+    measure "reporter-$variant" "$(reporter_${variant}_cmd)" reporter-text
+    [[ "$variant" == base ]] && reporter_base_rps="$rps"
+    cpu_us=$(cpu_per_req "$requests")
+    delta=$(awk "BEGIN{ if ($reporter_base_rps > 0) printf \"%+.1f%%\", ($rps / $reporter_base_rps - 1) * 100; else printf \"—\" }")
+    $METRICS append "$RESULTS_D/reporter.json" "$variant" \
+      requests="$requests" rps="$rps" cpu_us_per_iteration="$cpu_us" \
+      user_s="${T_USER_S:-0}" sys_s="${T_SYS_S:-0}" rss_mib="$T_RSS_MIB"
+    echo "| $variant | $requests | $rps | $delta | $cpu_us µs | $T_RSS |" >>"$OUTPUT"
+  done
+  {
+    echo
+    echo "_All rows execute the same request-less \`std/log@v1\` step with warm"
+    echo "WASM burn caches. \`base\` has no reporter; \`final\` adds a 0.1"
+    echo "final-only reporter, exposing the cost of constructing unused lifecycle"
+    echo "payloads; \`lifecycle\` adds a no-op 0.2 reporter and performs three"
+    echo "synchronous callbacks per iteration (\`onIteration\`, \`onStep\`,"
+    echo "\`onStdout\`). The no-op guest excludes reporter business logic and"
+    echo "artifact writes from the measurement._"
   } >>"$OUTPUT"
 fi
 

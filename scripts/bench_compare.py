@@ -26,6 +26,8 @@ ROW_METRICS = [
     ("yaml", "rps", True),
     ("tls", "rps", True),
     ("library", "rps", True),
+    ("reporter", "rps", True),
+    ("reporter", "cpu_us_per_iteration", False),
     ("grpc", "rps", True),
     ("graphql", "rps", True),
     ("db", "rps", True),

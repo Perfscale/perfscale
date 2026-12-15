@@ -1,0 +1,13 @@
+[package]
+name = "perfscale-lifecycle-reporter-benchmark"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+wit-bindgen = { version = "0.57.1", features = ["macros"] }
+
+[workspace]
