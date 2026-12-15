@@ -28,6 +28,7 @@ ROW_METRICS = [
     ("library", "rps", True),
     ("reporter", "rps", True),
     ("reporter", "cpu_us_per_iteration", False),
+    ("reporter", "dropped", False),
     ("grpc", "rps", True),
     ("graphql", "rps", True),
     ("db", "rps", True),

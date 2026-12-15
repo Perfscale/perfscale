@@ -3122,8 +3122,8 @@ if has_suite reporter && [[ "$HAS_REPORTERS" == 1 ]]; then
 
   section "YAML reporter overhead (${VUS} VUs, ${REPORTER_DURATION})"
   {
-    echo "| Scenario | Iterations | Iterations/s | Δ vs no reporter | CPU per iteration | Peak RSS |"
-    echo "|---|---:|---:|---:|---:|---:|"
+    echo "| Scenario | Iterations | Iterations/s | Δ vs no reporter | CPU per iteration | Dropped events | Peak RSS |"
+    echo "|---|---:|---:|---:|---:|---:|---:|"
   } >>"$OUTPUT"
   reporter_base_rps=0
   for variant in base final lifecycle; do
@@ -3131,21 +3131,23 @@ if has_suite reporter && [[ "$HAS_REPORTERS" == 1 ]]; then
     measure "reporter-$variant" "$(reporter_${variant}_cmd)" reporter-text
     [[ "$variant" == base ]] && reporter_base_rps="$rps"
     cpu_us=$(cpu_per_req "$requests")
+    dropped=$(sed -n 's/.*dropped \([0-9][0-9]*\) events under backpressure.*/\1/p' "$WORKDIR/time.$$" | tail -1)
+    dropped="${dropped:-0}"
     delta=$(awk "BEGIN{ if ($reporter_base_rps > 0) printf \"%+.1f%%\", ($rps / $reporter_base_rps - 1) * 100; else printf \"—\" }")
     $METRICS append "$RESULTS_D/reporter.json" "$variant" \
-      requests="$requests" rps="$rps" cpu_us_per_iteration="$cpu_us" \
+      requests="$requests" rps="$rps" cpu_us_per_iteration="$cpu_us" dropped="$dropped" \
       user_s="${T_USER_S:-0}" sys_s="${T_SYS_S:-0}" rss_mib="$T_RSS_MIB"
-    echo "| $variant | $requests | $rps | $delta | $cpu_us µs | $T_RSS |" >>"$OUTPUT"
+    echo "| $variant | $requests | $rps | $delta | $cpu_us µs | $dropped | $T_RSS |" >>"$OUTPUT"
   done
   {
     echo
     echo "_All rows execute the same request-less \`std/log@v1\` step with warm"
     echo "WASM burn caches. \`base\` has no reporter; \`final\` adds a 0.1"
     echo "final-only reporter, exposing the cost of constructing unused lifecycle"
-    echo "payloads; \`lifecycle\` adds a no-op 0.2 reporter and performs three"
-    echo "synchronous callbacks per iteration (\`onIteration\`, \`onStep\`,"
-    echo "\`onStdout\`). The no-op guest excludes reporter business logic and"
-    echo "artifact writes from the measurement._"
+    echo "payloads; \`lifecycle\` adds a no-op 0.2 reporter and queues three"
+    echo "callbacks per iteration (\`onIteration\`, \`onStep\`, \`onStdout\`)."
+    echo "The no-op guest excludes reporter business logic and artifact writes"
+    echo "from the measurement; dropped events expose queue backpressure._"
   } >>"$OUTPUT"
 fi
 
