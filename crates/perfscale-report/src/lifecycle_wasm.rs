@@ -234,6 +234,7 @@ pub fn start_run(
     configuration: Value,
     scenario: Value,
 ) -> Result<LifecycleSink, String> {
+    eprintln!("lifecycle start: begin {run_id}");
     let shards = std::thread::available_parallelism()
         .map(usize::from)
         .unwrap_or(1)
@@ -246,11 +247,13 @@ pub fn start_run(
         };
         let path = Path::new(module);
         let reporter = WasmReporter::load(path, reporter.with.output.as_deref())?;
+        eprintln!("lifecycle start: loaded {module}");
         if !reporter.is_lifecycle() {
             continue;
         }
         let output = reporter.output.clone();
         let mut session = LifecycleSession::new(&reporter, path, &output)?;
+        eprintln!("lifecycle start: instantiated {module}");
         let queues = Arc::new(
             (0..shards)
                 .map(|_| {
@@ -315,6 +318,7 @@ pub fn start_run(
     }
     let sink = LifecycleSink::new(registered, shards);
     crate::report::lifecycle_wasm::register_run(run_id, &sink);
+    eprintln!("lifecycle start: emitting onStart {run_id}");
     sink.emit(LifecycleEvent::json(
         "onStart",
         json!({
@@ -328,6 +332,7 @@ pub fn start_run(
             "scenario": scenario,
         }),
     ));
+    eprintln!("lifecycle start: complete {run_id}");
     Ok(sink)
 }
 

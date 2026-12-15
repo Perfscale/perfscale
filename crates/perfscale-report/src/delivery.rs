@@ -776,7 +776,7 @@ fn seal_prefix<Item>(
     let items: Vec<Item> = open.drain(..n).collect();
     let mut remaining = n as u64;
     let mut ids = std::collections::BTreeSet::new();
-    while remaining > 0 {
+    while remaining != 0 {
         let Some((id, front)) = open_snaps.front_mut() else {
             break;
         };
@@ -786,6 +786,7 @@ fn seal_prefix<Item>(
             open_snaps.pop_front();
         } else {
             *front -= remaining;
+            remaining = 0;
         }
     }
     (items, ids)
@@ -820,6 +821,42 @@ mod tests {
             disk_gate: None,
             network_gate: None,
             counters: None,
+        }
+    }
+
+    struct TestSink {
+        sent: Arc<AtomicU64>,
+    }
+
+    impl Sink for TestSink {
+        type Item = ();
+
+        fn reporter(&self) -> &str {
+            "test/sink"
+        }
+
+        fn encode(&mut self, _snap: &MetricSnapshot) -> Vec<Self::Item> {
+            Vec::new()
+        }
+
+        fn send<'a>(
+            &'a mut self,
+            _items: &'a [Self::Item],
+            _seq: u64,
+        ) -> crate::rt::BoxFuture<'a, PostOutcome> {
+            self.sent.fetch_add(1, Ordering::Relaxed);
+            Box::pin(async { PostOutcome::Delivered })
+        }
+    }
+
+    fn worker(cfg: DeliveryConfig) -> DeliveryWorker<TestSink> {
+        let queue = Arc::new(SnapshotQueue::new("test/sink".to_string(), 8));
+        DeliveryWorker {
+            sink: TestSink {
+                sent: Arc::new(AtomicU64::new(0)),
+            },
+            cfg,
+            queue,
         }
     }
 
@@ -952,6 +989,24 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn queue_notifications_wait_for_a_push_and_empty_tracks_pop() {
+        let queue = Arc::new(SnapshotQueue::new("test/notify".to_string(), 2));
+        assert!(queue.is_empty());
+        assert!(
+            crate::rt::time::timeout(Duration::from_millis(20), queue.notified())
+                .await
+                .is_err()
+        );
+        queue.push(sample_snapshot(1000, 1.0));
+        assert!(!queue.is_empty());
+        crate::rt::time::timeout(Duration::from_millis(100), queue.notified())
+            .await
+            .expect("push notification");
+        assert!(queue.pop().is_some());
+        assert!(queue.is_empty());
+    }
+
+    #[tokio::test]
     async fn retries_429_and_5xx_with_backoff_and_retry_after() {
         let server = MockServer::start().await;
         Mock::given(method("POST"))
@@ -979,6 +1034,41 @@ mod tests {
         assert_eq!(bodies.len(), 2, "429 → retry");
         assert_eq!(bodies[0]["seq"], 1);
         assert_eq!(bodies[1]["seq"], 1, "same seq across retries");
+    }
+
+    #[tokio::test]
+    async fn retry_without_a_hint_uses_exponential_backoff() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/api/v1/metrics"))
+            .respond_with(ResponseTemplate::new(200))
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/api/v1/metrics"))
+            .respond_with(ResponseTemplate::new(500))
+            .with_priority(1)
+            .up_to_n_times(2)
+            .mount(&server)
+            .await;
+        let cfg = DeliveryConfig {
+            retry: RetryPolicy {
+                max_attempts: 3,
+                backoff_min: Duration::from_millis(40),
+                backoff_max: Duration::from_millis(200),
+            },
+            ..test_cfg()
+        };
+        let (queue, _worker) = spawn_serve(&server, cfg, "test/backoff");
+        let started = crate::rt::Instant::now();
+        queue.push(sample_snapshot(1000, 1.0));
+        let requests = wait_requests(&server, 3, Duration::from_secs(3)).await;
+        assert_eq!(requests.len(), 3);
+        assert!(
+            started.elapsed() >= Duration::from_millis(110),
+            "40ms + 80ms backoff was not applied: {:?}",
+            started.elapsed()
+        );
     }
 
     #[tokio::test]
@@ -1100,6 +1190,72 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn final_flush_chunks_have_increasing_terminal_sequences() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/api/v1/metrics"))
+            .respond_with(ResponseTemplate::new(200))
+            .mount(&server)
+            .await;
+        let cfg = DeliveryConfig {
+            batch_size: 8,
+            ..test_cfg()
+        };
+        let (queue, worker) = spawn_serve(&server, cfg, "test/terminalseq");
+        let mut snap = sample_snapshot(1000, 4.0);
+        for name in ["b_lat", "c_lat"] {
+            snap.metrics.insert(
+                name.to_string(),
+                MetricAgg {
+                    kind: MetricKind::Sample,
+                    avg: 10.0,
+                    min: 1.0,
+                    max: 50.0,
+                    p50: 8.0,
+                    p90: 20.0,
+                    p95: 30.0,
+                    p99: 40.0,
+                    count: 2.0,
+                    rate: 0.0,
+                },
+            );
+        }
+        queue.push(snap);
+        queue.close();
+        crate::rt::time::timeout(Duration::from_secs(5), worker)
+            .await
+            .expect("terminal chunks flush")
+            .unwrap();
+        let requests = server.received_requests().await.unwrap_or_default();
+        let seqs: Vec<u64> = bodies(&requests)
+            .iter()
+            .map(|body| body["seq"].as_u64().unwrap())
+            .filter(|seq| *seq > u64::MAX / 2)
+            .collect();
+        assert_eq!(seqs, [u64::MAX - 3, u64::MAX - 2, u64::MAX - 1]);
+    }
+
+    #[tokio::test]
+    async fn final_flush_with_no_encoded_items_sends_nothing() {
+        let sent = Arc::new(AtomicU64::new(0));
+        let queue = Arc::new(SnapshotQueue::new("test/emptyflush".to_string(), 8));
+        let worker = spawn(
+            TestSink {
+                sent: Arc::clone(&sent),
+            },
+            test_cfg(),
+            Arc::clone(&queue),
+        );
+        queue.push(sample_snapshot(1000, 1.0));
+        queue.close();
+        crate::rt::time::timeout(Duration::from_secs(5), worker)
+            .await
+            .expect("empty final flush")
+            .unwrap();
+        assert_eq!(sent.load(Ordering::Relaxed), 0);
+    }
+
+    #[tokio::test]
     async fn final_flush_is_bounded_by_final_timeout() {
         // An unroutable target: every connect stalls; the drain must end
         // within final_timeout (plus slack), never hanging the run.
@@ -1207,6 +1363,28 @@ mod tests {
             .find(|s| s["metric"] == "http_req_duration_count")
             .unwrap();
         assert_eq!(lat_count["value"], 3.0);
+    }
+
+    #[test]
+    fn cpu_limit_and_every_resource_gate_participate_in_delivery_gating() {
+        let mut cfg = test_cfg();
+        cfg.cpu_gate = Some((0.0, Arc::new(|| Some(100.0))));
+        assert!(!worker(cfg).delivery_gated());
+        let mut cfg = test_cfg();
+        cfg.cpu_gate = Some((90.0, Arc::new(|| Some(89.0))));
+        assert!(!worker(cfg).delivery_gated());
+
+        for resource in ["ram", "disk", "network"] {
+            let mut cfg = test_cfg();
+            cfg.cpu_gate = Some((90.0, Arc::new(|| Some(10.0))));
+            let gate = ResourceGate::new(80.0, || Some(90.0));
+            match resource {
+                "ram" => cfg.ram_gate = Some(gate),
+                "disk" => cfg.disk_gate = Some(gate),
+                _ => cfg.network_gate = Some(gate),
+            }
+            assert!(worker(cfg).delivery_gated(), "{resource} gate must pause");
+        }
     }
 
     #[test]
@@ -1585,5 +1763,28 @@ mod tests {
         // The final flush discards the parked third batch — still the same
         // snapshot, still counted once.
         assert_eq!(counters.get(DROPPED_SNAPSHOTS_METRIC, reporter), 1);
+    }
+
+    #[test]
+    fn seal_prefix_preserves_partial_snapshot_counts() {
+        let mut open = (0..20).collect::<Vec<_>>();
+        let mut snapshots = VecDeque::from([
+            (("run-a".to_string(), 1000), 12),
+            (("run-b".to_string(), 2000), 8),
+        ]);
+        let (first, first_ids) = seal_prefix(&mut open, &mut snapshots, 8);
+        assert_eq!(first, (0..8).collect::<Vec<_>>());
+        assert_eq!(first_ids.len(), 1);
+        assert_eq!(snapshots.front().unwrap().1, 4);
+
+        let (second, second_ids) = seal_prefix(&mut open, &mut snapshots, 8);
+        assert_eq!(second, (8..16).collect::<Vec<_>>());
+        assert_eq!(second_ids.len(), 2);
+        assert_eq!(snapshots.front().unwrap().1, 4);
+
+        let (third, _) = seal_prefix(&mut open, &mut snapshots, 4);
+        assert_eq!(third, (16..20).collect::<Vec<_>>());
+        assert!(open.is_empty());
+        assert!(snapshots.is_empty());
     }
 }
