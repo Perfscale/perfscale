@@ -127,7 +127,10 @@ mod tests {
     #[test]
     fn ram_reader_returns_a_host_percentage() {
         let percentage = RamReader::new().sample().expect("host memory is readable");
-        assert!((0.0..=100.0).contains(&percentage));
+        let mut system = sysinfo::System::new();
+        system.refresh_memory();
+        let expected = usage_percent(system.used_memory(), system.total_memory()).unwrap();
+        assert!((percentage - expected).abs() < 1.0);
     }
 
     #[test]
@@ -135,11 +138,22 @@ mod tests {
         let reader = DiskReader::new(".");
         if cfg!(any(target_os = "linux", target_os = "macos")) {
             let percentage = reader.sample().expect("working filesystem is readable");
-            assert!((0.0..=100.0).contains(&percentage));
             let direct = reader
                 .sample_at(&reader.path.clone())
                 .expect("direct filesystem read");
-            assert!((0.0..=100.0).contains(&direct));
+            let disks = sysinfo::Disks::new_with_refreshed_list();
+            let disk = disks
+                .iter()
+                .filter(|disk| reader.path.starts_with(disk.mount_point()))
+                .max_by_key(|disk| disk.mount_point().as_os_str().len())
+                .unwrap();
+            let expected = usage_percent(
+                disk.total_space() - disk.available_space(),
+                disk.total_space(),
+            )
+            .unwrap();
+            assert!((percentage - expected).abs() < 0.01);
+            assert!((direct - expected).abs() < 0.01);
         }
     }
 
