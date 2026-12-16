@@ -79,6 +79,9 @@ Sibling workspace crates keep extension contracts independent from the engine:
 - **`perfscale-metrics`** — metric definitions, typed metric batches, request
   timings and cumulative aggregate wire types. It has no engine or runtime
   dependency.
+- **`perfscale-report`** — bounded reporter delivery, CPU/RAM/disk/network
+  gates, streaming exporters and the WASM lifecycle runtime. Core retains the
+  shared config, snapshot, `report@v1` and lifecycle-event contracts.
 - **`perfscale-step`** — `ActionOutput`, `LogTag` and `HttpSample`, including
   a typed view of the metrics exported by a step. The engine re-exports these
   types, so existing action implementations remain source-compatible.

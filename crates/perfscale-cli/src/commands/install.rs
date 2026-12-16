@@ -154,7 +154,7 @@ fn burn_reporters(collected: Vec<CollectedReporter>) {
         if !seen.insert(rep.module.clone()) {
             continue;
         }
-        match perfscale_core::report::wasm::burn_module(Path::new(&rep.module)) {
+        match perfscale_report::wasm::burn_module(Path::new(&rep.module)) {
             Ok(()) => println!("burned reporter {}", rep.module),
             Err(e) => warn_on_burn_failure(&rep.module, Err(e)),
         }

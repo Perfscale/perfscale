@@ -395,12 +395,30 @@
           "format": "double",
           "type": "number"
         },
+        "max_disk_percent": {
+          "default": 0.0,
+          "description": "Disk gate: pause delivery at or above this filesystem utilization. `0` disables the gate.",
+          "format": "double",
+          "type": "number"
+        },
+        "max_network_mbps": {
+          "default": 0.0,
+          "description": "Network gate: pause delivery at or above this combined host throughput in megabits per second. `0` disables the gate.",
+          "format": "double",
+          "type": "number"
+        },
         "max_pending": {
           "default": 24,
           "description": "Bounded backlog for the legacy serve stream: overflow drops the OLDEST snapshot/batch and counts it in `perfscale_report_dropped_snapshots_total` (default 24).",
           "format": "uint",
           "minimum": 0.0,
           "type": "integer"
+        },
+        "max_ram_percent": {
+          "default": 0.0,
+          "description": "RAM gate: pause delivery at or above this host memory utilization. `0` disables the gate.",
+          "format": "double",
+          "type": "number"
         },
         "reporters": {
           "description": "End-of-run reporters (issue #9): `[{ use: \"std/report/json@v1\", with: { path: out.json } }]` — the same `use:`/`with:` shape as steps. Validated fail-fast at lint and before the run starts.",
@@ -456,6 +474,10 @@
             "integer",
             "null"
           ]
+        },
+        "trace": {
+          "description": "Opt in to lifecycle tracing for a WASM reporter. Off by default: the component receives only the final `report@v1` document.",
+          "type": "boolean"
         },
         "use": {
           "description": "Reporter id: `std/report/json@v1`, `std/report/junit@v1`, `std/report/html@v1`, `std/report/serve@v1`, `std/report/prometheus-rw@v1`, `std/report/otel@v1`, or `wasm:./path/to/reporter.wasm`.",

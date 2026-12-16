@@ -561,7 +561,7 @@ impl Sink for PromRwSink {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::report::delivery;
+    use crate::delivery;
     use crate::report::stream::BucketCount;
     use crate::step::thresholds::MetricAgg;
 
@@ -784,7 +784,7 @@ mod wire_tests {
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
     use super::*;
-    use crate::report::delivery::{self, DeliveryConfig, RetryPolicy, SnapshotQueue};
+    use crate::delivery::{self, DeliveryConfig, RetryPolicy, SnapshotQueue};
     use crate::report::stream::BucketCount;
     use crate::step::thresholds::MetricAgg;
 
@@ -866,6 +866,9 @@ mod wire_tests {
             retry: RetryPolicy::default(),
             final_timeout: Duration::from_secs(5),
             cpu_gate: None,
+            ram_gate: None,
+            disk_gate: None,
+            network_gate: None,
             counters: None,
         };
         let queue = Arc::new(SnapshotQueue::new("test/promrw".to_string(), 8));
@@ -983,6 +986,9 @@ mod wire_tests {
             retry: RetryPolicy::default(),
             final_timeout: Duration::from_secs(5),
             cpu_gate: None,
+            ram_gate: None,
+            disk_gate: None,
+            network_gate: None,
             counters: None,
         };
         let queue = Arc::new(SnapshotQueue::new("test/promnative".to_string(), 8));
@@ -1067,6 +1073,9 @@ mod wire_tests {
             },
             final_timeout: Duration::from_secs(5),
             cpu_gate: None,
+            ram_gate: None,
+            disk_gate: None,
+            network_gate: None,
             counters: None,
         };
         let queue = Arc::new(SnapshotQueue::new("test/promretry".to_string(), 8));
@@ -1128,6 +1137,9 @@ mod wire_tests {
             retry: RetryPolicy::default(),
             final_timeout: Duration::from_secs(5),
             cpu_gate: None,
+            ram_gate: None,
+            disk_gate: None,
+            network_gate: None,
             counters: None,
         };
         let queue = Arc::new(SnapshotQueue::new("test/unified".to_string(), 8));
@@ -1227,6 +1239,9 @@ mod wire_tests {
             retry: RetryPolicy::default(),
             final_timeout: Duration::from_secs(5),
             cpu_gate: None,
+            ram_gate: None,
+            disk_gate: None,
+            network_gate: None,
             counters: Some(Arc::clone(&counters)),
         };
         let queue = Arc::new(SnapshotQueue::new("test/dropcounter".to_string(), 8));

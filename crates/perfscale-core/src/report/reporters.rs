@@ -57,6 +57,11 @@ pub struct ReporterConfig {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub during_run: bool,
 
+    /// Opt in to lifecycle tracing for a WASM reporter. Off by default:
+    /// the component receives only the final `report@v1` document.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub trace: bool,
+
     /// Snapshot/flush interval for this reporter in milliseconds (default
     /// the run-level `report.interval_ms`, clamped to ≥
     /// [`crate::report::MIN_INTERVAL_MS`] at use).
@@ -392,6 +397,12 @@ pub fn validate_reporters(reporters: &[ReporterConfig]) -> Result<(), String> {
 
 /// Capability and destination checks for one built-in reporter.
 fn validate_builtin_reporter(r: &ReporterConfig, kind: ReporterKind) -> Result<(), String> {
+    if r.trace {
+        return Err(format!(
+            "reporter '{}': `trace` only applies to WASM reporters",
+            r.use_
+        ));
+    }
     let caps = kind.capabilities();
     if r.during_run && !caps.stream {
         return Err(format!(
@@ -537,6 +548,29 @@ fn validate_delivery_knobs(r: &ReporterConfig) -> Result<(), String> {
 /// guest writes via `emit-file`), `during_run` does not apply (WASM
 /// reporters are final-only), and the module must exist, compile and export
 /// the `perfscale:reporter` world before the run starts.
+type WasmValidator = fn(&ReporterConfig, &str) -> Result<(), String>;
+static WASM_VALIDATOR: std::sync::OnceLock<WasmValidator> = std::sync::OnceLock::new();
+
+pub fn register_wasm_validator(validator: WasmValidator) {
+    let _ = WASM_VALIDATOR.set(validator);
+}
+
+pub fn validate_wasm_module(module: &str) -> Result<(), String> {
+    validate_wasm_reporter(
+        &ReporterConfig {
+            use_: format!("wasm:{module}"),
+            during_run: false,
+            trace: false,
+            interval_ms: None,
+            labels: Map::new(),
+            max_series: None,
+            max_samples: None,
+            with: ReporterWith::default(),
+        },
+        module,
+    )
+}
+
 fn validate_wasm_reporter(r: &ReporterConfig, module: &str) -> Result<(), String> {
     if r.with.path.is_some() || r.with.url.is_some() {
         return Err(format!(
@@ -550,24 +584,20 @@ fn validate_wasm_reporter(r: &ReporterConfig, module: &str) -> Result<(), String
             r.use_
         ));
     }
-    wasm_module_check(&r.use_, module)
-}
-
-/// The module exists, compiles and exports the `perfscale:reporter` world.
-/// Without the `wasm-libs` feature a `wasm:` reporter is unsupported.
-#[cfg(feature = "wasm-libs")]
-fn wasm_module_check(use_: &str, module: &str) -> Result<(), String> {
-    crate::report::wasm::WasmReporter::check(std::path::Path::new(module))
-        .map_err(|e| format!("reporter '{use_}': {e}"))
-}
-
-/// The module exists, compiles and exports the `perfscale:reporter` world.
-/// Without the `wasm-libs` feature a `wasm:` reporter is unsupported.
-#[cfg(not(feature = "wasm-libs"))]
-fn wasm_module_check(use_: &str, _module: &str) -> Result<(), String> {
-    Err(format!(
-        "reporter '{use_}': WASM reporters need the `wasm-libs` feature, which this build lacks"
-    ))
+    match WASM_VALIDATOR.get() {
+        Some(validate) => validate(r, module),
+        None => {
+            #[cfg(feature = "wasm-libs")]
+            return std::fs::read(module).map(|_| ()).map_err(|error| {
+                format!("reporter '{}': failed to read {module}: {error}", r.use_)
+            });
+            #[cfg(not(feature = "wasm-libs"))]
+            return Err(format!(
+                "reporter '{}': WASM reporters need the `wasm-libs` feature",
+                r.use_
+            ));
+        }
+    }
 }
 
 #[cfg(test)]
@@ -578,6 +608,7 @@ mod tests {
         ReporterConfig {
             use_: use_.into(),
             during_run: false,
+            trace: false,
             interval_ms: None,
             labels: Map::new(),
             max_series: None,
@@ -612,6 +643,13 @@ mod tests {
             },
         ];
         assert!(validate_reporters(&ok).is_ok());
+        let traced_builtin = vec![ReporterConfig {
+            trace: true,
+            ..builtin("std/report/json@v1")
+        }];
+        assert!(validate_reporters(&traced_builtin)
+            .unwrap_err()
+            .contains("`trace` only applies to WASM"));
 
         let bad_use = vec![ReporterConfig {
             with: ReporterWith {

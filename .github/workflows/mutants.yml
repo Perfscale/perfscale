@@ -12,7 +12,7 @@ permissions:
 jobs:
   mutants:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -20,7 +20,10 @@ jobs:
           - crates/perfscale-core/src/step/mod.rs
           - crates/perfscale-core/src/step/db/tpc.rs
           - crates/perfscale-core/src/step/http3.rs
-        shard: [0/4, 1/4, 2/4, 3/4]
+          - crates/perfscale-report/src/lifecycle_wasm.rs
+          - crates/perfscale-report/src/delivery.rs
+          - crates/perfscale-report/src/resources.rs
+        shard: [0/8, 1/8, 2/8, 3/8, 4/8, 5/8, 6/8, 7/8]
     steps:
       - uses: actions/checkout@v5
         with:
@@ -28,13 +31,23 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: 1.99.0
+          targets: wasm32-wasip2
       - uses: Swatinem/rust-cache@v2
         env:
           CACHE_ON_FAILURE: "true"
       - uses: taiki-e/install-action@v2
         with:
-          tool: cargo-mutants
+          tool: cargo-mutants,cargo-nextest
+      - name: Build the lifecycle reporter fixture
+        if: matrix.file == 'crates/perfscale-report/src/lifecycle_wasm.rs'
+        run: cargo build --manifest-path crates/perfscale-library-sdk/examples/lifecycle-reporter/Cargo.toml --target wasm32-wasip2 --release
       - name: Test mutants in ${{ matrix.file }} shard ${{ matrix.shard }}
         env:
           CARGO_BUILD_JOBS: "2"
-        run: cargo mutants -p perfscale-core --file "${{ matrix.file }}" --shard "${{ matrix.shard }}" -j 2 --timeout 30 --build-timeout 600 --no-times -- --lib
+          PERFSCALE_LIFECYCLE_FIXTURE: ${{ github.workspace }}/crates/perfscale-library-sdk/examples/lifecycle-reporter/target/wasm32-wasip2/release/perfscale_lifecycle_reporter_example.wasm
+        run: |
+          package=perfscale-core
+          if [[ "${{ matrix.file }}" == crates/perfscale-report/* ]]; then
+            package=perfscale-report
+          fi
+          cargo mutants -p "$package" --file "${{ matrix.file }}" --shard "${{ matrix.shard }}" -j 2 --baseline skip --test-tool nextest --timeout 600 --build-timeout 2400 --no-times -- --all-features --lib

@@ -2915,6 +2915,7 @@ dependencies = [
  "http-body-util",
  "mimalloc",
  "perfscale-core",
+ "perfscale-report",
  "predicates",
  "prost",
  "pulldown-cmark",
@@ -2978,6 +2979,7 @@ dependencies = [
  "memchr",
  "perfscale-connection",
  "perfscale-metrics",
+ "perfscale-queue",
  "perfscale-step",
  "perfscale-transport",
  "plist",
@@ -3038,6 +3040,43 @@ dependencies = [
  "hdrhistogram",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "perfscale-queue"
+version = "0.37.0"
+
+[[package]]
+name = "perfscale-report"
+version = "0.37.0"
+dependencies = [
+ "bytes",
+ "futures-util",
+ "http",
+ "http-body",
+ "http-body-util",
+ "perfscale-core",
+ "perfscale-metrics",
+ "perfscale-queue",
+ "prost",
+ "prost-types",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2",
+ "snap",
+ "sysinfo",
+ "tempfile",
+ "tokio",
+ "tokio-stream",
+ "tonic",
+ "tower",
+ "tracing",
+ "uuid",
+ "wasmtime",
+ "wasmtime-wasi",
+ "wasmtime-wasi-http",
+ "wiremock",
 ]
 
 [[package]]

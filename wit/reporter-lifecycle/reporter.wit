@@ -1,0 +1,28 @@
+// perfscale lifecycle reporter ABI, version 0.2.
+// The 0.1 end-of-run world remains supported; lifecycle components export all
+// events below and keep one instance for the whole run.
+package perfscale:reporter@0.2.0;
+
+interface host {
+    emit-file: func(name: string, contents: string) -> result<_, string>;
+}
+
+interface reporter {
+    on-report: func(report-json: string, config-json: string) -> result<string, string>;
+}
+
+interface lifecycle {
+    on-start: func(event-json: string) -> result<_, string>;
+    on-before: func(event-json: string) -> result<_, string>;
+    on-iteration: func(event-json: string) -> result<_, string>;
+    on-step: func(event-json: string) -> result<_, string>;
+    on-stdout: func(event-json: string) -> result<_, string>;
+    on-error: func(event-json: string) -> result<_, string>;
+    on-after: func(event-json: string) -> result<_, string>;
+}
+
+world perfscale-lifecycle-reporter {
+    import host;
+    export reporter;
+    export lifecycle;
+}

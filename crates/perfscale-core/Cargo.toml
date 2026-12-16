@@ -11,6 +11,7 @@ description = "Generic load-testing engine for perfscale: k6/locust runners, nat
 # ws/gRPC/DB handles under minted Connection IDs).
 perfscale-connection = { path = "../perfscale-connection" }
 perfscale-metrics = { path = "../perfscale-metrics" }
+perfscale-queue = { path = "../perfscale-queue" }
 perfscale-step = { path = "../perfscale-step" }
 perfscale-transport = { path = "../perfscale-transport" }
 

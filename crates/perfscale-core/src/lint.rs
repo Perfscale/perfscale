@@ -501,12 +501,15 @@ const CONFIG_TOP_FIELDS: [&str; 18] = [
     "inputs",
     "import",
 ];
-const REPORT_FIELDS: [&str; 8] = [
+const REPORT_FIELDS: [&str; 11] = [
     "url",
     "during_run",
     "interval_ms",
     "batch_size",
     "max_cpu_percent",
+    "max_ram_percent",
+    "max_disk_percent",
+    "max_network_mbps",
     "max_pending",
     "reporters",
     "labels",
@@ -1173,18 +1176,8 @@ fn lint_config_fields(value: &Value, issues: &mut Vec<LintIssue>) {
     }
 }
 
-/// Module loadability check for `wasm:` reporters at lint time. Without the
-/// `wasm-libs` feature a WASM reporter is unsupported at all.
-#[cfg(feature = "wasm-libs")]
 fn wasm_reporter_module_check(module: &str) -> Result<(), String> {
-    crate::report::wasm::WasmReporter::check(std::path::Path::new(module))
-}
-
-/// Module loadability check for `wasm:` reporters at lint time. Without the
-/// `wasm-libs` feature a WASM reporter is unsupported at all.
-#[cfg(not(feature = "wasm-libs"))]
-fn wasm_reporter_module_check(_module: &str) -> Result<(), String> {
-    Err("WASM reporters need the `wasm-libs` feature, which this build lacks".into())
+    crate::report::reporters::validate_wasm_module(module)
 }
 
 /// Fail-fast linting of the config's `report.reporters` block (issue #9):/// unknown reporter ids, unknown `with` keys, and a missing destination
