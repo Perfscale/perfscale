@@ -50,4 +50,4 @@ jobs:
           if [[ "${{ matrix.file }}" == crates/perfscale-report/* ]]; then
             package=perfscale-report
           fi
-          cargo mutants -p "$package" --file "${{ matrix.file }}" --shard "${{ matrix.shard }}" -j 2 --timeout 300 --build-timeout 2400 --no-times -- --all-features --lib -- --test-threads=1
+          cargo mutants -p "$package" --file "${{ matrix.file }}" --shard "${{ matrix.shard }}" -j 2 --timeout 600 --build-timeout 2400 --no-times -- --all-features --lib -- --test-threads=1
