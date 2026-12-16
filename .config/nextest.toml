@@ -1,2 +1,2 @@
 [profile.default]
-slow-timeout = { period = "30s", terminate-after = "60s" }
+slow-timeout = { period = "30s", terminate-after = 60 }
