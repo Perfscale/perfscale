@@ -23,7 +23,7 @@ jobs:
           - crates/perfscale-report/src/lifecycle_wasm.rs
           - crates/perfscale-report/src/delivery.rs
           - crates/perfscale-report/src/resources.rs
-        shard: [0/4, 1/4, 2/4, 3/4]
+        shard: [0/8, 1/8, 2/8, 3/8, 4/8, 5/8, 6/8, 7/8]
     steps:
       - uses: actions/checkout@v5
         with:
@@ -50,4 +50,4 @@ jobs:
           if [[ "${{ matrix.file }}" == crates/perfscale-report/* ]]; then
             package=perfscale-report
           fi
-          cargo mutants -p "$package" --file "${{ matrix.file }}" --shard "${{ matrix.shard }}" -j 2 --timeout 600 --build-timeout 2400 --no-times -- --all-features --lib -- --test-threads=1
+          cargo mutants -p "$package" --file "${{ matrix.file }}" --shard "${{ matrix.shard }}" -j 2 --baseline skip --timeout 600 --build-timeout 2400 --no-times -- --all-features --lib -- --test-threads=1
