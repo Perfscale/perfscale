@@ -37,7 +37,7 @@ jobs:
           CACHE_ON_FAILURE: "true"
       - uses: taiki-e/install-action@v2
         with:
-          tool: cargo-mutants
+          tool: cargo-mutants,cargo-nextest
       - name: Build the lifecycle reporter fixture
         if: matrix.file == 'crates/perfscale-report/src/lifecycle_wasm.rs'
         run: cargo build --manifest-path crates/perfscale-library-sdk/examples/lifecycle-reporter/Cargo.toml --target wasm32-wasip2 --release
@@ -50,4 +50,4 @@ jobs:
           if [[ "${{ matrix.file }}" == crates/perfscale-report/* ]]; then
             package=perfscale-report
           fi
-          cargo mutants -p "$package" --file "${{ matrix.file }}" --shard "${{ matrix.shard }}" -j 2 --baseline skip --timeout 600 --build-timeout 2400 --no-times -- --all-features --lib -- --test-threads=1
+          cargo mutants -p "$package" --file "${{ matrix.file }}" --shard "${{ matrix.shard }}" -j 2 --baseline skip --test-tool nextest --timeout 600 --build-timeout 2400 --no-times -- --all-features --lib
