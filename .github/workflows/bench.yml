@@ -593,3 +593,47 @@ jobs:
             specjbb-artifacts/
             renaissance-artifacts/
           retention-days: 90
+
+  report:
+    needs: bench
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: bench-report-*
+          path: all-bench
+          merge-multiple: false
+      - name: Aggregate stage reports
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          combined = {}
+          reports = []
+          for results in sorted(Path('all-bench').glob('*/bench-results.json')):
+              stage = results.parent.name.removeprefix('bench-report-')
+              data = json.loads(results.read_text())
+              for key, value in data.items():
+                  if key == 'meta':
+                      combined.setdefault('stages', {})[stage] = value
+                  elif key == 'criterion':
+                      combined[key] = value
+                  else:
+                      combined[key] = value
+              report = results.parent / 'bench-report.md'
+              if report.exists():
+                  reports.append(f'## Stage: {stage}\n\n{report.read_text()}')
+          Path('bench-results.json').write_text(json.dumps(combined, indent=2) + '\n')
+          Path('bench-report.md').write_text('\n\n'.join(reports))
+          PY
+          cat bench-report.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v5
+        with:
+          name: bench-report
+          path: |
+            bench-report.md
+            bench-results.json
+          retention-days: 90
