@@ -1,0 +1,49 @@
+---
+title: Arrival-rate workloads
+description: Maintain a fixed request rate and diagnose open-model saturation
+section: Guides
+sectionOrder: 4
+order: 4
+---
+
+## Fixed offered load
+
+```yaml
+steps:
+  - name: checkout
+    use: std/http@v1
+    with:
+      method: POST
+      url: https://api.example.com/checkout
+      json: { sku: "book", quantity: 1 }
+config:
+  arrival:
+    max_vus: 256
+    pre_allocated_vus: 32
+    stages:
+      - { duration: 30s, rate: 100 }
+      - { duration: 2m, rate: 1000 }
+      - { duration: 30s, rate: 0 }
+after:
+  - name: open-model SLO
+    use: std/thresholds@v1
+    with:
+      http_req_failed: ["rate<0.01"]
+      http_req_duration: ["p95<400"]
+      dropped_iterations: ["count==0"]
+```
+
+The engine offers 100 requests/s during warm-up, 1000 requests/s during the
+measurement window, then stops. If responses slow down, new iterations are
+still offered on schedule instead of disappearing into a closed VU loop.
+
+## Read saturation correctly
+
+- **RPS below offered rate** means the target or generator cannot keep up.
+- **Non-zero `dropped_iterations`** means all `max_vus` workers were busy.
+- **Growing `engine_arrival_queue_wait_ms`** shows permits waiting for workers.
+- **Growing p95/p99 without drops** means latency is degrading before collapse.
+
+Increase `max_vus` only after checking the target's own CPU, queue, database
+and connection limits. A larger generator pool can turn a healthy backlog into
+an outage.

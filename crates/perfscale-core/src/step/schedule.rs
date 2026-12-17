@@ -574,6 +574,60 @@ mod tests {
         assert_eq!(cfg.resolve_schedule().unwrap().total_secs(), 120.0);
     }
 
+    #[test]
+    fn lerp_handles_empty_segments() {
+        let segments: Vec<Segment<f64>> = Vec::new();
+        assert_eq!(lerp_segments(&segments, 1.0), 0.0);
+    }
+
+    #[test]
+    fn lerp_clamps_before_start_and_after_end() {
+        let segments = [Segment {
+            end_secs: 2.0,
+            from: 10.0,
+            to: 20.0,
+        }];
+        assert_eq!(lerp_segments(&segments, -1.0), 10.0);
+        assert_eq!(lerp_segments(&segments, 10.0), 20.0);
+    }
+
+    #[test]
+    fn descending_ramp_interpolates_midpoint() {
+        let segments = [Segment {
+            end_secs: 2.0,
+            from: 100.0,
+            to: 0.0,
+        }];
+        assert_eq!(lerp_segments(&segments, 1.0), 50.0);
+    }
+
+    #[test]
+    fn zero_length_segment_uses_target() {
+        let segments = [
+            Segment {
+                end_secs: 0.0,
+                from: 1.0,
+                to: 5.0,
+            },
+            Segment {
+                end_secs: 1.0,
+                from: 5.0,
+                to: 10.0,
+            },
+        ];
+        assert_eq!(lerp_segments(&segments, 0.0), 5.0);
+    }
+
+    #[test]
+    fn arrival_zero_rate_has_no_dispatch_budget() {
+        let segments = [Segment {
+            end_secs: 10.0,
+            from: 0.0,
+            to: 0.0,
+        }];
+        assert!(dispatch_all(&segments).is_empty());
+    }
+
     // -----------------------------------------------------------------
     // Sub-second durations (issue #2)
     // -----------------------------------------------------------------

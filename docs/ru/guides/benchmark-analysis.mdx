@@ -1,0 +1,45 @@
+---
+title: Анализ результатов benchmark
+description: Как читать RPS, latency, ошибки и ресурсы без неправильных сравнений
+section: Руководства
+sectionOrder: 4
+order: 7
+---
+
+## Начинайте с корректности
+
+Большее число запросов не означает более быстрый движок. Сначала проверьте:
+
+- error rate и failed checks;
+- достигнутый RPS относительно заданного;
+- dropped iterations и timeouts;
+- p50, p95 и p99;
+- здоровье parser и полноту отчёта.
+
+Затем сравните CPU, RSS и число соединений при одинаковой нагрузке. Рост RPS
+с 14% ошибок — это не улучшение, а неуспешный сценарий.
+
+## Сравнивайте одинаковые условия
+
+Фиксируйте цель, длительность, VU или arrival model, payload, TLS и класс
+runner. Dedicated VU connections и shared pools отвечают на разные вопросы
+ёмкости. Closed-model VU RPS нельзя напрямую сравнивать с open-model arrival RPS.
+
+Renaissance измеряет benchmark operations/s, а не HTTP RPS. Reporter throughput
+описывает pipeline отчётности, а не ёмкость цели. Request-weighted geo latency
+является приближением, а не точной общей гистограммой.
+
+## Смотрите тренды
+
+Один запуск может быть шумным. Сравнивайте ежедневные результаты с последним
+успешным запуском. Причины для разбора:
+
+- RPS упал более чем на 15%;
+- p95/p99 выросли более чем на 15%;
+- появился новый класс ошибок;
+- выросли CPU per request или RSS;
+- увеличиваются queue wait и dropped samples.
+
+OSS benchmark запускает независимые `core`, `protocols`, `data` и `heavy`
+stages. Каждый stage хранит собственное сравнение, а финальный `report` job
+объединяет их в общий artifact `bench-report`.

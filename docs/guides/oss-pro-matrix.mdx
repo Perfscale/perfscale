@@ -1,0 +1,45 @@
+---
+title: OSS and Pro feature matrix
+description: Compare platform capabilities and protocol support
+section: Guides
+sectionOrder: 4
+order: 2
+---
+
+## Platform
+
+| Capability | OSS | Pro |
+|---|:---:|:---:|
+| CLI, native engine and YAML workflows | ✓ | ✓ |
+| k6, JMeter and Locust | ✓ | ✓ |
+| Fixed, stages and arrival-rate profiles | ✓ | ✓ |
+| Thresholds and JSON/JUnit/HTML/Arrow reports | ✓ | ✓ |
+| WASM engine and libraries | ✓ | ✓ |
+| Kubernetes Jobs and CronJobs | ✓ | ✓ |
+| perfscaled agents and Controlplane | — | ✓ |
+| Coordinated geo runs and disconnect resume | — | ✓ |
+| OTP/2FA, passkeys and workspace MFA | — | ✓ |
+| Kubernetes and SNMP/LLDP topology graph | — | ✓ |
+
+## Protocols
+
+| Workload | OSS | Pro |
+|---|---|---|
+| HTTP/1.1, HTTP/2, HTTP/3 | `std/http@v1` | same |
+| WebSocket | `std/ws-*@v1` | same |
+| GraphQL | `std/graphql@v1` | same |
+| gRPC unary and streaming | `std/grpc-*@v1` | same |
+| TCP and UDP | `std/tcp*@v1`, `std/udp*@v1` | same |
+| PostgreSQL, MySQL, SQLite | `std/db-*@v1` | same |
+| NATS core | `std/pubsub@v1` | same |
+| Kafka, MQTT and Redis pub/sub | — | `std/pubsub@v1` |
+| Redis shared state | — | `std/*shared_variable@v1` with `driver: redis` |
+| SOAP and WSDL | — | `pro/soap*@v1` |
+| FIX | — | `pro/fix*@v1` |
+| SignalR | — | `pro/signalr-*@v1` |
+| WebRTC | — | `pro/webrtc-*@v1` |
+| Extended LLM/GPU metrics | — | Pro LLM modules |
+
+Use OSS for local development, CI and scheduled Jobs. Choose Pro for regional
+agents, centralized workspaces and additional protocols. Native YAML scenarios
+can usually be reused unchanged between the two editions.
