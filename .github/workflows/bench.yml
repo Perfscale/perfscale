@@ -112,8 +112,29 @@ env:
   RENAISSANCE_SHA256: "75c5cb7503f4d808f6cbf2ea32ffc41dc02cc8560854c94bbbe4bedc7553e6f6"
 
 jobs:
-  bench:
+  stages:
     runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.groups.outputs.matrix }}
+    steps:
+      - id: groups
+        env:
+          CUSTOM_SUITES: ${{ github.event.inputs.suites }}
+        run: |
+          if [ -n "$CUSTOM_SUITES" ]; then
+            groups='[{"id":"custom","suites":"'"$CUSTOM_SUITES"'"}]'
+          else
+            groups='[{"id":"core","suites":"overhead throughput startup scaling saturation latency yaml ws boundary tls library reporter"},{"id":"protocols","suites":"grpc raw http2 http3 tpc graphql"},{"id":"data","suites":"db pubsub sharedvars sourceips"},{"id":"heavy","suites":"renaissance llm"}]'
+          fi
+          echo "matrix=$groups" >> "$GITHUB_OUTPUT"
+
+  bench:
+    needs: stages
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.stages.outputs.matrix) }}
+    name: ${{ matrix.id }}
     services:
       # db suite target (BENCH_PG_DSN default matches this).
       postgres:
@@ -504,7 +525,7 @@ jobs:
           VUS: ${{ github.event.inputs.vus || '10' }}
           DURATION: ${{ github.event.inputs.duration || '30s' }}
           RUNS: ${{ github.event.inputs.runs || '5' }}
-          SUITES: ${{ github.event.inputs.suites || 'overhead throughput startup scaling saturation latency yaml ws boundary tls library reporter grpc raw http2 http3 tpc graphql db pubsub sharedvars sourceips renaissance llm' }}
+          SUITES: ${{ matrix.suites }}
           APPS: ${{ github.event.inputs.apps || 'k6 jmeter locust sytester gcannon zrk oha h2load' }}
           SYTESTER_JAR: ${{ github.workspace }}/target/sytester/SyTester.jar
           SYTESTER_JAVA: /usr/lib/jvm/java-21-openjdk-amd64/bin/java
@@ -523,7 +544,7 @@ jobs:
 
       - name: Micro-benchmarks (criterion)
         # Still runs after a strict-mode bench failure (the job stays red).
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.id == 'core' }}
         # Short measurement windows: precise enough for a drift check, and the
         # weekly job shouldn't spend more time on micro-benches than on the
         # end-to-end suites.
@@ -554,7 +575,7 @@ jobs:
             echo "no previous successful run — skipping comparison"
             exit 0
           fi
-          gh run download "$prev" --repo "$GITHUB_REPOSITORY" --name bench-report --dir prev-bench || true
+          gh run download "$prev" --repo "$GITHUB_REPOSITORY" --name "bench-report-${{ matrix.id }}" --dir prev-bench || true
           if [ ! -f prev-bench/bench-results.json ]; then
             echo "previous run has no bench-results.json — skipping comparison"
             exit 0
@@ -565,7 +586,7 @@ jobs:
       - uses: actions/upload-artifact@v5
         if: ${{ !cancelled() }}
         with:
-          name: bench-report
+          name: bench-report-${{ matrix.id }}
           path: |
             bench-report.md
             bench-results.json
