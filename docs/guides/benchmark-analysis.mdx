@@ -1,0 +1,46 @@
+---
+title: Benchmark analysis
+description: Read throughput, latency, failures and resource costs without misleading comparisons
+section: Guides
+sectionOrder: 4
+order: 7
+---
+
+## Start with correctness
+
+An engine is not faster because it produced more requests. First check:
+
+- error rate and failed checks;
+- achieved RPS versus offered RPS;
+- dropped iterations and timeouts;
+- p50, p95 and p99 latency;
+- parser health and report completeness.
+
+Then compare CPU, RSS and connection counts at the same load. A higher RPS
+with 14% errors is a failed scenario, not a performance win.
+
+## Compare like for like
+
+Keep the target, duration, VU or arrival model, payload, TLS settings and
+runner class stable. Dedicated VU connections and shared pools answer
+different capacity questions. Do not compare closed-model VU RPS directly
+with open-model arrival RPS.
+
+Renaissance reports benchmark operations/s, not HTTP RPS. Reporter throughput
+measures the reporting pipeline, not target capacity. Request-weighted geo
+latency is an approximation, not an exact global histogram.
+
+## Use trends
+
+One run can be noisy. Track daily results and compare against the previous
+successful run. Regressions worth investigating include:
+
+- RPS down more than 15%;
+- p95/p99 up more than 15%;
+- any new error class;
+- rising CPU per request or RSS;
+- growing queue wait and dropped samples.
+
+The OSS benchmark runs independent `core`, `protocols`, `data` and `heavy`
+stages. Each stage keeps its own comparison, while the final `report` job
+combines them into one `bench-report` artifact.

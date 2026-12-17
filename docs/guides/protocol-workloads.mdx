@@ -1,0 +1,105 @@
+---
+title: Protocol workloads
+description: YAML examples for Kafka, SignalR, gRPC, GraphQL, SOAP and FIX
+section: Guides
+sectionOrder: 4
+order: 6
+---
+
+## Kafka producer and consumer
+
+```yaml
+steps:
+  - name: orders
+    use: std/pubsub@v1
+    with:
+      driver: kafka
+      url: kafka://broker-1:9092,broker-2:9092
+      subject: orders
+      publish:
+        key: order-${uuid}
+        value: { "region": "eu", "attempt": 1 }
+      subscribe: { count: 100, timeout_ms: 5000 }
+```
+
+## Persistent SignalR connection
+
+```yaml
+steps:
+  - name: connect
+    use: pro/signalr-connect@v1
+    with: { url: https://hub.example.com/live, id: hub }
+  - name: invoke
+    use: pro/signalr-invoke@v1
+    with:
+      id: hub
+      target: SubmitOrder
+      arguments: [{ "sku": "book", "quantity": 1 }]
+      repeat: 20
+  - name: receive
+    use: pro/signalr-recv@v1
+    with: { id: hub, count: 20, timeout_ms: 5000 }
+  - name: close
+    use: pro/signalr-close@v1
+    with: { id: hub }
+```
+
+Concurrent invocations are correlated by invocation ID. Use streaming receive
+for server `StreamItem` messages and thresholds for message count and latency.
+
+## GraphQL mutation
+
+```yaml
+steps:
+  - name: create order
+    use: std/graphql@v1
+    with:
+      url: https://api.example.com/graphql
+      query: |
+        mutation CreateOrder($sku: String!) {
+          createOrder(input: { sku: $sku, quantity: 1 }) { id status }
+        }
+      variables: { sku: "book" }
+      check:
+        status: 200
+```
+
+## gRPC unary call
+
+```yaml
+steps:
+  - name: get user
+    use: std/grpc@v1
+    with:
+      url: grpcs://api.example.com:443
+      service: users.UserService
+      method: GetUser
+      payload: { "id": 42 }
+```
+
+## SOAP operation
+
+```yaml
+steps:
+  - name: add
+    use: pro/soap@v1
+    with:
+      url: https://calc.example.com/soap
+      operation: Add
+      payload: <Add><a>20</a><b>22</b></Add>
+```
+
+## FIX session
+
+```yaml
+steps:
+  - name: logon
+    use: pro/fix@v1
+    with:
+      host: fix.example.com
+      port: 5001
+      sender_comp_id: LOADTEST
+      target_comp_id: EXCHANGE
+      messages:
+        - { type: D, fields: { 55: "EUR/USD", 54: 1, 38: 1000, 40: 2 } }
+```

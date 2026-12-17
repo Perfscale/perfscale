@@ -1,0 +1,45 @@
+---
+title: Сравнение OSS и Pro
+description: Возможности платформы и поддержка протоколов в разных редакциях
+section: Руководства
+sectionOrder: 4
+order: 2
+---
+
+## Платформа
+
+| Возможность | OSS | Pro |
+|---|:---:|:---:|
+| CLI, native engine и YAML | ✓ | ✓ |
+| k6, JMeter и Locust | ✓ | ✓ |
+| Fixed, stages и arrival-rate | ✓ | ✓ |
+| Thresholds и JSON/JUnit/HTML/Arrow | ✓ | ✓ |
+| WASM engine и библиотеки | ✓ | ✓ |
+| Kubernetes Jobs и CronJobs | ✓ | ✓ |
+| Агенты perfscaled и Controlplane | — | ✓ |
+| Geo-запуски и reconnect после разрыва | — | ✓ |
+| OTP/2FA, passkeys и MFA workspace | — | ✓ |
+| Kubernetes и SNMP/LLDP topology graph | — | ✓ |
+
+## Протоколы
+
+| Нагрузка | OSS | Pro |
+|---|---|---|
+| HTTP/1.1, HTTP/2, HTTP/3 | `std/http@v1` | то же |
+| WebSocket | `std/ws-*@v1` | то же |
+| GraphQL | `std/graphql@v1` | то же |
+| gRPC unary и streaming | `std/grpc-*@v1` | то же |
+| TCP и UDP | `std/tcp*@v1`, `std/udp*@v1` | то же |
+| PostgreSQL, MySQL, SQLite | `std/db-*@v1` | то же |
+| NATS core | `std/pubsub@v1` | то же |
+| Kafka, MQTT и Redis pub/sub | — | `std/pubsub@v1` |
+| Redis shared state | — | `std/*shared_variable@v1` с `driver: redis` |
+| SOAP и WSDL | — | `pro/soap*@v1` |
+| FIX | — | `pro/fix*@v1` |
+| SignalR | — | `pro/signalr-*@v1` |
+| WebRTC | — | `pro/webrtc-*@v1` |
+| Расширенные LLM/GPU метрики | — | Pro LLM modules |
+
+OSS подходит для локальной разработки, CI и scheduled Jobs. Pro нужен для
+региональных агентов, централизованных workspaces и дополнительных протоколов.
+Один и тот же native YAML обычно работает в обеих редакциях без изменений.

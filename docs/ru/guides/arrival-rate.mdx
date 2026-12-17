@@ -1,0 +1,49 @@
+---
+title: Arrival-rate нагрузка
+description: Поддержание фиксированного RPS и диагностика насыщения open-model
+section: Руководства
+sectionOrder: 4
+order: 4
+---
+
+## Фиксированная предлагаемая нагрузка
+
+```yaml
+steps:
+  - name: checkout
+    use: std/http@v1
+    with:
+      method: POST
+      url: https://api.example.com/checkout
+      json: { sku: "book", quantity: 1 }
+config:
+  arrival:
+    max_vus: 256
+    pre_allocated_vus: 32
+    stages:
+      - { duration: 30s, rate: 100 }
+      - { duration: 2m, rate: 1000 }
+      - { duration: 30s, rate: 0 }
+after:
+  - name: open-model SLO
+    use: std/thresholds@v1
+    with:
+      http_req_failed: ["rate<0.01"]
+      http_req_duration: ["p95<400"]
+      dropped_iterations: ["count==0"]
+```
+
+Во время warm-up движок предлагает 100 req/s, затем 1000 req/s. Если ответы
+замедляются, новые итерации всё равно создаются по расписанию, а не исчезают
+внутри закрытого VU-цикла.
+
+## Как распознать насыщение
+
+- **RPS ниже заданного** — цель или генератор не успевает.
+- **Ненулевой `dropped_iterations`** — все `max_vus` workers заняты.
+- **Рост `engine_arrival_queue_wait_ms`** — разрешения ждут свободных workers.
+- **Рост p95/p99 без drops** — latency деградирует ещё до отказа.
+
+Увеличивайте `max_vus` только после проверки CPU, очередей, БД и лимитов
+соединений цели. Слишком большой пул генератора превратит рабочую очередь в
+аварию.
