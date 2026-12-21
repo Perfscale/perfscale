@@ -2903,7 +2903,7 @@ checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
 
 [[package]]
 name = "perfscale-cli"
-version = "0.37.0"
+version = "0.38.0"
 dependencies = [
  "assert_cmd",
  "axum 0.7.9",
@@ -2915,6 +2915,7 @@ dependencies = [
  "http-body-util",
  "mimalloc",
  "perfscale-core",
+ "perfscale-report",
  "predicates",
  "prost",
  "pulldown-cmark",
@@ -2944,11 +2945,11 @@ dependencies = [
 
 [[package]]
 name = "perfscale-connection"
-version = "0.37.0"
+version = "0.38.0"
 
 [[package]]
 name = "perfscale-core"
-version = "0.37.0"
+version = "0.38.0"
 dependencies = [
  "async-graphql",
  "async-graphql-axum",
@@ -2978,6 +2979,7 @@ dependencies = [
  "memchr",
  "perfscale-connection",
  "perfscale-metrics",
+ "perfscale-queue",
  "perfscale-step",
  "perfscale-transport",
  "plist",
@@ -3025,7 +3027,7 @@ dependencies = [
 
 [[package]]
 name = "perfscale-library-sdk"
-version = "0.37.0"
+version = "0.38.0"
 dependencies = [
  "serde_json",
  "wit-bindgen",
@@ -3033,7 +3035,7 @@ dependencies = [
 
 [[package]]
 name = "perfscale-metrics"
-version = "0.37.0"
+version = "0.38.0"
 dependencies = [
  "hdrhistogram",
  "serde",
@@ -3041,8 +3043,45 @@ dependencies = [
 ]
 
 [[package]]
+name = "perfscale-queue"
+version = "0.38.0"
+
+[[package]]
+name = "perfscale-report"
+version = "0.38.0"
+dependencies = [
+ "bytes",
+ "futures-util",
+ "http",
+ "http-body",
+ "http-body-util",
+ "perfscale-core",
+ "perfscale-metrics",
+ "perfscale-queue",
+ "prost",
+ "prost-types",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2",
+ "snap",
+ "sysinfo",
+ "tempfile",
+ "tokio",
+ "tokio-stream",
+ "tonic",
+ "tower",
+ "tracing",
+ "uuid",
+ "wasmtime",
+ "wasmtime-wasi",
+ "wasmtime-wasi-http",
+ "wiremock",
+]
+
+[[package]]
 name = "perfscale-step"
-version = "0.37.0"
+version = "0.38.0"
 dependencies = [
  "perfscale-metrics",
  "serde_json",
@@ -3050,7 +3089,7 @@ dependencies = [
 
 [[package]]
 name = "perfscale-transport"
-version = "0.37.0"
+version = "0.38.0"
 dependencies = [
  "perfscale-metrics",
  "serde_json",
@@ -3058,7 +3097,7 @@ dependencies = [
 
 [[package]]
 name = "perfscale-wasm"
-version = "0.37.0"
+version = "0.38.0"
 dependencies = [
  "js-sys",
  "perfscale-core",

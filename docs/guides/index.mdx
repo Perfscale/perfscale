@@ -1,0 +1,21 @@
+---
+title: Guides
+description: Task-oriented load-testing recipes with complete YAML examples
+section: Guides
+sectionOrder: 4
+order: 1
+---
+
+Choose a scenario to get a complete, copy-paste-ready test and run configuration.
+
+| Guide | Use it when |
+|---|---|
+| [OSS and Pro matrix](./oss-pro-matrix) | Choose an edition or protocol |
+| [Scheduled load testing](./scheduled-load-testing) | Run regressions nightly or on a Kubernetes schedule |
+| [Arrival-rate workloads](./arrival-rate) | Keep request pressure constant as the target slows down |
+| [Geo load testing](./geo-load-testing) | Coordinate agents in multiple regions |
+| [Protocol workloads](./protocol-workloads) | Test Kafka, SignalR, gRPC, GraphQL, SOAP or FIX |
+| [Benchmark analysis](./benchmark-analysis) | Read RPS, latency, errors, drops and resource costs |
+
+Start small: validate with one VU, add SLO thresholds, then scale. A failed
+threshold should stop a rollout rather than produce a report nobody reads.

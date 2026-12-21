@@ -54,6 +54,7 @@ use serde_json::{Map, Value};
 use tokio::sync::mpsc;
 
 use crate::log_mask::SecretRegistry;
+use crate::report::lifecycle::{ActionDetail, LifecycleBatch, LifecycleEvent};
 use crate::report::MetricSnapshot;
 use crate::runner::{LogLine, LogSource};
 use crate::step::schedule::{lerp_segments, DispatchCursor, Schedule, Segment};
@@ -248,6 +249,70 @@ fn build_library_settings(config: &RunConfig, vars: &Value, secrets: &SecretRegi
         "extensions": config.config_extensions,
     });
     Arc::from(settings.to_string())
+}
+
+#[cfg(feature = "wasm-libs")]
+type LifecycleSink = crate::report::lifecycle_wasm::LifecycleSink;
+#[cfg(not(feature = "wasm-libs"))]
+#[derive(Clone)]
+struct LifecycleSink;
+
+#[cfg(not(feature = "wasm-libs"))]
+impl LifecycleSink {
+    fn disabled() -> Self {
+        Self
+    }
+
+    fn is_enabled(&self) -> bool {
+        false
+    }
+
+    fn batch(&self, _vu_id: u32) -> LifecycleBatch {
+        LifecycleBatch::new(0, false)
+    }
+
+    fn emit(&self, _event: LifecycleEvent) {}
+
+    fn emit_batch(&self, _batch: LifecycleBatch) {}
+}
+
+fn lifecycle_sink(
+    run_id: &str,
+    config: &RunConfig,
+    steps: &[Step],
+    before: &[Step],
+    after: &[Step],
+) -> LifecycleSink {
+    #[cfg(feature = "wasm-libs")]
+    {
+        let Some(report) = &config.report else {
+            return LifecycleSink::disabled();
+        };
+        let configuration = serde_json::to_value(config).unwrap_or(Value::Null);
+        let scenario = serde_json::json!({
+            "steps": steps,
+            "before": before,
+            "after": after,
+        });
+        crate::report::lifecycle_wasm::start_run(run_id, report, configuration, scenario)
+            .unwrap_or_else(|error| {
+                eprintln!("[report] failed to start lifecycle reporter: {error}");
+                LifecycleSink::disabled()
+            })
+    }
+    #[cfg(not(feature = "wasm-libs"))]
+    {
+        let _ = (run_id, config, steps, before, after);
+        LifecycleSink::disabled()
+    }
+}
+
+macro_rules! lifecycle_event {
+    ($sink:expr, $event:expr $(,)?) => {
+        if $sink.is_enabled() {
+            $sink.emit($event);
+        }
+    };
 }
 
 /// Returns a [`NativeRunOutcome`]: the combined `std/thresholds@v1` gate
@@ -595,6 +660,13 @@ pub async fn run_native(
     };
 
     // --- One-time setup ---
+    let lifecycle = lifecycle_sink(&run_id, &config, &steps, &before, &after);
+    if !before.is_empty() {
+        lifecycle_event!(
+            &lifecycle,
+            LifecycleEvent::json("onBefore", serde_json::json!({"run_id": run_id})),
+        );
+    }
     let config_seed = match run_before(
         &before,
         &vars,
@@ -607,11 +679,23 @@ pub async fn run_native(
         &settings_json,
         quiet,
         &tx,
+        &lifecycle,
     )
     .await
     {
         Ok(v) => v,
         Err(msg) => {
+            lifecycle_event!(
+                &lifecycle,
+                LifecycleEvent::json(
+                    "onError",
+                    serde_json::json!({
+                        "run_id": run_id,
+                        "phase": "before",
+                        "error": msg,
+                    }),
+                ),
+            );
             emit(
                 &tx,
                 LogSource::Stderr,
@@ -622,6 +706,12 @@ pub async fn run_native(
             // Teardown still runs: a `before` step may have started a process
             // (or grabbed anything else `after` exists to clean up) before
             // the one that failed.
+            if !after.is_empty() {
+                lifecycle_event!(
+                    &lifecycle,
+                    LifecycleEvent::json("onAfter", serde_json::json!({"run_id": run_id}))
+                );
+            }
             run_after(
                 &after,
                 &Value::Null,
@@ -631,6 +721,7 @@ pub async fn run_native(
                 &after_shared,
                 quiet,
                 &tx,
+                &lifecycle,
             )
             .await;
             registry.shutdown_all().await;
@@ -720,6 +811,7 @@ pub async fn run_native(
         stop: Arc::clone(&stop),
         quiet,
         tx: tx.clone(),
+        lifecycle: lifecycle.clone(),
         active_vus,
         http_debug_errors,
     };
@@ -803,10 +895,13 @@ pub async fn run_native(
                 &tx,
                 LogSource::System,
                 &format!(
-                    "during-run metrics: snapshots every {}ms (batch ≤ {}, cpu gate {}%)",
+                    "during-run metrics: snapshots every {}ms (batch ≤ {}, gates: cpu {}%, ram {}%, disk {}%, network {} Mbps)",
                     report.interval().as_millis(),
                     report.batch_size,
                     report.max_cpu_percent,
+                    report.max_ram_percent,
+                    report.max_disk_percent,
+                    report.max_network_mbps,
                 ),
                 &secrets,
             )
@@ -932,6 +1027,12 @@ pub async fn run_native(
 
     // Teardown on every non-setup-failure path: `after` steps (best-effort),
     // then stop whatever managed processes are still alive.
+    if !after.is_empty() {
+        lifecycle_event!(
+            &lifecycle,
+            LifecycleEvent::json("onAfter", serde_json::json!({"run_id": run_id}))
+        );
+    }
     run_after(
         &after,
         &config_seed,
@@ -941,6 +1042,7 @@ pub async fn run_native(
         &after_shared,
         quiet,
         &tx,
+        &lifecycle,
     )
     .await;
     registry.shutdown_all().await;
@@ -963,6 +1065,18 @@ pub async fn run_native(
     // Machine-readable gate result for the run summary JSON / CI: one line,
     // consumed like the other summary lines downstream.
     if let Some(ref t) = thresholds {
+        if t.status == "fail" {
+            lifecycle_event!(
+                &lifecycle,
+                LifecycleEvent::json(
+                    "onError",
+                    serde_json::json!({
+                        "phase": "thresholds",
+                        "error": t,
+                    }),
+                ),
+            );
+        }
         emit(
             &tx,
             LogSource::Stdout,
@@ -1339,6 +1453,7 @@ struct VuShared {
     stop: Arc<AtomicBool>,
     quiet: bool,
     tx: mpsc::Sender<LogLine>,
+    lifecycle: LifecycleSink,
     /// Live-VU gauge for staged/arrival runs (incremented on task start,
     /// decremented on exit). `None` for fixed runs — the count never changes.
     active_vus: Option<Arc<AtomicU64>>,
@@ -1450,6 +1565,7 @@ fn spawn_vu(
     let quiet = shared.quiet;
     let tx = shared.tx.clone();
     let http_debug_errors = shared.http_debug_errors;
+    let lifecycle_sink = shared.lifecycle.clone();
 
     super::vu_pool::spawn_on_shard(ctx.http_client_shard, async move {
         if let Some(active) = &active_vus {
@@ -1459,6 +1575,11 @@ fn spawn_vu(
         while Instant::now() < deadline && !stop.load(Ordering::Relaxed) && !vu_stopped() {
             iter_count.fetch_add(1, Ordering::Relaxed);
             ctx.iteration_seq += 1;
+            let mut lifecycle = lifecycle_sink.batch(vu_id);
+            lifecycle_event!(
+                &mut lifecycle,
+                LifecycleEvent::iteration(vu_id, ctx.iteration_seq),
+            );
             for step in steps.iter() {
                 execute_step(
                     step,
@@ -1468,12 +1589,14 @@ fn spawn_vu(
                     quiet,
                     vu_id,
                     http_debug_errors,
+                    &mut lifecycle,
                 )
                 .await;
                 if Instant::now() >= deadline || stop.load(Ordering::Relaxed) || vu_stopped() {
                     break;
                 }
             }
+            lifecycle_sink.emit_batch(lifecycle);
             // A Live Connection never outlives its iteration: whatever a
             // scenario left open is dropped here (abrupt TCP drop, no
             // Close handshake — `std/ws-close@v1` is the graceful path).
@@ -1515,6 +1638,7 @@ fn spawn_arrival_worker(
     let quiet = shared.quiet;
     let tx = shared.tx.clone();
     let http_debug_errors = shared.http_debug_errors;
+    let lifecycle_sink = shared.lifecycle.clone();
 
     super::vu_pool::spawn_on_shard(ctx.http_client_shard, async move {
         if let Some(active) = &active_vus {
@@ -1545,6 +1669,11 @@ fn spawn_arrival_worker(
             );
             iter_count.fetch_add(1, Ordering::Relaxed);
             ctx.iteration_seq += 1;
+            let mut lifecycle = lifecycle_sink.batch(vu_id);
+            lifecycle_event!(
+                &mut lifecycle,
+                LifecycleEvent::iteration(vu_id, ctx.iteration_seq),
+            );
             for step in steps.iter() {
                 execute_step(
                     step,
@@ -1554,12 +1683,14 @@ fn spawn_arrival_worker(
                     quiet,
                     vu_id,
                     http_debug_errors,
+                    &mut lifecycle,
                 )
                 .await;
                 if Instant::now() >= deadline || stop.load(Ordering::Relaxed) {
                     break;
                 }
             }
+            lifecycle_sink.emit_batch(lifecycle);
             // CO-corrected iteration latency: queue wait + body, measured
             // against the scheduled start — the honest end-to-end latency
             // of an arrival-profile iteration.
@@ -2077,6 +2208,7 @@ async fn run_before(
     settings_json: &Arc<str>,
     quiet: bool,
     tx: &mpsc::Sender<LogLine>,
+    lifecycle: &LifecycleSink,
 ) -> Result<Value, String> {
     if before.is_empty() {
         return Ok(Value::Null);
@@ -2121,6 +2253,17 @@ async fn run_before(
         let action = &step.action;
         let step_name = step.name.as_deref().unwrap_or(action.as_str());
         let params = step_params(step);
+        lifecycle_event!(
+            lifecycle,
+            LifecycleEvent::action(
+                "onStep",
+                "before",
+                step_name,
+                action,
+                None,
+                ActionDetail::None,
+            ),
+        );
 
         let output = execute_action(action, &params, &ctx, step_name).await;
 
@@ -2128,10 +2271,34 @@ async fn run_before(
             if quiet && !matches!(tag, LogTag::Err | LogTag::User) {
                 continue;
             }
+            if matches!(tag, LogTag::Out | LogTag::User) {
+                lifecycle_event!(
+                    lifecycle,
+                    LifecycleEvent::action(
+                        "onStdout",
+                        "before",
+                        step_name,
+                        action,
+                        None,
+                        ActionDetail::Text(secrets.mask(text).into_owned()),
+                    ),
+                );
+            }
             emit(tx, LogSource::from(*tag), text, secrets).await;
         }
 
         if !output.success {
+            lifecycle_event!(
+                lifecycle,
+                LifecycleEvent::action(
+                    "onError",
+                    "before",
+                    step_name,
+                    action,
+                    None,
+                    ActionDetail::Error(output.value),
+                ),
+            );
             return Err(format!("setup step '{step_name}' failed"));
         }
 
@@ -2185,6 +2352,7 @@ async fn run_after(
     shared: &AfterShared,
     quiet: bool,
     tx: &mpsc::Sender<LogLine>,
+    lifecycle: &LifecycleSink,
 ) {
     if after.is_empty() {
         return;
@@ -2232,6 +2400,17 @@ async fn run_after(
         let action = &step.action;
         let step_name = step.name.as_deref().unwrap_or(action.as_str());
         let params = step_params(step);
+        lifecycle_event!(
+            lifecycle,
+            LifecycleEvent::action(
+                "onStep",
+                "after",
+                step_name,
+                action,
+                None,
+                ActionDetail::None,
+            ),
+        );
 
         let output = execute_action(action, &params, &ctx, step_name).await;
 
@@ -2239,10 +2418,34 @@ async fn run_after(
             if quiet && !matches!(tag, LogTag::Err | LogTag::User) {
                 continue;
             }
+            if matches!(tag, LogTag::Out | LogTag::User) {
+                lifecycle_event!(
+                    lifecycle,
+                    LifecycleEvent::action(
+                        "onStdout",
+                        "after",
+                        step_name,
+                        action,
+                        None,
+                        ActionDetail::Text(shared.secrets.mask(text).into_owned()),
+                    ),
+                );
+            }
             emit(tx, LogSource::from(*tag), text, &shared.secrets).await;
         }
 
         if !output.success {
+            lifecycle_event!(
+                lifecycle,
+                LifecycleEvent::action(
+                    "onError",
+                    "after",
+                    step_name,
+                    action,
+                    None,
+                    ActionDetail::Error(output.value.clone()),
+                ),
+            );
             emit(
                 tx,
                 LogSource::Stderr,
@@ -2264,6 +2467,7 @@ async fn run_after(
 // Per-step execution
 // ---------------------------------------------------------------------------
 
+#[allow(clippy::too_many_arguments)]
 async fn execute_step(
     step: &Step,
     ctx: &mut Context,
@@ -2272,6 +2476,7 @@ async fn execute_step(
     quiet: bool,
     vu_id: u32,
     http_debug_errors: bool,
+    lifecycle: &mut LifecycleBatch,
 ) {
     let action = &step.action;
     let step_name = step.name.as_deref().unwrap_or(action.as_str());
@@ -2312,7 +2517,31 @@ async fn execute_step(
         && !http_debug_errors;
 
     let step_start = Instant::now();
+    lifecycle_event!(
+        lifecycle,
+        LifecycleEvent::action(
+            "onStep",
+            "step",
+            step_name,
+            action,
+            Some((vu_id, ctx.iteration_seq)),
+            ActionDetail::None,
+        ),
+    );
     let output = execute_action(action, &params, ctx, step_name).await;
+    if !output.success {
+        lifecycle_event!(
+            lifecycle,
+            LifecycleEvent::action(
+                "onError",
+                "step",
+                step_name,
+                action,
+                Some((vu_id, ctx.iteration_seq)),
+                ActionDetail::Error(output.value["error"].clone()),
+            ),
+        );
+    }
     // Per-step aggregates for the `report@v1` `steps` section (issue #9):
     // wall duration of the action call plus the failure flag. Kept out of
     // the k6-compatible summary lines — report-only data.
@@ -2382,6 +2611,19 @@ async fn execute_step(
         if quiet && !matches!(tag, LogTag::Err | LogTag::User) {
             continue;
         }
+        if matches!(tag, LogTag::Out | LogTag::User) {
+            lifecycle_event!(
+                lifecycle,
+                LifecycleEvent::action(
+                    "onStdout",
+                    "step",
+                    step_name,
+                    action,
+                    Some((vu_id, ctx.iteration_seq)),
+                    ActionDetail::Text(ctx.secrets.mask(text).into_owned()),
+                ),
+            );
+        }
         emit_lossy(
             tx,
             LogSource::from(*tag),
@@ -2429,9 +2671,35 @@ async fn execute_step(
     // per-iteration lines too.
     if let Some(checks) = &step.check {
         let check_out = execute_action("std/check@v1", checks, ctx, step_name).await;
+        if !check_out.success {
+            lifecycle_event!(
+                lifecycle,
+                LifecycleEvent::action(
+                    "onError",
+                    "check",
+                    step_name,
+                    "std/check@v1",
+                    Some((vu_id, ctx.iteration_seq)),
+                    ActionDetail::Error(check_out.value),
+                ),
+            );
+        }
         for (tag, text) in &check_out.logs {
             if quiet && !matches!(tag, LogTag::Err | LogTag::User) {
                 continue;
+            }
+            if matches!(tag, LogTag::Out | LogTag::User) {
+                lifecycle_event!(
+                    lifecycle,
+                    LifecycleEvent::action(
+                        "onStdout",
+                        "check",
+                        step_name,
+                        "std/check@v1",
+                        Some((vu_id, ctx.iteration_seq)),
+                        ActionDetail::Text(ctx.secrets.mask(text).into_owned()),
+                    ),
+                );
             }
             emit_lossy(
                 tx,
@@ -3304,7 +3572,18 @@ mod tests {
             // As the runner sets it for a test where nothing reads `__last__`.
             ctx.test_reads_last = false;
             ctx.keep_response_body = keep;
-            execute_step(&step, &mut ctx, &tx, &metrics, true, 1, false).await;
+            let mut lifecycle = LifecycleSink::disabled().batch(1);
+            execute_step(
+                &step,
+                &mut ctx,
+                &tx,
+                &metrics,
+                true,
+                1,
+                false,
+                &mut lifecycle,
+            )
+            .await;
             let last = &ctx.vars["__last__"];
             assert_eq!(last["status"], 200);
             assert_eq!(last["body"].as_str(), body, "keep_response_body={keep}");
@@ -6242,6 +6521,7 @@ mod tests {
         let reporter = crate::report::ReporterConfig {
             use_: "std/report/json@v1".into(),
             during_run: false,
+            trace: false,
             interval_ms: None,
             labels: Map::new(),
             max_series: None,
@@ -6313,6 +6593,7 @@ mod tests {
                 reporters: vec![crate::report::ReporterConfig {
                     use_: "std/report/xml@v1".into(),
                     during_run: false,
+                    trace: false,
                     interval_ms: None,
                     labels: Map::new(),
                     max_series: None,

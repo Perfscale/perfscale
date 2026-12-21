@@ -373,4 +373,54 @@ mod tests {
             Some(json!("plain"))
         );
     }
+
+    #[test]
+    fn quoted_keys_support_spaces_dots_and_unicode() {
+        let doc = json!({ "user.profile": { "имя": "Ada" } });
+        let segs = parse(r#"["user.profile"].имя"#).unwrap();
+        assert_eq!(get(&doc, &segs).unwrap(), Some(&json!("Ada")));
+    }
+
+    #[test]
+    fn tolerant_parent_stops_the_entire_walk() {
+        let doc = json!({ "other": null });
+        let segs = parse(".meta?.missing.deep").unwrap();
+        assert_eq!(get(&doc, &segs).unwrap(), None);
+    }
+
+    #[test]
+    fn set_appends_a_new_nested_object() {
+        let mut doc = json!({ "items": [] });
+        set(&mut doc, &parse(".items[0].id").unwrap(), json!(7)).unwrap();
+        assert_eq!(doc, json!({ "items": [{ "id": 7 }] }));
+    }
+
+    #[test]
+    fn get_supports_false_and_null_leaves() {
+        let doc = json!({ "enabled": false, "value": null });
+        assert_eq!(
+            get(&doc, &parse(".enabled").unwrap()).unwrap(),
+            Some(&json!(false))
+        );
+        assert_eq!(
+            get(&doc, &parse(".value").unwrap()).unwrap(),
+            Some(&Value::Null)
+        );
+    }
+
+    #[test]
+    fn malformed_quoted_keys_are_rejected() {
+        for bad in [r#"['x]"#, "[-1]", "[1.5]"] {
+            assert!(parse(bad).is_err(), "{bad} should fail");
+        }
+    }
+
+    #[test]
+    fn walk_returns_scalar_json_values() {
+        let feed = json!({ "body": "42" });
+        assert_eq!(
+            walk(&feed, &parse(".body").unwrap()).map(|c| c.into_owned()),
+            Some(json!("42"))
+        );
+    }
 }

@@ -39,7 +39,7 @@
 //!   (never slowing the VU loop); downstream, each reporter's bounded queue
 //!   drops the OLDEST snapshot on overflow (counted in
 //!   `perfscale_report_dropped_snapshots_total{reporter}`) — cumulative
-//!   values recover on the next snapshot. See [`super::delivery`].
+//!   values recover on the next snapshot. Delivery lives in `perfscale-report`.
 
 use std::collections::BTreeMap;
 
@@ -47,10 +47,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::step::thresholds::{MetricAgg, MetricKind};
-
-/// Backward-compatible re-exports: the auth types live in [`super::serve`]
-/// since issue #12 made the serve shipper a reporter.
-pub use super::serve::{Auth, TokenProvider};
 
 /// A point-in-time, cumulative view of every metric family the run collected.
 ///

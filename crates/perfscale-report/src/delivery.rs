@@ -288,6 +288,26 @@ pub trait Sink: Send + 'static {
 
 /// CPU-gate reader: reports the host busy CPU% (`None` off-Linux).
 pub type CpuReader = std::sync::Arc<dyn Fn() -> Option<f64> + Send + Sync>;
+pub type ResourceReader = std::sync::Arc<dyn Fn() -> Option<f64> + Send + Sync>;
+
+#[derive(Clone)]
+pub struct ResourceGate {
+    pub limit: f64,
+    pub reader: ResourceReader,
+}
+
+impl ResourceGate {
+    pub fn new(limit: f64, reader: impl Fn() -> Option<f64> + Send + Sync + 'static) -> Self {
+        Self {
+            limit,
+            reader: std::sync::Arc::new(reader),
+        }
+    }
+
+    fn is_active(&self) -> bool {
+        self.limit > 0.0 && (self.reader)().is_some_and(|value| value >= self.limit)
+    }
+}
 
 /// Per-reporter delivery configuration, resolved from the engine keys and
 /// `with:` knobs.
@@ -305,6 +325,9 @@ pub struct DeliveryConfig {
     /// Optional CPU gate: `(limit_percent, reader)`. While the reader
     /// reports a busy CPU ≥ limit, delivery pauses.
     pub cpu_gate: Option<(f64, CpuReader)>,
+    pub ram_gate: Option<ResourceGate>,
+    pub disk_gate: Option<ResourceGate>,
+    pub network_gate: Option<ResourceGate>,
     /// Per-run reporter counters; `None` falls back to the process-wide
     /// registry (legacy facade path).
     pub counters: Option<std::sync::Arc<ReporterCounters>>,
@@ -467,6 +490,10 @@ struct DeliveryWorker<S: Sink> {
     queue: std::sync::Arc<SnapshotQueue>,
 }
 
+fn next_backoff(backoff: Duration, max: Duration) -> Duration {
+    (backoff * 2).min(max)
+}
+
 impl<S: Sink> DeliveryWorker<S> {
     async fn run(mut self) {
         let reporter = self.sink.reporter().to_string();
@@ -507,7 +534,7 @@ impl<S: Sink> DeliveryWorker<S> {
         loop {
             absorb!();
 
-            let due = if self.cpu_gated() {
+            let due = if self.delivery_gated() {
                 None
             } else {
                 pending.front().map(|b| b.not_before)
@@ -535,7 +562,7 @@ impl<S: Sink> DeliveryWorker<S> {
             // pump fills batches promptly.
             absorb!();
 
-            if !self.cpu_gated()
+            if !self.delivery_gated()
                 && pending
                     .front()
                     .is_some_and(|b| b.not_before <= Instant::now())
@@ -561,7 +588,7 @@ impl<S: Sink> DeliveryWorker<S> {
                         } else {
                             let delay = after.unwrap_or(batch.backoff);
                             batch.not_before = Instant::now() + delay;
-                            batch.backoff = (batch.backoff * 2).min(self.cfg.retry.backoff_max);
+                            batch.backoff = next_backoff(batch.backoff, self.cfg.retry.backoff_max);
                             pending.push_front(batch);
                         }
                     }
@@ -609,11 +636,27 @@ impl<S: Sink> DeliveryWorker<S> {
         pending.push_back(batch);
     }
 
-    fn cpu_gated(&self) -> bool {
-        match &self.cfg.cpu_gate {
+    fn delivery_gated(&self) -> bool {
+        let cpu_gated = match &self.cfg.cpu_gate {
             Some((limit, reader)) if *limit > 0.0 => reader().is_some_and(|cpu| cpu >= *limit),
             _ => false,
-        }
+        };
+        cpu_gated
+            || self
+                .cfg
+                .ram_gate
+                .as_ref()
+                .is_some_and(ResourceGate::is_active)
+            || self
+                .cfg
+                .disk_gate
+                .as_ref()
+                .is_some_and(ResourceGate::is_active)
+            || self
+                .cfg
+                .network_gate
+                .as_ref()
+                .is_some_and(ResourceGate::is_active)
     }
 
     /// Coalescing final flush at run end. Every queued or open batch is a
@@ -687,7 +730,7 @@ impl<S: Sink> DeliveryWorker<S> {
                                 return;
                             }
                             crate::rt::time::sleep(after.unwrap_or(backoff)).await;
-                            backoff = (backoff * 2).min(retry.backoff_max);
+                            backoff = next_backoff(backoff, retry.backoff_max);
                         }
                     }
                 }
@@ -737,7 +780,7 @@ fn seal_prefix<Item>(
     let items: Vec<Item> = open.drain(..n).collect();
     let mut remaining = n as u64;
     let mut ids = std::collections::BTreeSet::new();
-    while remaining > 0 {
+    while remaining != 0 {
         let Some((id, front)) = open_snaps.front_mut() else {
             break;
         };
@@ -747,6 +790,7 @@ fn seal_prefix<Item>(
             open_snaps.pop_front();
         } else {
             *front -= remaining;
+            remaining = 0;
         }
     }
     (items, ids)
@@ -762,7 +806,7 @@ mod tests {
     use wiremock::{Mock, MockServer, Request, ResponseTemplate};
 
     use super::*;
-    use crate::report::serve::ServeSink;
+    use crate::serve::ServeSink;
     use crate::step::thresholds::{MetricAgg, MetricKind};
 
     fn test_cfg() -> DeliveryConfig {
@@ -777,7 +821,46 @@ mod tests {
             },
             final_timeout: Duration::from_secs(5),
             cpu_gate: None,
+            ram_gate: None,
+            disk_gate: None,
+            network_gate: None,
             counters: None,
+        }
+    }
+
+    struct TestSink {
+        sent: Arc<AtomicU64>,
+    }
+
+    impl Sink for TestSink {
+        type Item = ();
+
+        fn reporter(&self) -> &str {
+            "test/sink"
+        }
+
+        fn encode(&mut self, _snap: &MetricSnapshot) -> Vec<Self::Item> {
+            Vec::new()
+        }
+
+        fn send<'a>(
+            &'a mut self,
+            _items: &'a [Self::Item],
+            _seq: u64,
+        ) -> crate::rt::BoxFuture<'a, PostOutcome> {
+            self.sent.fetch_add(1, Ordering::Relaxed);
+            Box::pin(async { PostOutcome::Delivered })
+        }
+    }
+
+    fn worker(cfg: DeliveryConfig) -> DeliveryWorker<TestSink> {
+        let queue = Arc::new(SnapshotQueue::new("test/sink".to_string(), 8));
+        DeliveryWorker {
+            sink: TestSink {
+                sent: Arc::new(AtomicU64::new(0)),
+            },
+            cfg,
+            queue,
         }
     }
 
@@ -910,6 +993,24 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn queue_notifications_wait_for_a_push_and_empty_tracks_pop() {
+        let queue = Arc::new(SnapshotQueue::new("test/notify".to_string(), 2));
+        assert!(queue.is_empty());
+        assert!(
+            crate::rt::time::timeout(Duration::from_millis(20), queue.notified())
+                .await
+                .is_err()
+        );
+        queue.push(sample_snapshot(1000, 1.0));
+        assert!(!queue.is_empty());
+        crate::rt::time::timeout(Duration::from_millis(100), queue.notified())
+            .await
+            .expect("push notification");
+        assert!(queue.pop().is_some());
+        assert!(queue.is_empty());
+    }
+
+    #[tokio::test]
     async fn retries_429_and_5xx_with_backoff_and_retry_after() {
         let server = MockServer::start().await;
         Mock::given(method("POST"))
@@ -937,6 +1038,41 @@ mod tests {
         assert_eq!(bodies.len(), 2, "429 → retry");
         assert_eq!(bodies[0]["seq"], 1);
         assert_eq!(bodies[1]["seq"], 1, "same seq across retries");
+    }
+
+    #[tokio::test]
+    async fn retry_without_a_hint_uses_exponential_backoff() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/api/v1/metrics"))
+            .respond_with(ResponseTemplate::new(200))
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/api/v1/metrics"))
+            .respond_with(ResponseTemplate::new(500))
+            .with_priority(1)
+            .up_to_n_times(2)
+            .mount(&server)
+            .await;
+        let cfg = DeliveryConfig {
+            retry: RetryPolicy {
+                max_attempts: 3,
+                backoff_min: Duration::from_millis(40),
+                backoff_max: Duration::from_millis(200),
+            },
+            ..test_cfg()
+        };
+        let (queue, _worker) = spawn_serve(&server, cfg, "test/backoff");
+        let started = crate::rt::Instant::now();
+        queue.push(sample_snapshot(1000, 1.0));
+        let requests = wait_requests(&server, 3, Duration::from_secs(3)).await;
+        assert_eq!(requests.len(), 3);
+        assert!(
+            started.elapsed() >= Duration::from_millis(110),
+            "40ms + 80ms backoff was not applied: {:?}",
+            started.elapsed()
+        );
     }
 
     #[tokio::test]
@@ -1026,10 +1162,23 @@ mod tests {
             .await;
 
         // batch_size above the total: only the close can flush.
-        let (queue, worker) = spawn_serve(&server, test_cfg(), "test/finalflush");
+        let counters = Arc::new(ReporterCounters::default());
+        counters.inc(DROPPED_SNAPSHOTS_METRIC, "test/finalflush", 3);
+        let cfg = DeliveryConfig {
+            counters: Some(counters),
+            ..test_cfg()
+        };
+        let (queue, worker) = spawn_serve(&server, cfg, "test/finalflush");
         queue.push(sample_snapshot(1000, 4.0));
         let mut terminal = sample_snapshot(2000, 9.0);
         terminal.terminal = true;
+        terminal.series.push(super::super::stream::SeriesSnapshot {
+            name: "perfscale_report_dropped_snapshots".into(),
+            labels: BTreeMap::from([("reporter".into(), "test/finalflush".into())]),
+            agg: MetricAgg::counter(999.0),
+            gauge: false,
+            buckets: Vec::new(),
+        });
         queue.push(terminal);
         queue.close();
 
@@ -1047,7 +1196,7 @@ mod tests {
             1,
             "only the terminal snapshot ships: {bodies:?}"
         );
-        assert_eq!(bodies[0]["samples"].as_array().unwrap().len(), 8);
+        assert_eq!(bodies[0]["samples"].as_array().unwrap().len(), 9);
         let lat_count = bodies[0]["samples"]
             .as_array()
             .unwrap()
@@ -1055,6 +1204,80 @@ mod tests {
             .find(|s| s["metric"] == "http_req_duration_count")
             .unwrap();
         assert_eq!(lat_count["value"], 9.0);
+        let dropped: Vec<_> = bodies[0]["samples"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|sample| sample["metric"] == "perfscale_report_dropped_snapshots_total")
+            .collect();
+        assert_eq!(dropped.len(), 1);
+        assert_eq!(dropped[0]["value"], 5.0);
+    }
+
+    #[tokio::test]
+    async fn final_flush_chunks_have_increasing_terminal_sequences() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/api/v1/metrics"))
+            .respond_with(ResponseTemplate::new(200))
+            .mount(&server)
+            .await;
+        let cfg = DeliveryConfig {
+            batch_size: 8,
+            ..test_cfg()
+        };
+        let (queue, worker) = spawn_serve(&server, cfg, "test/terminalseq");
+        let mut snap = sample_snapshot(1000, 4.0);
+        for name in ["b_lat", "c_lat"] {
+            snap.metrics.insert(
+                name.to_string(),
+                MetricAgg {
+                    kind: MetricKind::Sample,
+                    avg: 10.0,
+                    min: 1.0,
+                    max: 50.0,
+                    p50: 8.0,
+                    p90: 20.0,
+                    p95: 30.0,
+                    p99: 40.0,
+                    count: 2.0,
+                    rate: 0.0,
+                },
+            );
+        }
+        queue.push(snap);
+        queue.close();
+        crate::rt::time::timeout(Duration::from_secs(5), worker)
+            .await
+            .expect("terminal chunks flush")
+            .unwrap();
+        let requests = server.received_requests().await.unwrap_or_default();
+        let seqs: Vec<u64> = bodies(&requests)
+            .iter()
+            .map(|body| body["seq"].as_u64().unwrap())
+            .filter(|seq| *seq > u64::MAX / 2)
+            .collect();
+        assert_eq!(seqs, [u64::MAX - 3, u64::MAX - 2, u64::MAX - 1]);
+    }
+
+    #[tokio::test]
+    async fn final_flush_with_no_encoded_items_sends_nothing() {
+        let sent = Arc::new(AtomicU64::new(0));
+        let queue = Arc::new(SnapshotQueue::new("test/emptyflush".to_string(), 8));
+        let worker = spawn(
+            TestSink {
+                sent: Arc::clone(&sent),
+            },
+            test_cfg(),
+            Arc::clone(&queue),
+        );
+        queue.push(sample_snapshot(1000, 1.0));
+        queue.close();
+        crate::rt::time::timeout(Duration::from_secs(5), worker)
+            .await
+            .expect("empty final flush")
+            .unwrap();
+        assert_eq!(sent.load(Ordering::Relaxed), 0);
     }
 
     #[tokio::test]
@@ -1165,6 +1388,38 @@ mod tests {
             .find(|s| s["metric"] == "http_req_duration_count")
             .unwrap();
         assert_eq!(lat_count["value"], 3.0);
+    }
+
+    #[test]
+    fn cpu_limit_and_every_resource_gate_participate_in_delivery_gating() {
+        let mut cfg = test_cfg();
+        cfg.cpu_gate = Some((0.0, Arc::new(|| Some(100.0))));
+        assert!(!worker(cfg).delivery_gated());
+        let mut cfg = test_cfg();
+        cfg.cpu_gate = Some((90.0, Arc::new(|| Some(89.0))));
+        assert!(!worker(cfg).delivery_gated());
+
+        for resource in ["ram", "disk", "network"] {
+            let mut cfg = test_cfg();
+            cfg.cpu_gate = Some((90.0, Arc::new(|| Some(10.0))));
+            let gate = ResourceGate::new(80.0, || Some(90.0));
+            match resource {
+                "ram" => cfg.ram_gate = Some(gate),
+                "disk" => cfg.disk_gate = Some(gate),
+                _ => cfg.network_gate = Some(gate),
+            }
+            assert!(worker(cfg).delivery_gated(), "{resource} gate must pause");
+        }
+    }
+
+    #[test]
+    fn ram_disk_and_network_gates_are_independent_and_fail_open() {
+        for limit in [0.0, 80.0] {
+            let gate = ResourceGate::new(limit, || Some(90.0));
+            assert_eq!(gate.is_active(), limit > 0.0);
+        }
+        assert!(!ResourceGate::new(90.0, || Some(89.0)).is_active());
+        assert!(!ResourceGate::new(90.0, || None).is_active());
     }
 
     #[tokio::test]
@@ -1311,6 +1566,9 @@ mod tests {
             },
             final_timeout: Duration::from_millis(300),
             cpu_gate: None,
+            ram_gate: None,
+            disk_gate: None,
+            network_gate: None,
             counters: Some(Arc::clone(&counters)),
         };
         let worker = spawn(sink, cfg, Arc::clone(&queue));
@@ -1400,6 +1658,71 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn final_flush_retry_uses_exponential_backoff() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/api/v1/metrics"))
+            .respond_with(ResponseTemplate::new(200))
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/api/v1/metrics"))
+            .respond_with(ResponseTemplate::new(500))
+            .with_priority(1)
+            .up_to_n_times(2)
+            .mount(&server)
+            .await;
+        let cfg = DeliveryConfig {
+            retry: RetryPolicy {
+                max_attempts: 3,
+                backoff_min: Duration::from_millis(40),
+                backoff_max: Duration::from_millis(200),
+            },
+            ..test_cfg()
+        };
+        let (queue, worker) = spawn_serve(&server, cfg, "test/finalbackoff");
+        let started = crate::rt::Instant::now();
+        queue.push(sample_snapshot(1000, 1.0));
+        queue.close();
+        crate::rt::time::timeout(Duration::from_secs(3), worker)
+            .await
+            .expect("terminal retry completes")
+            .unwrap();
+        assert!(started.elapsed() >= Duration::from_millis(110));
+        assert_eq!(server.received_requests().await.unwrap().len(), 3);
+    }
+
+    #[tokio::test]
+    async fn final_flush_accounts_for_discarded_batches() {
+        let counters = Arc::new(ReporterCounters::default());
+        let reporter = "test/discarded";
+        let mut cfg = test_cfg();
+        cfg.counters = Some(Arc::clone(&counters));
+        let mut worker = DeliveryWorker {
+            sink: ServeSink::new(
+                "http://127.0.0.1:1".into(),
+                Map::new(),
+                None,
+                None,
+                usize::MAX,
+            )
+            .with_reporter_id(reporter),
+            cfg,
+            queue: Arc::new(SnapshotQueue::new(reporter.into(), 1)),
+        };
+        let batch = Batch::new(
+            1,
+            Vec::new(),
+            [(String::new(), 1000)].into_iter().collect(),
+            Duration::ZERO,
+        );
+        worker
+            .final_flush(None, [batch].into_iter().collect(), VecDeque::new())
+            .await;
+        assert_eq!(counters.get(DROPPED_SNAPSHOTS_METRIC, reporter), 1);
+    }
+
     #[test]
     fn per_run_counters_are_isolated() {
         let a = ReporterCounters::default();
@@ -1412,6 +1735,39 @@ mod tests {
         assert_eq!(a.get(REPORT_ERRORS_METRIC, "r2"), 0);
         assert_eq!(a.snapshot().len(), 1);
         assert_eq!(b.snapshot().len(), 2);
+    }
+
+    #[test]
+    fn dropped_items_are_counted_once_and_global_counters_are_exposed() {
+        let counters = ReporterCounters::default();
+        counters.note_dropped_series(
+            "r1",
+            ["metric{a=\"1\"}".to_string(), "metric{a=\"1\"}".to_string()].into_iter(),
+        );
+        counters.note_dropped_series("r1", std::iter::once("metric{a=\"1\"}".to_string()));
+        assert_eq!(counters.get(DROPPED_SERIES_METRIC, "r1"), 1);
+
+        counters.note_dropped_snapshots(
+            "r1",
+            [("run".to_string(), 10), ("run".to_string(), 10)].into_iter(),
+        );
+        counters.note_dropped_snapshots("r1", std::iter::once(("run".to_string(), 10)));
+        counters.note_dropped_snapshots("r1", std::iter::once(("run".to_string(), 11)));
+        counters.note_dropped_series("empty", std::iter::empty());
+        counters.note_dropped_snapshots("empty", std::iter::empty());
+        assert_eq!(counters.get(DROPPED_SERIES_METRIC, "empty"), 0);
+        assert_eq!(counters.get(DROPPED_SNAPSHOTS_METRIC, "empty"), 0);
+        assert_eq!(counters.get(DROPPED_SNAPSHOTS_METRIC, "r1"), 2);
+        assert_eq!(
+            counters.snapshot().len(),
+            2,
+            "empty drops create no counters"
+        );
+
+        let reporter = format!("test/global-{}", std::process::id());
+        inc_counter(REPORT_ERRORS_METRIC, &reporter, 3);
+        assert_eq!(counter_value(REPORT_ERRORS_METRIC, &reporter), 3);
+        assert!(all_counters().contains(&(REPORT_ERRORS_METRIC.to_string(), reporter, 3)));
     }
 
     #[tokio::test]
@@ -1466,6 +1822,9 @@ mod tests {
             },
             final_timeout: Duration::from_millis(300),
             cpu_gate: None,
+            ram_gate: None,
+            disk_gate: None,
+            network_gate: None,
             counters: Some(Arc::clone(&counters)),
         };
         let worker = spawn(sink, cfg, Arc::clone(&queue));
@@ -1503,5 +1862,40 @@ mod tests {
         // The final flush discards the parked third batch — still the same
         // snapshot, still counted once.
         assert_eq!(counters.get(DROPPED_SNAPSHOTS_METRIC, reporter), 1);
+    }
+
+    #[test]
+    fn backoff_doubles_up_to_the_configured_cap() {
+        assert_eq!(
+            next_backoff(Duration::from_millis(40), Duration::from_millis(200)),
+            Duration::from_millis(80)
+        );
+        assert_eq!(
+            next_backoff(Duration::from_millis(150), Duration::from_millis(200)),
+            Duration::from_millis(200)
+        );
+    }
+
+    #[test]
+    fn seal_prefix_preserves_partial_snapshot_counts() {
+        let mut open = (0..20).collect::<Vec<_>>();
+        let mut snapshots = VecDeque::from([
+            (("run-a".to_string(), 1000), 12),
+            (("run-b".to_string(), 2000), 8),
+        ]);
+        let (first, first_ids) = seal_prefix(&mut open, &mut snapshots, 8);
+        assert_eq!(first, (0..8).collect::<Vec<_>>());
+        assert_eq!(first_ids.len(), 1);
+        assert_eq!(snapshots.front().unwrap().1, 4);
+
+        let (second, second_ids) = seal_prefix(&mut open, &mut snapshots, 8);
+        assert_eq!(second, (8..16).collect::<Vec<_>>());
+        assert_eq!(second_ids.len(), 2);
+        assert_eq!(snapshots.front().unwrap().1, 4);
+
+        let (third, _) = seal_prefix(&mut open, &mut snapshots, 4);
+        assert_eq!(third, (16..20).collect::<Vec<_>>());
+        assert!(open.is_empty());
+        assert!(snapshots.is_empty());
     }
 }

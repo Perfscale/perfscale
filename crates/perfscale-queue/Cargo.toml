@@ -1,0 +1,9 @@
+[package]
+name = "perfscale-queue"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "In-process FIFO queues for perfscale workloads and reporters"
+
+[dependencies]

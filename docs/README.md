@@ -7,6 +7,8 @@ tiny local dev server for collecting results.
 ## Start here
 
 - [Getting started](getting-started.md) — install, first run, first results
+- [Guides](guides/index.mdx) — task-oriented load-testing recipes and YAML examples
+- [OSS and Pro feature matrix](oss-pro-matrix.md) — editions, protocols and copy-paste use cases
 - [YAML reference](yaml-reference.md) — the `test.yaml` / `config.yaml` formats
 - [Library SDKs](library-sdk.md) — author WASM value-generator libraries in
   Rust, TypeScript, or Go
@@ -48,6 +50,9 @@ tiny local dev server for collecting results.
   reporter example: `report@v1`, `emit`, configuration, and tests
 - [Metrics](core/metrics.md) — `http_req_*`, `[stats]` lines, custom
   counters/histograms, `--quiet`, summary forwarding
+- [Lifecycle reporters](core/lifecycle-reporters.md) — `onStart`, `onBefore`,
+  `onIteration`, `onStep`, `onError`, `onAfter`, and `onReport` in one
+  stateful WASM component
 - [WebSocket guide](core/websocket.md) — sessions, live connections, message
   RTT, assertions
 - [GraphQL guide](core/graphql.md) — queries/mutations, introspection

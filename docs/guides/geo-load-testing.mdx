@@ -1,0 +1,39 @@
+---
+title: Geo load testing
+description: Coordinate regional perfscaled agents and survive worker disconnects
+section: Guides
+sectionOrder: 4
+order: 5
+---
+
+## 1. Prepare regional agents
+
+Register at least two perfscaled machines and assign distinct regions and
+flags in Controlplane. Agents can run on hosts or in Kubernetes. Give every
+region the same network access to the target and keep its clock synchronized.
+
+## 2. Launch a geo run
+
+Create one native test and select multiple machines in **Run test**. Each
+machine receives a `workerIndex`, while all workers share one `runId` and a
+coordinated `startAt`. Open **Geo run** to see:
+
+- worker status, region, heartbeat and agent connectivity;
+- per-region requests, RPS, errors and latency;
+- aggregated requests, RPS and request-weighted p50/p95/p99 approximations.
+
+## 3. Test resilience
+
+Stop the network connection to one worker during a longer run. Controlplane
+reconnects to the same `taskId` when the agent is reachable again; it does not
+restart load generation. Other regions continue independently. If the worker
+cannot resume within the timeout, it finishes as `failed` or `timeout`.
+
+Use **Cancel run** to cancel all active workers together.
+
+## What to compare
+
+Compare achieved RPS and p95/p99 per region, not only the global total. Large
+latency differences can reveal routing, cross-region target affinity, DNS or
+TLS termination issues. For exact cross-region percentiles, inspect regional
+histograms rather than treating the weighted aggregate as a global histogram.

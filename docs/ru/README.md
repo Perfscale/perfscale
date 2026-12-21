@@ -7,6 +7,7 @@ perfscale — это единый CLI для запуска нагрузочны
 ## С чего начать
 
 - [Начало работы](getting-started.md) — установка, первый запуск, первые результаты
+- [Руководства](guides/index.mdx) — практические сценарии нагрузочного тестирования и YAML-примеры
 - [Справочник YAML](yaml-reference.md) — форматы `test.yaml` / `config.yaml`
 - [SDK для библиотек](library-sdk.md) — создание WASM-библиотек генераторов
   значений на Rust, TypeScript или Go
@@ -48,6 +49,9 @@ perfscale — это единый CLI для запуска нагрузочны
   пример WASM-репортера: `report@v1`, `emit`, конфигурация и тесты
 - [Метрики](core/metrics.md) — `http_req_*`, строки `[stats]`, пользовательские
   счётчики/гистограммы, `--quiet`, пересылка сводки
+- [Lifecycle-репортеры](core/lifecycle-reporters.md) — `onStart`, `onBefore`,
+  `onIteration`, `onStep`, `onError`, `onAfter` и `onReport` в одном
+  stateful WASM-компоненте
 - [Руководство по WebSocket](core/websocket.md) — сессии, живые соединения, RTT
   сообщений, проверки
 - [Руководство по GraphQL](core/graphql.md) — запросы/мутации, валидация схемы

@@ -830,7 +830,7 @@ mod wire_tests {
     use serde_json::Map;
 
     use super::*;
-    use crate::report::delivery::{self, DeliveryConfig, RetryPolicy, SnapshotQueue};
+    use crate::delivery::{self, DeliveryConfig, RetryPolicy, SnapshotQueue};
     use crate::report::stream::BucketCount;
     use crate::step::thresholds::MetricAgg;
 
@@ -1011,6 +1011,9 @@ mod wire_tests {
             },
             final_timeout: Duration::from_secs(5),
             cpu_gate: None,
+            ram_gate: None,
+            disk_gate: None,
+            network_gate: None,
             counters: None,
         };
         let queue = Arc::new(SnapshotQueue::new("test/otelretry".to_string(), 8));
@@ -1044,6 +1047,9 @@ mod wire_tests {
             retry: RetryPolicy::default(),
             final_timeout: Duration::from_secs(5),
             cpu_gate: None,
+            ram_gate: None,
+            disk_gate: None,
+            network_gate: None,
             counters: None,
         };
         let queue = Arc::new(SnapshotQueue::new("test/otel".to_string(), 8));

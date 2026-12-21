@@ -3,7 +3,7 @@
 
 Subcommands:
   parse <kind> <file>            kind: text | locust-csv | ws-text |
-                                 grpc-text | grpc-stream-text | db-text |
+                                 grpc-text | grpc-stream-text | reporter-text | db-text |
                                  pubsub-text | llm-text | tpc-text | jmeter-summary | jmeter-jtl | sytester-json |
                                  sharedvars-text | gcannon-json | zrk-json | oha-json | h2load-text |
                                  arrival-text | specjbb-text | renaissance-text
@@ -143,6 +143,17 @@ def parse_grpc_stream_text(content):
     m = re.search(r"grpc_msg_rtt[.\s]*:(.*)", content)
     if m:
         _trend_stats(out, m.group(1))
+    return out
+
+
+def parse_reporter_text(content):
+    """Parse request-less YAML reporter overhead runs by their iteration rate."""
+    out = zeroed()
+    m = re.search(r"iterations[.\s]*:\s*(\d+)\s+([\d.]+)/s", content)
+    if m:
+        out["requests"] = int(m.group(1))
+        out["rps"] = float(m.group(2))
+    out["parse_ok"] = 1 if out["requests"] else 0
     return out
 
 
@@ -743,6 +754,9 @@ def cmd_parse(kind, path):
         elif kind == "grpc-stream-text":
             with open(path, encoding="utf-8", errors="replace") as f:
                 metrics = parse_grpc_stream_text(f.read())
+        elif kind == "reporter-text":
+            with open(path, encoding="utf-8", errors="replace") as f:
+                metrics = parse_reporter_text(f.read())
         elif kind == "db-text":
             with open(path, encoding="utf-8", errors="replace") as f:
                 metrics = parse_db_text(f.read())

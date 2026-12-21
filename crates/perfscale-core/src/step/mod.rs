@@ -75,7 +75,7 @@ pub(crate) mod wasm {
     pub(crate) mod ws;
 }
 
-pub use crate::report::{DuringRunShipper, MetricSnapshot};
+pub use crate::report::MetricSnapshot;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};

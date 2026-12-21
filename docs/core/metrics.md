@@ -65,6 +65,17 @@ run-log channel (512 lines) was full. Per-request output is lossy by design
 engine errors always get through, and a dropped total > 0 prints one warning
 at the end of the run.
 
+With `engine_metrics.enabled: true`, the engine also exports its own runtime
+health every `engine_metrics.interval_ms` (default 100 ms, minimum 10 ms):
+
+| Metric | Kind | What it measures |
+|---|---|---|
+| `engine_scheduler_lag_ms` | histogram | Tokio scheduler wake-up delay: actual minus expected probe wake time |
+| `engine_log_channel_depth_max` | gauge | Peak number of lines waiting in the bounded run-log channel |
+
+Both appear in the final summary and during-run snapshots. The probe is off
+by default; the other engine metrics above do not require `engine_metrics`.
+
 ## Final summary
 
 Printed at the end of every run, k6-compatible so downstream parsers
@@ -118,7 +129,10 @@ runner folds it into the run aggregates. Rust extensions can construct the
 same values with `perfscale_metrics::MetricBatch` and read them from
 `perfscale_step::ActionOutput::metrics()`. Transport drivers can additionally
 use `perfscale_transport::TransportObservation` to produce protocol-labelled
-latency, failure and byte-counter batches before handing them to an engine.
+`<family>_duration` histograms, `<family>_failed` rates and optional
+`<family>_bytes_sent` / `<family>_bytes_received` counters before handing them
+to an engine. Byte counters are emitted only when the observation includes
+the corresponding byte count.
 
 - A **number** becomes a counter, summed across VUs and iterations, reported
   as `<name>: <total> <rate>/s`.
@@ -148,6 +162,8 @@ Pub/Sub — [pubsub.md](pubsub.md):
   subscribe-only steps).
 - `pubsub_msgs_received` — counter; messages counted toward
   `subscribe.count`. Only when the step has a `subscribe` block.
+- `pubsub_publish_ms` — HDR histogram (ms); publish-phase latency.
+- `pubsub_errors` — counter; failed publish/subscribe exchanges.
 - `pubsub_connect_ms` — HDR histogram (ms); broker connect time, one sample
   per exchange that opened a connection (every exchange with
   `scope: exchange`, the first per VU with `scope: vu`).
@@ -226,9 +242,9 @@ Databases:
   complete bank-debit transaction and one-time data initialization latency.
 - `db_tpcab_errors` — counter; failed TPC-A/B transactions.
 - `db_tpcab_retries` — counter; lock-contention retries of TPC-A/B transactions.
-- `db_errors_connection` / `_constraint` / `_deadlock` / `_timeout` /
-  `_other` — counters; same, split by class (SQLSTATE / errno / SQLite
-  result code), emitted on failure.
+- `db_errors_connection`, `db_errors_constraint`, `db_errors_deadlock`,
+  `db_errors_timeout`, `db_errors_other` — counters; the same failures split
+  by class (SQLSTATE / errno / SQLite result code), emitted on failure.
 
 Downstream actions use the same channel — e.g. the WebRTC plugin emits
 `webrtc_*` series ([WebRTC (pro)](/docs/pro-features/webrtc#metrics)) and the proprietary FIX
@@ -418,6 +434,9 @@ report:
   interval_ms: 5000       # snapshot/flush interval, min 100
   batch_size: 500         # flush a batch once it holds this many samples
   max_cpu_percent: 90     # CPU gate; 0 disables it
+  max_ram_percent: 0      # host RAM utilization gate; 0 disables it
+  max_disk_percent: 0     # working filesystem utilization gate; 0 disables it
+  max_network_mbps: 0     # combined host RX+TX gate in Mbit/s; 0 disables it
   max_pending: 24         # bounded queue — overflow drops the OLDEST snapshot
 ```
 
@@ -436,6 +455,8 @@ durations converted from the engine's milliseconds to **seconds**:
 | histogram (`http_req_duration`, `db_query_duration`, …) | `<name>{quantile="0.5"/"0.9"/"0.95"/"0.99"}` (seconds), `<name>_count`, `<name>_sum` (seconds) |
 | counter (`db_rows`, …) | `<name>_total` |
 | failure rate (`http_req_failed`, …) | `<name>_total` (invocations), `<name>_failed_total` (failures) |
+| run progress | `perfscale_iterations_completed`, `perfscale_vus` |
+| reporter self-metrics, labeled by `reporter` | `perfscale_report_dropped_series_total`, `perfscale_report_dropped_snapshots_total`, `perfscale_report_errors_total` |
 
 All values are **cumulative since run start** — the HDR histograms and
 counters never reset during a run. To derive per-window numbers consumer-side,
@@ -466,6 +487,7 @@ chart them as-is, no diffing:
 | `gpu_memory_total_mib` | `gpu="<index>"` | MiB |
 | `gpu_temperature_c` | `gpu="<index>"` | °C |
 | `gpu_power_w` | `gpu="<index>"` | watts |
+| `ane_power_w`, `cpu_power_w`, `package_power_w` | Apple Silicon power collector labels | watts |
 
 Fields the source reported as `N/A` are skipped (never shipped as zeros), and
 pro-collector extras ride under their own names. Without `gpu.enabled` the
@@ -478,6 +500,13 @@ snapshots carry no GPU data at all.
   snapshots are deferred (queued, every 10th logs a warning), then flushed
   in arrival order once the gate opens. Off-Linux there is no CPU reading,
   so the gate is inert. `max_cpu_percent: 0` disables it.
+- *RAM, disk and network gates*: `max_ram_percent`, `max_disk_percent` and
+  `max_network_mbps` independently apply the same pause. RAM is total host
+  memory utilization; disk is utilization of the filesystem containing the
+  working directory; network is combined receive/transmit throughput across
+  host interfaces in decimal Mbit/s. All default to `0` (disabled), and a
+  missing/unavailable reading leaves its gate inert. Delivery resumes after
+  every enabled gate opens. The final flush ignores all resource gates.
 **Since the streaming-reporters release (issue #12), this serve sink is one
 of several reporters** — see [Streaming reporters](#streaming-reporters-prometheus-remote-write-and-otlp)
 below. Its queue semantics are the shared bounded ones:

@@ -1,36 +1,14 @@
-//! Metrics reporting (`report:` run-config block): during-run streaming to
-//! pluggable reporters and end-of-run report documents.
-//!
-//! # Overview
-//!
-//! While a run is in progress the native engine can emit a cumulative
-//! [`MetricSnapshot`](stream::MetricSnapshot) of every metric family every
-//! `interval_ms` over an optional channel (`run_native`'s `metrics_tx`).
-//! Streaming reporters (issue #12) — [`serve`] (`std/report/serve@v1`, the
-//! historical `report.url` path), [`prometheus_rw`]
-//! (`std/report/prometheus-rw@v1`) and [`otel`] (`std/report/otel@v1`) —
-//! fan out from that one pump, each with its own bounded drop-oldest queue,
-//! batching, retry and final flush ([`delivery`]). A slow backend can never
-//! block the VU loop or another reporter.
-//!
-//! Off by default: with no streaming reporter configured the engine spawns
-//! no task and no channel traffic exists — the zero-overhead path.
+//! Shared reporting contracts: run configuration, metric snapshots,
+//! `report@v1`, HTML rendering and lifecycle events. Delivery, exporters and
+//! WASM reporter execution live in the `perfscale-report` crate.
 
-pub mod cpu;
-pub mod delivery;
 pub mod html;
-// OTLP over gRPC (tonic) — native only.
-#[cfg(not(target_arch = "wasm32"))]
-pub mod otel;
-pub mod prometheus_rw;
+pub mod lifecycle;
+#[cfg(feature = "wasm-libs")]
+pub mod lifecycle_wasm;
 pub mod reporters;
-pub mod serve;
 pub mod stream;
 pub mod v1;
-/// WASM end-of-run reporters — requires the `wasm-libs` feature (the CLI
-/// enables it unconditionally).
-#[cfg(feature = "wasm-libs")]
-pub mod wasm;
 
 use std::time::Duration;
 
@@ -42,7 +20,6 @@ pub use reporters::{
     ReporterCapabilities, ReporterConfig, ReporterKind, ReporterWith, RetryConfig,
     DEFAULT_MAX_SERIES,
 };
-pub use serve::{Auth, DuringRunShipper};
 pub use stream::{snapshot_to_samples, MetricSnapshot, Sample, SeriesSnapshot};
 
 /// Minimum snapshot/flush interval — below ~100ms the sampler and shipper
@@ -87,6 +64,21 @@ pub struct ReportRunConfig {
     #[serde(default = "default_max_cpu_percent")]
     pub max_cpu_percent: f64,
 
+    /// RAM gate: pause delivery at or above this host memory utilization.
+    /// `0.0` disables the gate.
+    #[serde(default)]
+    pub max_ram_percent: f64,
+
+    /// Disk gate: pause delivery at or above this filesystem utilization.
+    /// `0.0` disables the gate.
+    #[serde(default)]
+    pub max_disk_percent: f64,
+
+    /// Network gate: pause delivery at or above this combined host throughput
+    /// in megabits per second. `0.0` disables the gate.
+    #[serde(default)]
+    pub max_network_mbps: f64,
+
     /// Bounded queue depth for the legacy serve streaming path: snapshots
     /// and sealed batches awaiting delivery. Overflow drops the OLDEST entry
     /// and increments `perfscale_report_dropped_snapshots_total` — values
@@ -130,6 +122,9 @@ impl Default for ReportRunConfig {
             interval_ms: default_interval_ms(),
             batch_size: default_batch_size(),
             max_cpu_percent: default_max_cpu_percent(),
+            max_ram_percent: 0.0,
+            max_disk_percent: 0.0,
+            max_network_mbps: 0.0,
             max_pending: default_max_pending(),
             reporters: Vec::new(),
             labels: serde_json::Map::new(),
@@ -156,6 +151,9 @@ mod tests {
         assert_eq!(cfg.interval_ms, 5000);
         assert_eq!(cfg.batch_size, 500);
         assert_eq!(cfg.max_cpu_percent, 90.0);
+        assert_eq!(cfg.max_ram_percent, 0.0);
+        assert_eq!(cfg.max_disk_percent, 0.0);
+        assert_eq!(cfg.max_network_mbps, 0.0);
         assert_eq!(cfg.max_pending, 24);
         assert!(cfg.url.is_none());
     }

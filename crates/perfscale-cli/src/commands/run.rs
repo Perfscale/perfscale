@@ -723,6 +723,7 @@ fn parse_report_flags(
         reporters.push(perfscale_core::report::ReporterConfig {
             use_: name.to_string(),
             during_run: false,
+            trace: false,
             interval_ms: None,
             labels: Default::default(),
             max_series: None,
@@ -835,6 +836,7 @@ fn wire_streaming(
         streamers.push(ReporterConfig {
             use_: "std/report/serve@v1".into(),
             during_run: true,
+            trace: false,
             interval_ms: None,
             labels: Default::default(),
             max_series: None,
@@ -853,8 +855,7 @@ fn wire_streaming(
     // every snapshot as counter series, so each backend receives them, and
     // the run end folds them into the report. Never process-global —
     // concurrent runs must not contaminate each other.
-    let counters =
-        std::sync::Arc::new(perfscale_core::report::delivery::ReporterCounters::default());
+    let counters = std::sync::Arc::new(perfscale_report::delivery::ReporterCounters::default());
 
     // Reporter labels resolve once, before the run (`${{ inputs.* }}` /
     // `${{ env.* }}`), like step and run labels do engine-side.
@@ -875,7 +876,10 @@ fn wire_streaming(
     }
     let (tx, rx) = tokio::sync::mpsc::channel(512);
     *metrics_tx = Some(tx);
-    let cpu = std::sync::Arc::new(perfscale_core::report::cpu::CpuReader::new());
+    let cpu = std::sync::Arc::new(perfscale_report::cpu::CpuReader::new());
+    let ram = std::sync::Arc::new(perfscale_report::resources::RamReader::new());
+    let disk = std::sync::Arc::new(perfscale_report::resources::DiskReader::new("."));
+    let network = std::sync::Arc::new(perfscale_report::resources::NetworkReader::new());
     let mut queues = Vec::new();
     let mut handles = Vec::new();
     for r in &streamers {
@@ -886,13 +890,13 @@ fn wire_streaming(
                 let (min, max) = rc
                     .backoff_range()
                     .map_err(|e| CliError::new(format!("reporter '{}': {e}", r.use_)))?;
-                perfscale_core::report::delivery::RetryPolicy {
+                perfscale_report::delivery::RetryPolicy {
                     max_attempts: rc.max_attempts,
                     backoff_min: min,
                     backoff_max: max,
                 }
             }
-            None => perfscale_core::report::delivery::RetryPolicy::default(),
+            None => perfscale_report::delivery::RetryPolicy::default(),
         };
         let final_timeout = match r.with.final_timeout.as_deref() {
             Some(v) => Duration::from_millis(
@@ -905,7 +909,7 @@ fn wire_streaming(
             ),
             None => Duration::from_secs(30),
         };
-        let cfg = perfscale_core::report::delivery::DeliveryConfig {
+        let cfg = perfscale_report::delivery::DeliveryConfig {
             interval: r.interval(run_interval),
             // Per-reporter `with.batch_size`, falling back to the run-level
             // `report.batch_size`.
@@ -913,13 +917,39 @@ fn wire_streaming(
             max_pending: r.with.max_pending.unwrap_or(report_cfg.max_pending),
             retry,
             final_timeout,
-            // The CPU gate is the legacy serve knob (`report.max_cpu_percent`).
             cpu_gate: if kind == ReporterKind::Serve && report_cfg.max_cpu_percent > 0.0 {
                 let cpu = std::sync::Arc::clone(&cpu);
                 Some((
                     report_cfg.max_cpu_percent,
                     std::sync::Arc::new(move || cpu.sample())
-                        as perfscale_core::report::delivery::CpuReader,
+                        as perfscale_report::delivery::CpuReader,
+                ))
+            } else {
+                None
+            },
+            ram_gate: if kind == ReporterKind::Serve && report_cfg.max_ram_percent > 0.0 {
+                let reader = std::sync::Arc::clone(&ram);
+                Some(perfscale_report::delivery::ResourceGate::new(
+                    report_cfg.max_ram_percent,
+                    move || reader.sample(),
+                ))
+            } else {
+                None
+            },
+            disk_gate: if kind == ReporterKind::Serve && report_cfg.max_disk_percent > 0.0 {
+                let reader = std::sync::Arc::clone(&disk);
+                Some(perfscale_report::delivery::ResourceGate::new(
+                    report_cfg.max_disk_percent,
+                    move || reader.sample(),
+                ))
+            } else {
+                None
+            },
+            network_gate: if kind == ReporterKind::Serve && report_cfg.max_network_mbps > 0.0 {
+                let reader = std::sync::Arc::clone(&network);
+                Some(perfscale_report::delivery::ResourceGate::new(
+                    report_cfg.max_network_mbps,
+                    move || reader.sample(),
                 ))
             } else {
                 None
@@ -927,12 +957,12 @@ fn wire_streaming(
             counters: Some(std::sync::Arc::clone(&counters)),
         };
         let queue = std::sync::Arc::new(
-            perfscale_core::report::delivery::SnapshotQueue::new(r.use_.clone(), cfg.max_pending)
+            perfscale_report::delivery::SnapshotQueue::new(r.use_.clone(), cfg.max_pending)
                 .with_counters(std::sync::Arc::clone(&counters)),
         );
         match kind {
             ReporterKind::Serve => {
-                let sink = perfscale_core::report::serve::ServeSink::new(
+                let sink = perfscale_report::serve::ServeSink::new(
                     r.with.url.clone().expect("validated"),
                     labels,
                     None,
@@ -940,14 +970,14 @@ fn wire_streaming(
                     r.max_series(),
                 )
                 .with_counters_registry(std::sync::Arc::clone(&counters));
-                handles.push(perfscale_core::report::delivery::spawn(
+                handles.push(perfscale_report::delivery::spawn(
                     sink,
                     cfg,
                     std::sync::Arc::clone(&queue),
                 ));
             }
             ReporterKind::PrometheusRw => {
-                let sink = perfscale_core::report::prometheus_rw::PromRwSink::new(
+                let sink = perfscale_report::prometheus_rw::PromRwSink::new(
                     r.with.url.clone().expect("validated"),
                     &r.with.headers,
                     labels,
@@ -957,21 +987,21 @@ fn wire_streaming(
                 )
                 .map_err(|e| CliError::new(format!("reporter '{}': {e}", r.use_)))?
                 .with_counters_registry(std::sync::Arc::clone(&counters));
-                handles.push(perfscale_core::report::delivery::spawn(
+                handles.push(perfscale_report::delivery::spawn(
                     sink,
                     cfg,
                     std::sync::Arc::clone(&queue),
                 ));
             }
             ReporterKind::Otel => {
-                let sink = perfscale_core::report::otel::OtelSink::new(
+                let sink = perfscale_report::otel::OtelSink::new(
                     r.with.endpoint.clone().expect("validated"),
                     labels,
                     r.max_series(),
                     "0".to_string(),
                 )
                 .with_counters_registry(std::sync::Arc::clone(&counters));
-                handles.push(perfscale_core::report::delivery::spawn(
+                handles.push(perfscale_report::delivery::spawn(
                     sink,
                     cfg,
                     std::sync::Arc::clone(&queue),
@@ -981,7 +1011,7 @@ fn wire_streaming(
         }
         queues.push(queue);
     }
-    handles.push(perfscale_core::report::delivery::spawn_fanout(
+    handles.push(perfscale_report::delivery::spawn_fanout(
         rx,
         queues,
         Some(std::sync::Arc::clone(&counters)),
@@ -1006,7 +1036,7 @@ fn wire_streaming(
 #[derive(Default)]
 struct StreamingWiring {
     handles: Vec<tokio::task::JoinHandle<()>>,
-    counters: Option<std::sync::Arc<perfscale_core::report::delivery::ReporterCounters>>,
+    counters: Option<std::sync::Arc<perfscale_report::delivery::ReporterCounters>>,
 }
 
 /// `--quiet` print policy, applied uniformly to every engine: keep errors,
@@ -1118,7 +1148,7 @@ fn build_report(
 /// are plain counts.
 fn fold_reporter_counters(
     report: &mut perfscale_core::report::v1::ReportV1,
-    counters: &perfscale_core::report::delivery::ReporterCounters,
+    counters: &perfscale_report::delivery::ReporterCounters,
 ) {
     use perfscale_core::report::v1;
     let by_metric: std::collections::BTreeMap<String, Vec<(String, u64)>> = counters
@@ -1175,7 +1205,7 @@ async fn deliver_reports(
         doc.truncate_samples(r.max_samples());
         // WASM reporters (issue #9): the guest renders and writes via the
         // host's emit-file — there is no host-side body or destination.
-        if let Some(module) = perfscale_core::report::wasm_reporter_module(&r.use_) {
+        if let Some(module) = perfscale_report::wasm_reporter_module(&r.use_) {
             match deliver_wasm_reporter(r, module, &doc).await {
                 Ok(summary) => eprintln!("[report] {}: {summary}", r.use_),
                 Err(e) => {
@@ -1233,13 +1263,29 @@ async fn deliver_wasm_reporter(
     )
     .map_err(|e| e.to_string())?;
     let report_json = doc.to_json();
+    let run_id = doc.run.run_id.clone();
     // wasmtime is sync; keep the CLI runtime free while the guest renders.
     tokio::task::spawn_blocking(move || {
-        let reporter = perfscale_core::report::wasm::WasmReporter::load(
-            Path::new(&module),
-            output.as_deref(),
-        )?;
-        reporter.run(&report_json, &config_json)
+        if let Some(result) = perfscale_report::lifecycle_wasm::finish_run(
+            &run_id,
+            &module,
+            &report_json,
+            &config_json,
+        ) {
+            return result;
+        }
+        let reporter =
+            perfscale_report::wasm::WasmReporter::load(Path::new(&module), output.as_deref())?;
+        if reporter.is_lifecycle() {
+            perfscale_report::lifecycle_wasm::report_once(
+                Path::new(&module),
+                output.as_deref(),
+                &report_json,
+                &config_json,
+            )
+        } else {
+            reporter.run(&report_json, &config_json)
+        }
     })
     .await
     .map_err(|e| format!("reporter task failed to join: {e}"))?
@@ -1904,6 +1950,7 @@ mod tests {
         let reporter = |use_: &str, during_run: bool| perfscale_core::report::ReporterConfig {
             use_: use_.into(),
             during_run,
+            trace: false,
             interval_ms: None,
             labels: Default::default(),
             max_series: None,

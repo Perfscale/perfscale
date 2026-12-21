@@ -5,6 +5,8 @@ members = [
     "crates/perfscale-core",
     "crates/perfscale-library-sdk",
     "crates/perfscale-metrics",
+    "crates/perfscale-queue",
+    "crates/perfscale-report",
     "crates/perfscale-step",
     "crates/perfscale-transport",
     "crates/perfscale-wasm",
@@ -12,7 +14,7 @@ members = [
 resolver = "2"
 
 [workspace.package]
-version = "0.37.0"
+version = "0.38.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/Perfscale/perfscale"

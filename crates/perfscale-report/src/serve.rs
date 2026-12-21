@@ -284,6 +284,18 @@ impl DuringRunShipper {
                 final_timeout: Duration::from_secs(30),
                 cpu_gate: (cfg.max_cpu_percent > 0.0)
                     .then(|| (cfg.max_cpu_percent, Arc::new(cpu_reader) as _)),
+                ram_gate: (cfg.max_ram_percent > 0.0).then(|| {
+                    let reader = super::resources::RamReader::new();
+                    delivery::ResourceGate::new(cfg.max_ram_percent, move || reader.sample())
+                }),
+                disk_gate: (cfg.max_disk_percent > 0.0).then(|| {
+                    let reader = super::resources::DiskReader::new(".");
+                    delivery::ResourceGate::new(cfg.max_disk_percent, move || reader.sample())
+                }),
+                network_gate: (cfg.max_network_mbps > 0.0).then(|| {
+                    let reader = super::resources::NetworkReader::new();
+                    delivery::ResourceGate::new(cfg.max_network_mbps, move || reader.sample())
+                }),
                 counters: None,
             },
         }

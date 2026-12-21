@@ -1,0 +1,66 @@
+---
+title: Запуски по расписанию
+description: Ночные тесты с SLO thresholds, отчётами и Kubernetes CronJob
+section: Руководства
+sectionOrder: 4
+order: 3
+---
+
+## 1. Создайте сценарий
+
+```yaml
+# test.yaml
+steps:
+  - name: health
+    use: std/http@v1
+    with:
+      method: GET
+      url: https://api.example.com/health
+      check:
+        status: 200
+config:
+  vus: 20
+  duration: 2m
+  report:
+    reporters:
+      - use: std/report/html@v1
+        with: { path: nightly.html }
+      - use: std/report/json@v1
+        with: { path: nightly.json }
+after:
+  - name: SLO доступности и latency
+    use: std/thresholds@v1
+    with:
+      http_req_failed: ["rate<0.01"]
+      http_req_duration: ["p95<250", "p99<500"]
+```
+
+Проверьте сценарий перед постановкой на расписание:
+
+```bash
+perfscale lint -f test.yaml
+perfscale run -f test.yaml
+```
+
+## 2. Настройте Kubernetes CronJob
+
+```bash
+helm repo add perfscale https://raw.githubusercontent.com/Perfscale/charts/main/
+helm install nightly perfscale/perfscale \
+  --set schedule="0 3 * * *" \
+  --set-file scenario.test=test.yaml
+```
+
+По умолчанию `concurrencyPolicy: Forbid`: медленный запуск блокирует следующий.
+Установлены пятиминутный starting deadline и два retry. Retention, ресурсы и
+deadlines настраиваются в `values.yaml`.
+
+## 3. Сравнивайте результаты
+
+Сохраняйте JSON/HTML как CI artifacts. Сравнивайте RPS, p95/p99, error rate и
+ресурсы с предыдущим запуском. Ежедневный OSS benchmark разделён на `core`,
+`protocols`, `data` и `heavy`, при этом публикуются отчёты каждого stage и
+общий `bench-report`.
+
+Превышение SLO должно останавливать pipeline. Не оценивайте результат только
+по RPS: рост p99 или error rate уже означает неуспешную регрессию.

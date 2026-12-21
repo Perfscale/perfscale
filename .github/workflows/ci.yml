@@ -64,12 +64,15 @@ jobs:
       - name: Install locust
         run: pipx install locust
 
+      - name: Build the lifecycle reporter fixture
+        run: cargo build --manifest-path crates/perfscale-library-sdk/examples/lifecycle-reporter/Cargo.toml --target wasm32-wasip2 --release
       - run: cargo fmt --all -- --check
       - run: cargo clippy --all-targets --all-features -- -D warnings
       - run: cargo clippy -p perfscale-wasm --target wasm32-unknown-unknown -- -D warnings
       - run: cargo test --all-features
         env:
           NATS_URL: nats://127.0.0.1:4222
+          PERFSCALE_LIFECYCLE_FIXTURE: ${{ github.workspace }}/crates/perfscale-library-sdk/examples/lifecycle-reporter/target/wasm32-wasip2/release/perfscale_lifecycle_reporter_example.wasm
 
       # Informational — not a merge gate, just visibility on where coverage is thin.
       - name: Coverage summary
