@@ -124,7 +124,7 @@ jobs:
           if [ -n "$CUSTOM_SUITES" ]; then
             groups='{"include":[{"id":"custom","suites":"'"$CUSTOM_SUITES"'"}]}'
           else
-            groups='{"include":[{"id":"core","suites":"overhead throughput startup scaling saturation latency yaml ws boundary tls library reporter"},{"id":"protocols","suites":"grpc raw http2 http3 tpc graphql"},{"id":"data","suites":"db pubsub sharedvars sourceips"},{"id":"heavy","suites":"renaissance llm"}]}'
+            groups='{"include":[{"id":"core","suites":"overhead throughput startup scaling saturation latency yaml ws boundary tls library reporter"},{"id":"grpc","suites":"grpc"},{"id":"raw","suites":"raw"},{"id":"http2","suites":"http2"},{"id":"http3","suites":"http3"},{"id":"tpc","suites":"tpc"},{"id":"graphql","suites":"graphql"},{"id":"data","suites":"db pubsub sharedvars sourceips"},{"id":"heavy","suites":"renaissance llm"}]}'
           fi
           echo "matrix=$groups" >> "$GITHUB_OUTPUT"
 
