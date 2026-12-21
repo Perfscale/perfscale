@@ -5,16 +5,16 @@ value-generating functions to `${alias.fn(...)}` tokens in test payloads
 (RFC 005). If you want to *use* libraries in a test, start with the
 [libraries guide](core/libraries.md); this page is for writing your own.
 
-One ABI contract (`perfscale:library`, WASI Preview 2 component model), one
-SDK shape, three languages:
+One ABI contract (`perfscale:library`, WASI Preview 2 component model), with
+high-level SDKs and direct WIT bindings for three languages:
 
 | Language | Package | Status |
 |---|---|---|
 | **Rust** | [`perfscale-library-sdk`](../crates/perfscale-library-sdk) (this repo) | Stable, versioned with the engine |
 | **TypeScript / JavaScript** | [`@perfscale/library-sdk`](https://www.npmjs.com/package/@perfscale/library-sdk) ([sdk-libraries](https://github.com/Perfscale/sdk-libraries)) | Stable (v0.3.x) |
-| **Go** | [`github.com/Perfscale/sdk-libraries/go`](https://github.com/Perfscale/sdk-libraries/tree/main/go) | Stable (ABI 0.3, TinyGo) |
+| **Go** | [`github.com/Perfscale/sdk-libraries/go`](https://github.com/Perfscale/sdk-libraries/tree/main/go) | WIT/TinyGo example; full high-level SDK still in progress |
 
-## What every SDK gives you
+## What the high-level SDKs give you
 
 The SDK hides all WIT plumbing. You declare a library name and its
 functions; the SDK provides:
@@ -178,11 +178,11 @@ bindings for `perfscale-library-config`, as in the complete
 ## Go
 
 The [`github.com/Perfscale/sdk-libraries/go`](https://github.com/Perfscale/sdk-libraries/tree/main/go)
-module is the stable Go SDK for ABI 0.3: `Library`/`Ctx`, deterministic PRNG,
-typed argument helpers, settings, config extensions, and runtime-free tests.
-`component.Export` handles the base world; `component/config.Export` handles
-`perfscale-library-config`. A complete TinyGo example and build pipeline live
-in the same repository.
+module demonstrates a TinyGo component and its build pipeline. Go uses
+`wit-bindgen-go` directly for the current WIT contracts; the repository does
+not yet provide the same high-level `Library`/`Ctx` helpers as the TypeScript
+SDK. The same WIT approach works for custom steps and reporters as well as
+value generators.
 
 ## The ABI contract
 
@@ -211,6 +211,10 @@ components keep loading: 0.1 has no settings field, while declaring
 an unsupported major fails to load with both versions named in the error.
 
 ### Custom steps (RFC 009, `perfscale:step@0.1.0`)
+
+For a complete action example with build commands, YAML, outputs, metrics,
+and capabilities, see the [custom steps guide](core/custom-steps.md). For
+end-of-run output, see the [custom reporters guide](core/custom-reporters.md).
 
 A component may also export **steps** — actions dispatchable from `use:` as
 `lib/<alias>/<step>`. The additive `perfscale:step@0.1.0` package

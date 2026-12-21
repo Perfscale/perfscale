@@ -11,6 +11,10 @@ perfscale — это единый CLI для запуска нагрузочны
 - [Справочник YAML](yaml-reference.md) — форматы `test.yaml` / `config.yaml`
 - [SDK для библиотек](library-sdk.md) — создание WASM-библиотек генераторов
   значений на Rust, TypeScript или Go
+- [Пользовательские шаги](core/custom-steps.md) — WASM-действие со своими
+  outputs, проверками, метриками и sandboxed host capabilities
+- [Пользовательские репортеры](core/custom-reporters.md) — свой текстовый,
+  JSON или многофайловый вывод из `report@v1` через WASM-репортер
 
 ## CLI (бинарник `perfscale`)
 
@@ -39,6 +43,10 @@ perfscale — это единый CLI для запуска нагрузочны
   значений для токенов `${alias.fn(...)}`: встроенный `@std/random`, WASM-компоненты,
   sandbox на основе capability и создание собственных библиотек с SDK для Rust / TypeScript
   / Go
+- [Руководство по пользовательским шагам](core/custom-steps.md) — полный пример
+  `lib/<alias>/<step>`: manifest, сборка, YAML, outputs, метрики и capabilities
+- [Руководство по пользовательским репортерам](core/custom-reporters.md) — полный
+  пример WASM-репортера: `report@v1`, `emit`, конфигурация и тесты
 - [Метрики](core/metrics.md) — `http_req_*`, строки `[stats]`, пользовательские
   счётчики/гистограммы, `--quiet`, пересылка сводки
 - [Lifecycle-репортеры](core/lifecycle-reporters.md) — `onStart`, `onBefore`,

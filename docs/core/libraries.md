@@ -214,6 +214,10 @@ libraries:
 
 ## Custom steps (`lib/<alias>/<step>`)
 
+The [custom steps guide](custom-steps.md) walks through a complete component,
+build, YAML, outputs, metrics, and sandboxed host calls. The [custom reporters
+guide](custom-reporters.md) covers end-of-run `report@v1` output.
+
 A WASM component can go beyond value generation and export **steps** (RFC
 009): each step its `info()` manifest lists under `steps` becomes an action
 in `use:`:
