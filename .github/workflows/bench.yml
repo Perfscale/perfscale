@@ -122,9 +122,9 @@ jobs:
           CUSTOM_SUITES: ${{ github.event.inputs.suites }}
         run: |
           if [ -n "$CUSTOM_SUITES" ]; then
-            groups='[{"id":"custom","suites":"'"$CUSTOM_SUITES"'"}]'
+            groups='{"include":[{"id":"custom","suites":"'"$CUSTOM_SUITES"'"}]}'
           else
-            groups='[{"id":"core","suites":"overhead throughput startup scaling saturation latency yaml ws boundary tls library reporter"},{"id":"protocols","suites":"grpc raw http2 http3 tpc graphql"},{"id":"data","suites":"db pubsub sharedvars sourceips"},{"id":"heavy","suites":"renaissance llm"}]'
+            groups='{"include":[{"id":"core","suites":"overhead throughput startup scaling saturation latency yaml ws boundary tls library reporter"},{"id":"protocols","suites":"grpc raw http2 http3 tpc graphql"},{"id":"data","suites":"db pubsub sharedvars sourceips"},{"id":"heavy","suites":"renaissance llm"}]}'
           fi
           echo "matrix=$groups" >> "$GITHUB_OUTPUT"
 
