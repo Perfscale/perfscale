@@ -17,8 +17,8 @@ on:
         description: "hyperfine runs per scenario"
         default: "5"
       suites:
-        description: "Suites to run (see scripts/bench.sh; 'renaissance' runs in the default from the pinned CI jar; 'specjbb' is opt-in — needs a caller-supplied SPECjbb2015 kit via SPECJBB_HOME/SPECJBB_JAR and is never in the default)"
-        default: "overhead throughput startup scaling saturation latency yaml ws boundary tls library reporter grpc raw http2 http3 tpc graphql db pubsub sharedvars sourceips renaissance llm"
+        description: "Suites for a single custom job; empty runs all defaults in grouped jobs ('specjbb' is opt-in — needs SPECJBB_HOME/SPECJBB_JAR and is never in the default)"
+        default: ""
       graphql_duration:
         description: "Run duration per GraphQL scenario (e.g. 10s, 30s)"
         default: "10s"
@@ -124,7 +124,7 @@ jobs:
           if [ -n "$CUSTOM_SUITES" ]; then
             groups='{"include":[{"id":"custom","suites":"'"$CUSTOM_SUITES"'"}]}'
           else
-            groups='{"include":[{"id":"core","suites":"overhead throughput startup scaling saturation latency yaml ws boundary tls library reporter"},{"id":"protocols","suites":"grpc raw http2 http3 tpc graphql"},{"id":"data","suites":"db pubsub sharedvars sourceips"},{"id":"heavy","suites":"renaissance llm"}]}'
+            groups='{"include":[{"id":"core","suites":"overhead throughput startup scaling saturation latency yaml ws boundary tls library reporter"},{"id":"grpc","suites":"grpc"},{"id":"raw","suites":"raw"},{"id":"http2","suites":"http2"},{"id":"http3","suites":"http3"},{"id":"tpc","suites":"tpc"},{"id":"graphql","suites":"graphql"},{"id":"data","suites":"db pubsub sharedvars sourceips"},{"id":"heavy","suites":"renaissance llm"}]}'
           fi
           echo "matrix=$groups" >> "$GITHUB_OUTPUT"
 
